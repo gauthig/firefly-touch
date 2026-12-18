@@ -124,6 +124,38 @@ Until it is populated, ESP-NOW peers sit at the `AA:BB:CC:DD:EE:FF`
 placeholder — which `configured_mac()` rejects, so the link simply never
 comes up (by design, rather than talking to a stranger).
 
+### The ESP-NOW network key — set your own, never commit it
+
+Signed ESP-NOW frames (epic #98, `components/espnow_auth`) are authorised by
+**one network key shared by every node of a coach**: the gateway, every
+panel and the valve node. A node acts on any frame whose signature checks
+out under that key, from any sender. That is what lets a new panel join
+without the others being told about it, and it is also what keeps a
+neighbouring rig running this same code from switching your lights.
+
+⚠️ **The committed default (`TEST-ONLY-…`) is public and protects nothing.**
+It exists so a fresh clone builds. A node running on it logs a red
+`PUBLIC TEST key` warning every minute. **Anyone who uses this code must
+generate their own key and set it locally**:
+
+1. Generate 32 random bytes as 64 hex characters, once per coach:
+   `python -c "import secrets; print(secrets.token_hex(32))"`
+2. Record it in `DEVICES.local.md`.
+3. Set it **in place** in each device's local sdkconfig
+   (`gateway/sdkconfig`, `build_<panel>/sdkconfig`, `valves/sdkconfig`),
+   either through menuconfig (*ESP-NOW → Network key*) or by editing the line
+   `CONFIG_FIREFLY_ESPNOW_NET_KEY="..."`.
+4. Rebuild and reflash. Every node must carry the **same** key; a node on a
+   different one is silently ignored by the rest (its frames fail the check,
+   and the gateway report's `bad-tag` counter rises).
+
+Never put the key in `sdkconfig.defaults`, a `panels/sdkconfig.<panel>.defaults`
+overlay, a doc or a commit message. CI's *No credentials in tracked files*
+job fails on any tracked `NET_KEY` value other than the test default.
+
+A string that is not exactly 64 hex characters is hashed into a key, so a
+passphrase also works, but a generated key is stronger.
+
 ## Every time a device is connected — checklist
 
 Run this whenever a board is plugged in to flash, test or monitor. It is what

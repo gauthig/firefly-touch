@@ -19,11 +19,13 @@ run. If you add a panel header without adding a row here, CI fails.
 | `main_cabinet` | 3 | `0x83` | `lcd7b` | MAIN CABINET | Main cabinet — Waveshare 7B 1024×600 landscape, side-nav rail (Climate / Power / Solar / Tanks / Lights) |
 | `hvac_panel` | 4 | `0x84`† | `4_3b` | HVAC | Stool room, at the Firefly G6 (ex-`hvac_capture`, COM23). No CAN. Holds the EasyTouch thermostat BLE link and is the coach's **thermostat bridge**: broadcasts each zone (`ESPNOW_TELEM_HVAC`) and accepts `ESPNOW_FRAME_HVAC_CMD` from `bedroom_remote` / `main_cabinet` (its `FIREFLY_ESPNOW_RX_PEER_MAC_1/_2`), feeding them to the local client. Sends no unicast itself. Menu → Thermostat / Power / Batteries / Tanks. See [../docs/EASYTOUCH-THERMOSTAT.md](../docs/EASYTOUCH-THERMOSTAT.md). |
 
-**Next free index: 5** (source address `0x85`).
+**Next free index: 6** (source address `0x86`) — counted across the
+panels above *and* the headless CAN nodes below.
 
 Index **1** (`0x81`) is unused and free to claim — it was never assigned to a
 flashed panel. `tools/check_panels.py` derives *Next free index* as the
-highest allocated index + 1, so a new panel normally takes 5; deliberately
+highest allocated index (panels and headless nodes) + 1, so a new panel
+normally takes 6; deliberately
 reusing 1 is fine (bump nothing, just add the row).
 
 † `bedroom_remote` and `hvac_panel` both have `PANEL_HAS_CAN 0`
@@ -33,6 +35,22 @@ from this table because it doubles as the panel's ESP-NOW / node identity;
 one allocation table stays authoritative for every panel regardless of role.
 (`hvac_panel` sends no unicast at all — it is a bridge that only *receives*
 thermostat commands and broadcasts telemetry.)
+
+## Headless CAN nodes
+
+Nodes with no display that still **transmit on the RV-C bus**, so they need
+a source address from the same space as the panels. Each is its own ESP-IDF
+project; its source address is a Kconfig default that
+`tools/check_panels.py` checks against the row here.
+
+| Node | Index | Source addr | Project | Role |
+|---|---|---|---|---|
+| `gateway` | 5 | `0x85` | `gateway/` | Stool-room RV-C gateway (epic #98): holds all six BLE links, publishes the custom DGNs `0FFC0`–`0FFCF`, bridges lights and thermostat for the wireless panels |
+
+**Addresses the coach's own equipment uses** — never allocate these
+(`check_panels.py` rejects them): `0x8F` the Firefly G6, `0x9C`–`0x9F` the
+factory wall switches (`0x9F` also sends the light master), `0xAF` the
+SeeLevel tank monitor. That is indices 15, 28–31 and 47.
 
 ## Boards
 
@@ -55,11 +73,11 @@ boots, lights up, and never sees the bus.
 - `mid_coach` is the **ESP-NOW router/bridge** between the RV-C bus and all
   remote panels (`PANEL_IS_BRIDGE 1`).
 
-### Non-panel nodes are not allocated here
+### ESP-NOW-only nodes are not allocated here
 
-Headless nodes have no display, no `PANEL_INDEX` and no RV-C source address,
-so they get no row in this table and `tools/check_panels.py` never sees them.
-Each is its own ESP-IDF project:
+Headless nodes that never transmit on CAN have no RV-C source address, so
+they get no row in either table. (The gateway does transmit, which is why it
+is in *Headless CAN nodes* above.) Each is its own ESP-IDF project:
 
 | Node | Project | Hardware | Talks |
 |---|---|---|---|

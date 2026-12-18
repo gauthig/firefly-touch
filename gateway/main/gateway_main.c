@@ -1,28 +1,23 @@
 /*
- * firefly-gateway — SIX-LINK + ESP-NOW test image (#98 steps 2b/2c, issues
- * #105 and #108).
+ * firefly-gateway -- the stool-room RV-C gateway (epic #98, step 3a: issue #111).
  *
- *   - Board: chip, flash, PSRAM, MAC, so the hardware is what we think it is.
- *   - BLE: the four real clients, holding all six devices from one board --
- *     3 JBD packs, the Hughes Power Watchdog and the Renogy solar controller
- *     as held links, plus the EasyTouch thermostat poll-and-release. Every
- *     connect goes through ble_host's arbiter (one LE attempt per node).
- *     Each is enabled separately in Kconfig.
- *   - CAN: TWAI in LISTEN-ONLY mode -- never transmits, not even ACK bits --
- *     with the shared bus_survey core counting what it hears.
+ *   - BLE: the four real clients hold all six devices -- 3 JBD packs, the
+ *     Hughes Power Watchdog and the Renogy solar controller as held links,
+ *     plus the EasyTouch thermostat poll-and-release -- through ble_host's
+ *     connect arbiter.
+ *   - CAN (gw_can.c): normal mode at source address 0x85. Publishes the v2
+ *     DGNs 0FFC0-0FFCF (gw_publish.c), takes thermostat commands (0FFCA),
+ *     and puts wireless panels' dimmer commands on the bus.
+ *   - ESP-NOW: broadcasts batteries, shore, solar, thermostat and tanks for
+ *     the wireless panels, bridges their light and thermostat commands, and
+ *     sends light status back. Frames are signed with the one local network
+ *     key (components/espnow_auth); the old unsigned frames still go out
+ *     alongside during the changeover.
  *
- *   - ESP-NOW (step 2c): broadcasts the readings in the formats the panels
- *     already decode (the proxy's battery / shore / solar frames and
- *     hvac_panel's thermostat zones), with an optional synthetic load on top.
+ * The valve link is NOT here yet (it stays on mid_coach until step E).
  *
- * It never transmits on CAN and accepts no commands. Its job is a log that
- * answers "does one board hold all six links, for hours, with ESP-NOW
- * transmitting alongside?".
- *
- * ⚠️ Run it with the basement proxy and hvac_panel POWERED OFF. The Watchdog
- * and the packs accept one central at a time, and two thermostat pollers
- * collide -- a link the gateway can't get because another node holds it
- * reads exactly like a link it can't hold.
+ * The basement proxy and hvac_panel must stay POWERED OFF: the Watchdog and
+ * the packs accept one central at a time, and two thermostat pollers collide.
  */
 #include <inttypes.h>
 #include <stdio.h>
@@ -31,7 +26,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "driver/twai.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_gap_ble_api.h"
@@ -45,8 +39,9 @@
 #include "sdkconfig.h"
 
 #include "ble_host.h"
-#include "bus_survey.h"
 #include "easytouch_client.h"
+#include "gw_can.h"
+#include "gw_publish.h"
 #include "espnow_link.h"
 #include "hughes_wd_client.h"
 #include "jbd_bms_client.h"
@@ -55,7 +50,6 @@
 static const char *TAG = "gw";
 
 #define REPORT_MS     ((uint32_t)CONFIG_FIREFLY_GW_REPORT_S * 1000u)
-#define SURVEY_CAP    256u
 
 static uint32_t now_ms(void)
 {
@@ -78,79 +72,6 @@ static void report_board(void)
              (unsigned)(heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024u), esp_get_idf_version());
     ESP_LOGI(TAG, "BOARD base MAC %02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3],
              mac[4], mac[5]);
-}
-
-/* ---------------------------------------------------------------- CAN -- */
-
-static survey_t        s_sv;
-static survey_entry_t *s_tab;
-static bool            s_can_up;
-
-static void can_task(void *arg)
-{
-    (void)arg;
-    twai_message_t m;
-    for (;;) {
-        if (twai_receive(&m, pdMS_TO_TICKS(1000)) != ESP_OK) {
-            continue;
-        }
-        if (!m.extd || m.rtr) {
-            continue;
-        }
-        survey_note(&s_sv, now_ms(), (m.identifier >> 8) & 0x1FFFFu, (uint8_t)(m.identifier & 0xFFu),
-                    m.data_length_code, m.data);
-    }
-}
-
-static void can_start(void)
-{
-    s_tab = heap_caps_calloc(SURVEY_CAP, sizeof(survey_entry_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (s_tab == NULL) {
-        ESP_LOGE(TAG, "CAN: no memory for the survey table");
-        return;
-    }
-    survey_init(&s_sv, s_tab, SURVEY_CAP, now_ms());
-
-    /* LISTEN_ONLY: the controller never drives the bus, not even ACK bits. */
-    twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(CONFIG_FIREFLY_GW_CAN_TX_GPIO,
-                                                          CONFIG_FIREFLY_GW_CAN_RX_GPIO,
-                                                          TWAI_MODE_LISTEN_ONLY);
-    g.rx_queue_len = 32;
-    const twai_timing_config_t t = TWAI_TIMING_CONFIG_250KBITS();
-    const twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
-
-    esp_err_t err = twai_driver_install(&g, &t, &f);
-    if (err == ESP_OK) {
-        err = twai_start();
-    }
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "CAN: start failed (%s)", esp_err_to_name(err));
-        return;
-    }
-    s_can_up = true;
-    xTaskCreatePinnedToCore(can_task, "can_rx", 4096, NULL, 10, NULL, 0);
-    ESP_LOGI(TAG, "CAN: listen-only at 250 kbps, TX=GPIO%d RX=GPIO%d (never transmits)",
-             CONFIG_FIREFLY_GW_CAN_TX_GPIO, CONFIG_FIREFLY_GW_CAN_RX_GPIO);
-}
-
-static void report_can(void)
-{
-    if (!s_can_up) {
-        ESP_LOGW(TAG, "CAN: not running");
-        return;
-    }
-    twai_status_info_t st = { 0 };
-    twai_get_status_info(&st);
-    ESP_LOGI(TAG, "CAN: state=%d frames=%" PRIu32 " keys=%u missed=%" PRIu32 " overrun=%" PRIu32
-             " buserr=%" PRIu32 " rxerr=%" PRIu32,
-             (int)st.state, s_sv.total_frames, (unsigned)s_sv.used, st.rx_missed_count,
-             st.rx_overrun_count, st.bus_error_count, st.rx_error_counter);
-    for (size_t i = 0; i < s_sv.used && i < 24u; i++) {
-        const survey_entry_t *e = &s_tab[i];
-        const uint32_t avg = (e->count > 1) ? (e->last_ms - e->first_ms) / (e->count - 1u) : 0u;
-        ESP_LOGI(TAG, "  CAN %05" PRIX32 " sa=%02X b0=%02X n=%" PRIu32 " avg=%" PRIu32 "ms",
-                 e->dgn, e->sa, e->b0, e->count, avg);
-    }
 }
 
 /* ---------------------------------------------------------------- BLE -- *
@@ -201,7 +122,7 @@ static bool parse_mac(const char *s, uint8_t out[6])
  * they are picked up from the clients' peer strings as they appear. */
 static void learn_peer(dev_t_ d, const char *peer)
 {
-    esp_bd_addr_t bda;
+    esp_bd_addr_t bda = { 0 };
     if (s_link[d].known || !parse_mac(peer, bda)) {
         return;
     }
@@ -441,6 +362,11 @@ static void report_ble(void)
     request_rssi();
 }
 
+/* Bridge counters (see the lights + thermostat section below). */
+static volatile uint32_t s_bridge_cmds;
+static volatile uint32_t s_bridge_status;
+static volatile uint32_t s_hvac_cmds;
+
 /* ------------------------------------------------------------ ESP-NOW -- *
  *
  * #98 step 2c (issue #108): broadcast what the six links read, in the formats
@@ -490,7 +416,7 @@ static int16_t scale_i16(float value, float scale)
 /* Per-kind counters, plus a cache of the latest frame of each stream for
  * the synthetic load to replay. Kinds are small integers (ESPNOW_TELEM_*). */
 #define TX_KINDS      8u
-#define TX_CACHE_LEN  12u   /* 3 packs + shore + solar + up to 4 zones, with room */
+#define TX_CACHE_LEN  16u   /* 3 packs + shore + solar + 4 zones + tanks, with room */
 
 typedef struct {
     uint32_t sent[TX_KINDS];
@@ -513,6 +439,8 @@ static uint16_t stream_key(const espnow_telem_msg_t *m)
         sub = m->battery.slot;
     } else if (m->kind == ESPNOW_TELEM_HVAC) {
         sub = m->hvac.zone;
+    } else if (m->kind == ESPNOW_TELEM_TANK) {
+        sub = m->tank.instance;
     }
     return (uint16_t)((m->kind << 8) | sub);
 }
@@ -677,6 +605,19 @@ static void broadcast_hvac(void)
 }
 #endif
 
+/* Tanks, read off the bus (TANK_STATUS from the SeeLevel). This takes over
+ * from mid_coach, which broadcast the tanks it displayed. Invalid readings go
+ * out too: a panel must tell "no reading" from "0 %". */
+static void tank_cb(uint8_t instance, uint8_t percent, bool valid, void *ctx)
+{
+    (void)ctx;
+    espnow_telem_msg_t msg = { .kind = ESPNOW_TELEM_TANK };
+    msg.tank.instance = instance;
+    msg.tank.percent = percent;
+    msg.tank.valid = valid ? 1u : 0u;
+    tx(&msg);
+}
+
 /* Own task, not a timer callback: same reason as the proxy (float formatting
  * and real work do not belong on the shared Tmr Svc stack). */
 #define TELEM_MS CONFIG_FIREFLY_TELEMETRY_INTERVAL_MS
@@ -696,6 +637,7 @@ static void telemetry_task(void *arg)
 #endif
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(TELEM_MS));
+        gw_can_for_each_tank(tank_cb, NULL);
 #if CONFIG_FIREFLY_WD_ENABLED
         broadcast_shore_power();
 #endif
@@ -763,7 +705,11 @@ static void stress_task(void *arg)
  * WiFi to be running before Bluedroid starts (as on the proxy). */
 static void espnow_start(void)
 {
+#if CONFIG_FIREFLY_GW_LIGHTS_BRIDGE
+    const esp_err_t err = espnow_link_init(ESPNOW_ROLE_BRIDGE);
+#else
     const esp_err_t err = espnow_link_init(ESPNOW_ROLE_TELEMETRY);
+#endif
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "ESP-NOW: init failed (%s) -- continuing BLE + CAN only",
                  esp_err_to_name(err));
@@ -813,24 +759,141 @@ static void report_espnow(void)
     const uint32_t dt = (prev_ms != 0 && t > prev_ms) ? t - prev_ms : 0;
     const uint32_t delta = (real - real_prev) + (now.stress_sent - prev.stress_sent);
     ESP_LOGI(TAG, "ESP-NOW: sent %" PRIu32 " (shore %" PRIu32 " batt %" PRIu32 " solar %" PRIu32
-                  " hvac %" PRIu32 ") failed %" PRIu32 " | load sent %" PRIu32 " failed %" PRIu32
-                  " | %.1f frames/s",
+                  " hvac %" PRIu32 " tank %" PRIu32 ") failed %" PRIu32 " | load sent %" PRIu32
+                  " failed %" PRIu32 " | %.1f telemetry/s",
              real, now.sent[ESPNOW_TELEM_SHORE_POWER], now.sent[ESPNOW_TELEM_BATTERY],
-             now.sent[ESPNOW_TELEM_SOLAR], now.sent[ESPNOW_TELEM_HVAC], now.failed,
-             now.stress_sent, now.stress_failed,
+             now.sent[ESPNOW_TELEM_SOLAR], now.sent[ESPNOW_TELEM_HVAC],
+             now.sent[ESPNOW_TELEM_TANK], now.failed, now.stress_sent, now.stress_failed,
              dt ? (double)delta * 1000.0 / (double)dt : 0.0);
+
+    espnow_link_auth_stats_t as;
+    espnow_link_get_auth_stats(&as);
+    ESP_LOGI(TAG, "ESP-NOW auth: %s%s | tx signed %" PRIu32 " failed %" PRIu32 " ctr %" PRIu32
+                  " | rx ok %" PRIu32 " (hello %" PRIu32 ") bad-tag %" PRIu32 " replay %" PRIu32
+                  " unsynced %" PRIu32 " | legacy rx %" PRIu32 " dropped %" PRIu32
+                  " | bridge cmds %" PRIu32 " status %" PRIu32 " hvac %" PRIu32,
+             as.signed_enabled ? "signed" : "UNSIGNED", as.test_key ? " (TEST KEY)" : "",
+             as.tx_signed, as.tx_failed, as.counter, as.rx_signed_ok, as.rx_hello, as.rx_bad_tag,
+             as.rx_replay, as.rx_unsynced, as.rx_legacy_ok, as.rx_legacy_dropped,
+             s_bridge_cmds, s_bridge_status, s_hvac_cmds);
     prev = now;
     prev_ms = t;
 }
 
 #endif /* CONFIG_FIREFLY_GW_ESPNOW_ENABLED */
 
+/* ----------------------------------------------- lights + thermostat -- *
+ *
+ * The gateway acts on commands for the panels that have no CAN wiring
+ * (#98 step 3a). Lights: an ESP-NOW dimmer command goes onto the bus exactly
+ * as a CAN panel's button would send it, and every real status change -- plus
+ * a full resync every 30 s, since nothing on ESP-NOW is acknowledged -- goes
+ * back out. Thermostat: a command from CAN (0FFCA) or from ESP-NOW becomes
+ * one easytouch_change_t for the local client; the next status read is the
+ * confirmation, as on hvac_panel.
+ */
+
+#if CONFIG_FIREFLY_GW_HVAC_CONTROL
+/* op values are the CAN ones (fdgn_hvac_op_t); ESP-NOW's three ops are the
+ * same numbers for the same meaning (mode / cool sp / heat sp). */
+static void apply_hvac(uint8_t zone, uint8_t op, uint8_t arg, const char *from)
+{
+    easytouch_change_t c = { .zone = zone };
+    switch (op) {
+    case FDGN_HVAC_OP_MODE:         c.set_mode = true;         c.mode = arg;         break;
+    case FDGN_HVAC_OP_COOL_SP:      c.set_cool_sp = true;      c.cool_sp = arg;      break;
+    case FDGN_HVAC_OP_HEAT_SP:      c.set_heat_sp = true;      c.heat_sp = arg;      break;
+    case FDGN_HVAC_OP_AUTO_HEAT_SP: c.set_auto_heat_sp = true; c.auto_heat_sp = arg; break;
+    case FDGN_HVAC_OP_AUTO_COOL_SP: c.set_auto_cool_sp = true; c.auto_cool_sp = arg; break;
+    case FDGN_HVAC_OP_COOL_FAN:     c.set_cool_fan = true;     c.cool_fan = arg;     break;
+    case FDGN_HVAC_OP_HEAT_FAN:     c.set_heat_fan = true;     c.heat_fan = arg;     break;
+    case FDGN_HVAC_OP_AUTO_FAN:     c.set_auto_fan = true;     c.auto_fan = arg;     break;
+    case FDGN_HVAC_OP_FAN_ONLY:     c.set_fan_only = true;     c.fan_only = arg;     break;
+    default:
+        ESP_LOGW(TAG, "hvac cmd from %s: unknown op %u ignored", from, op);
+        return;
+    }
+    s_hvac_cmds++;
+    ESP_LOGI(TAG, "hvac cmd from %s: zone %u op %u arg %u", from, zone, op, arg);
+    if (!easytouch_client_submit_change(&c)) {
+        ESP_LOGW(TAG, "hvac cmd not queued (client busy or not ready)");
+    }
+}
+
+static void can_hvac_cmd(const fdgn_hvac_cmd_t *cmd, uint8_t sa, void *ctx)
+{
+    (void)ctx;
+    char from[12];
+    snprintf(from, sizeof(from), "CAN 0x%02X", sa);
+    apply_hvac(cmd->zone, cmd->op, cmd->arg, from);
+}
+
+#if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
+static void espnow_hvac_cmd(const espnow_hvac_cmd_msg_t *msg, void *ctx)
+{
+    (void)ctx;
+    if (msg->op > ESPNOW_HVAC_OP_SET_HEAT_SP) {
+        return;
+    }
+    apply_hvac(msg->zone, msg->op, msg->arg, "ESP-NOW");
+}
+#endif
+#endif
+
+#if CONFIG_FIREFLY_GW_LIGHTS_BRIDGE
+#define BRIDGE_RESYNC_MS 30000
+
+static void bridge_cmd_rx(const espnow_cmd_msg_t *msg, void *ctx)
+{
+    (void)ctx;
+    s_bridge_cmds++;
+    if (!gw_can_send_dimmer(msg->instance, msg->command, msg->level, msg->duration)) {
+        ESP_LOGW(TAG, "dimmer cmd for %u not queued", msg->instance);
+    }
+}
+
+static void bridge_forward_status(uint8_t instance, uint8_t level, bool on, void *ctx)
+{
+    (void)ctx;
+    const espnow_status_msg_t msg = { .instance = instance, .level = level, .on = on };
+    if (espnow_link_send_status(&msg)) {
+        s_bridge_status++;
+    }
+}
+
+/* Own task rather than a timer: one resync is up to a few dozen sends. */
+static void bridge_resync_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(BRIDGE_RESYNC_MS));
+        gw_can_for_each_status(bridge_forward_status, NULL);
+    }
+}
+#endif
+
+static void control_start(void)
+{
+#if CONFIG_FIREFLY_GW_HVAC_CONTROL
+    gw_can_set_hvac_cmd_cb(can_hvac_cmd, NULL);
+#if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
+    espnow_link_set_hvac_cmd_rx_cb(espnow_hvac_cmd, NULL);
+#endif
+#endif
+#if CONFIG_FIREFLY_GW_LIGHTS_BRIDGE
+    espnow_link_set_cmd_rx_cb(bridge_cmd_rx, NULL);
+    gw_can_set_status_cb(bridge_forward_status, NULL);
+    xTaskCreate(bridge_resync_task, "gw_resync", 3072, NULL, 4, NULL);
+    ESP_LOGI(TAG, "lights bridge on: ESP-NOW dimmer commands -> CAN, status changes + 30 s resync back");
+#endif
+}
+
 /* --------------------------------------------------------------- main -- */
 
 void app_main(void)
 {
-    ESP_LOGW(TAG, "firefly-gateway SIX-LINK + ESP-NOW test image (#98 step 2c): BLE clients "
-                  "live, CAN listen-only, ESP-NOW telemetry broadcast");
+    ESP_LOGW(TAG, "firefly-gateway v%u.%02u (#98 step 3a): six BLE links, CAN publish + bridge, "
+                  "signed ESP-NOW", GW_FW_MAJOR, GW_FW_MINOR);
     report_board();
 
     esp_err_t err = nvs_flash_init();   /* Bluedroid needs NVS; ble_host does not init it */
@@ -840,13 +903,19 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    can_start();
+    if (gw_can_start() != ESP_OK) {
+        ESP_LOGE(TAG, "CAN failed to start -- continuing without it");
+    }
 #if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
     espnow_start();
 #endif
     ble_start();
 #if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
     espnow_start_tasks();
+#endif
+    control_start();
+#if CONFIG_FIREFLY_GW_CAN_PUBLISH
+    gw_publish_start();
 #endif
 
     for (;;) {
@@ -859,6 +928,9 @@ void app_main(void)
 #if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
         report_espnow();
 #endif
-        report_can();
+        gw_can_report();
+#if CONFIG_FIREFLY_GW_CAN_PUBLISH
+        gw_publish_report();
+#endif
     }
 }

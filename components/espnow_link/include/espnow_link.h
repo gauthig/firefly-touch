@@ -343,6 +343,39 @@ void espnow_link_set_valve_cmd_rx_cb(espnow_valve_cmd_rx_cb_t cb, void *ctx);
 /* mid_coach: called from espnow_rx_task when valve status arrives. */
 void espnow_link_set_valve_status_rx_cb(espnow_valve_status_rx_cb_t cb, void *ctx);
 
+/*
+ * ------------------------------------------------------ signed frames ---
+ *
+ * Epic #98: every frame signed with ONE network key (components/espnow_auth),
+ * broadcast, accepted from any sender whose tag verifies. Opt-in per project
+ * via CONFIG_FIREFLY_ESPNOW_SIGNED; a project without that symbol (proxy/,
+ * valves/ today) builds and behaves exactly as before.
+ *
+ * While the fleet changes over, two switches keep old and new nodes talking:
+ *   CONFIG_FIREFLY_ESPNOW_SEND_LEGACY    every send_* also sends the old frame
+ *   CONFIG_FIREFLY_ESPNOW_ACCEPT_LEGACY  old, unsigned frames are still acted on
+ * Both go away once every node is signed (step E).
+ *
+ * ⚠️ CONFIG_FIREFLY_ESPNOW_NET_KEY never goes in git: the committed default is
+ * a public TEST key. See docs/FLASHING.md -> Local machine setup.
+ */
+typedef struct {
+    bool     signed_enabled;
+    bool     test_key;          /* running on the public test key */
+    uint32_t tx_signed;
+    uint32_t tx_failed;
+    uint32_t rx_signed_ok;
+    uint32_t rx_hello;
+    uint32_t rx_bad_tag;        /* wrong key, damaged, or forged */
+    uint32_t rx_replay;         /* counter not newer than last accepted */
+    uint32_t rx_unsynced;       /* actuating frame from an unsynced sender */
+    uint32_t rx_legacy_ok;
+    uint32_t rx_legacy_dropped; /* legacy frame with ACCEPT_LEGACY off */
+    uint32_t counter;           /* this node's next send counter */
+} espnow_link_auth_stats_t;
+
+void espnow_link_get_auth_stats(espnow_link_auth_stats_t *out);
+
 #ifdef __cplusplus
 }
 #endif

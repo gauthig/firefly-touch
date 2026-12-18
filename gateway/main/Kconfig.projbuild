@@ -145,16 +145,51 @@ menu "Firefly gateway"
 
     endmenu
 
-    menu "ESP-NOW telemetry broadcast (#98 step 2c)"
+    menu "RV-C (CAN) role (#98 step 3a)"
 
-        config FIREFLY_GW_ESPNOW_ENABLED
-            bool "Broadcast readings over ESP-NOW"
+        config FIREFLY_GW_SOURCE_ADDR
+            hex "RV-C source address"
+            default 0x85
+            range 0x80 0x8E
+            help
+                Index 5 in panels/REGISTRY.md (Headless CAN nodes). Never reuse
+                a panel's address or one of the coach's own (0x8F G6,
+                0x9C-0x9F wall switches, 0xAF tank sensor).
+
+        config FIREFLY_GW_CAN_PUBLISH
+            bool "Publish the v2 DGNs (0FFC0-0FFCF) on CAN"
             default y
             help
-                Broadcasts battery (per pack), shore power, solar and
-                thermostat zones in the formats the panels already decode --
-                the proxy's and hvac_panel's frames. Off = the step-2b image
-                (BLE + CAN only).
+                Thermostat, batteries, bank, shore and solar readings plus the
+                gateway heartbeat, at the rates in docs/RVC-CUSTOM-DGNS.md.
+                Off = CAN stays LISTEN-ONLY and nothing below can transmit.
+
+        config FIREFLY_GW_HVAC_CONTROL
+            bool "Accept thermostat commands (0FFCA on CAN, HVAC_CMD over ESP-NOW)"
+            default y
+            depends on FIREFLY_EASYTOUCH_ENABLED
+
+        config FIREFLY_GW_LIGHTS_BRIDGE
+            bool "Bridge lights for wireless panels"
+            default y
+            depends on FIREFLY_GW_CAN_PUBLISH && FIREFLY_GW_ESPNOW_ENABLED
+            help
+                Dimmer commands from ESP-NOW go onto the bus as
+                DC_DIMMER_COMMAND_2; real DC_DIMMER_STATUS_3 changes (and a
+                full resync every 30 s) go back out over ESP-NOW. Takes over
+                the job mid_coach did as PANEL_IS_BRIDGE.
+
+    endmenu
+
+    menu "ESP-NOW"
+
+        config FIREFLY_GW_ESPNOW_ENABLED
+            bool "ESP-NOW (telemetry broadcast, lights and thermostat bridge)"
+            default y
+            help
+                Broadcasts battery (per pack), shore power, solar, thermostat
+                zones and tank levels in the formats the panels decode, and
+                carries the wireless panels' commands. Off = BLE + CAN only.
 
         config FIREFLY_ESPNOW_CHANNEL
             int "ESP-NOW WiFi channel"
@@ -164,36 +199,79 @@ menu "Firefly gateway"
                 MUST match every panel's channel -- there is no AP to
                 negotiate one, so a mismatch is silently invisible.
 
+        config FIREFLY_ESPNOW_SIGNED
+            bool "Signed frames on one network key"
+            default y
+            help
+                Every frame carries an HMAC tag made with FIREFLY_ESPNOW_NET_KEY
+                and goes out as a broadcast; any frame that verifies is
+                accepted, from any keyed node (components/espnow_auth).
+
+        config FIREFLY_ESPNOW_NET_KEY
+            string "Network key (SET LOCALLY -- the default is a public TEST key)"
+            default "TEST-ONLY-firefly-touch-public-key-rekey-locally"
+            depends on FIREFLY_ESPNOW_SIGNED
+            help
+                FOR TESTING ONLY. This default is committed to a public
+                repository, so it protects nothing. Anyone using this code
+                must generate their own key and set it in each device's LOCAL
+                sdkconfig -- never in sdkconfig.defaults or any tracked file.
+                64 hex characters (32 bytes) are used as the raw key; see
+                docs/FLASHING.md -> Local machine setup for the one-line
+                generator. Every node of one coach must carry the same key.
+                CI fails if a tracked file sets anything but this default.
+
+        config FIREFLY_ESPNOW_SEND_LEGACY
+            bool "Also send the old unsigned frames (changeover)"
+            default y
+            depends on FIREFLY_ESPNOW_SIGNED
+            help
+                Keeps panels that are not yet reflashed working. Turned off
+                once every node is signed (#98 step E).
+
+        config FIREFLY_ESPNOW_ACCEPT_LEGACY
+            bool "Still act on old unsigned frames (changeover)"
+            default y
+            depends on FIREFLY_ESPNOW_SIGNED
+            help
+                Same as above for receiving. Unsigned frames carry no proof of
+                who sent them, so this goes off at the end of the changeover.
+
         config FIREFLY_ESPNOW_PEER_MAC
-            string "ESP-NOW unicast peer MAC (unused in this image)"
+            string "Legacy unicast peer MAC (leave the placeholder)"
             default "AA:BB:CC:DD:EE:FF"
             help
-                Telemetry-only role: broadcast, no unicast peer. The symbol
-                exists because the shared espnow_link component reads it.
+                Legacy encrypted unicast only. Leave the placeholder: until
+                bedroom_remote is reflashed with signed frames (#98 step B/C)
+                its old-format frames go to mid_coach, which stays the lights
+                bridge for it, and afterwards it needs no unicast at all.
 
         config FIREFLY_ESPNOW_PMK
-            string "ESP-NOW primary master key (unused in this image)"
+            string "Legacy ESP-NOW primary master key (TEST ONLY)"
             default "firefly-pmk-0001"
             help
-                Only encrypted unicast uses it; broadcast cannot be encrypted.
+                Legacy encrypted unicast only, removed in #98 step E. This
+                default is public (issue #86): for testing only.
 
         config FIREFLY_ESPNOW_LMK
-            string "ESP-NOW local master key (unused in this image)"
+            string "Legacy ESP-NOW local master key (TEST ONLY)"
             default "firefly-lmk-0001"
+            help
+                As FIREFLY_ESPNOW_PMK.
 
         config FIREFLY_ESPNOW_VALVE_PEER_MAC
-            string "Valve node MAC (unused in this image)"
+            string "Valve node MAC (unused until step E)"
             default "AA:BB:CC:DD:EE:FF"
             help
-                The valve link moves here at the step-5 cutover. Until then it
+                The valve link moves here last (#98 step E). Until then it
                 stays on mid_coach; leave the placeholder.
 
         config FIREFLY_ESPNOW_VALVE_LMK
-            string "Valve node local master key (unused in this image)"
+            string "Valve node local master key (unused until step E)"
             default "firefly-lmk-0001"
 
         config FIREFLY_TELEMETRY_INTERVAL_MS
-            int "Shore-power broadcast interval (ms)"
+            int "Shore-power / tank broadcast interval (ms)"
             default 5000
             range 1000 60000
             help
@@ -215,18 +293,13 @@ menu "Firefly gateway"
             range 0 100
             help
                 Re-sends copies of the latest real frames at this rate, on top
-                of the real broadcasts, to imitate the light-status traffic
-                the gateway carries after the step-5 cutover. Harmless to
-                the panels: each copy is just a fresh reading.
+                of the real broadcasts. Test aid from #98 step 2c; leave 0.
 
         config FIREFLY_GW_ESPNOW_STRESS_AFTER_S
             int "Start the synthetic load this many seconds after boot"
             default 1800
             range 0 86400
             depends on FIREFLY_GW_ESPNOW_STRESS_HZ > 0
-            help
-                So one unattended capture covers the normal rate first and
-                the loaded rate second.
 
     endmenu
 

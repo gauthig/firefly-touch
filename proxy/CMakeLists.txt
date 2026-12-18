@@ -25,6 +25,7 @@ cmake_minimum_required(VERSION 3.16)
 
 set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/ble_host"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_auth"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_link"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/hughes_watchdog"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/jbd_bms"

@@ -18,6 +18,12 @@ Checks:
      and that components/board/board_<board>.c actually exists. A wrong board is worse than a
      wrong index: the Waveshare 7" puts CAN where the 4.3B puts RS485, so
      the panel boots and looks fine with a permanently silent bus.
+  7. Headless CAN nodes (REGISTRY.md -> "Headless CAN nodes", e.g. the
+     gateway) share the index space: no panel and no node may take the same
+     index, and each node's Kconfig default source address must match its
+     row. "Next free index" is the highest index across both tables + 1.
+  8. No index lands on a source address the coach's own equipment uses
+     (RESERVED_ADDRS below) -- it would collide with the factory system.
 
 Usage:
     python tools/check_panels.py            # human-readable report
@@ -35,6 +41,25 @@ REGISTRY = PANEL_DIR / "REGISTRY.md"
 ROOT_CMAKE = REPO / "CMakeLists.txt"
 
 DEFAULT_BOARD = "4_3b"
+
+# Source addresses already used by the coach's factory equipment, seen on the
+# bus survey (docs/BUS-SURVEY.md): the G6 controller, the factory wall
+# switches, and the SeeLevel tank monitor.
+RESERVED_ADDRS = {
+    0x8F: "Firefly G6",
+    0x9C: "factory wall switch",
+    0x9D: "factory wall switch",
+    0x9E: "factory wall switch",
+    0x9F: "factory wall switch / light master",
+    0xAF: "SeeLevel tank monitor",
+}
+
+# Headless nodes: project dir -> (Kconfig file, source-address symbol).
+NODE_KCONFIG = {
+    "gateway": ("gateway/main/Kconfig.projbuild", "FIREFLY_GW_SOURCE_ADDR"),
+}
+
+HEADLESS_HEADING = "## Headless CAN nodes"
 
 # Not a real panel: it is the copy-me starting point and intentionally
 # contains a placeholder index plus an #error guard.
@@ -97,14 +122,57 @@ def load_panels():
 
 
 def load_registry():
-    """Return ({panel: index}, {panel: board}, next_free_index, errors)."""
+    """Return ({panel: index}, {panel: board}, {node: index}, next_free, errors).
+
+    Rows under the "Headless CAN nodes" heading (up to the next "## ")
+    are nodes, not panels; every other table row is a panel.
+    """
     if not REGISTRY.exists():
-        return {}, {}, None, [f"missing {REGISTRY.relative_to(REPO)}"]
+        return {}, {}, {}, None, [f"missing {REGISTRY.relative_to(REPO)}"]
     text = REGISTRY.read_text(encoding="utf-8")
+    node_text = ""
+    start = text.find(HEADLESS_HEADING)
+    if start >= 0:
+        end = text.find("\n## ", start + len(HEADLESS_HEADING))
+        end = len(text) if end < 0 else end
+        node_text = text[start:end]
+        text = text[:start] + text[end:]
     rows = {m.group(1): int(m.group(2)) for m in RE_ROW.finditer(text)}
     boards = {m.group(1): m.group(2) for m in RE_ROW_BOARD.finditer(text)}
-    nxt = RE_NEXT.search(text)
-    return rows, boards, (int(nxt.group(1)) if nxt else None), []
+    nodes = {m.group(1): int(m.group(2)) for m in RE_ROW.finditer(node_text)}
+    nxt = RE_NEXT.search(text) or RE_NEXT.search(node_text)
+    return rows, boards, nodes, (int(nxt.group(1)) if nxt else None), []
+
+
+def check_nodes(nodes):
+    """Each node's Kconfig default source address must match its row."""
+    errors = []
+    for node, index in sorted(nodes.items()):
+        if node not in NODE_KCONFIG:
+            errors.append(
+                f"headless node '{node}' has no NODE_KCONFIG entry in "
+                f"tools/check_panels.py"
+            )
+            continue
+        rel, symbol = NODE_KCONFIG[node]
+        path = REPO / rel
+        if not path.is_file():
+            errors.append(f"headless node '{node}': missing {rel}")
+            continue
+        m = re.search(
+            rf"config\s+{symbol}\b.*?default\s+(0x[0-9A-Fa-f]+|\d+)",
+            path.read_text(encoding="utf-8"),
+            re.DOTALL,
+        )
+        if not m:
+            errors.append(f"headless node '{node}': no default for {symbol} in {rel}")
+        elif int(m.group(1), 0) != 0x80 + index:
+            errors.append(
+                f"headless node '{node}': REGISTRY.md index {index} means source "
+                f"addr 0x{0x80 + index:02X}, but {rel} defaults {symbol} to "
+                f"{m.group(1)}"
+            )
+    return errors
 
 
 def load_cmake_boards():
@@ -117,8 +185,9 @@ def load_cmake_boards():
 
 def main():
     panels, errors = load_panels()
-    registry, reg_boards, next_free, reg_errors = load_registry()
+    registry, reg_boards, nodes, next_free, reg_errors = load_registry()
     errors += reg_errors
+    errors += check_nodes(nodes)
     cmake_boards, cmake_errors = load_cmake_boards()
     errors += cmake_errors
 
@@ -129,11 +198,19 @@ def main():
     by_index = {}
     for panel, (index, _) in panels.items():
         by_index.setdefault(index, []).append(panel)
+    for node, index in nodes.items():
+        by_index.setdefault(index, []).append(f"{node} (headless)")
     for index, owners in sorted(by_index.items()):
         if len(owners) > 1:
             errors.append(
                 f"PANEL_INDEX {index} (source addr 0x{0x80 + index:02X}) used by "
                 f"{', '.join(sorted(owners))} — indices must be unique"
+            )
+        addr = 0x80 + index
+        if addr in RESERVED_ADDRS:
+            errors.append(
+                f"index {index} (source addr 0x{addr:02X}, {', '.join(sorted(owners))}) "
+                f"collides with the coach's {RESERVED_ADDRS[addr]}"
             )
 
     # 3/4. header <-> registry agreement
@@ -183,11 +260,12 @@ def main():
     if next_free is None:
         errors.append("REGISTRY.md has no '**Next free index: N**' line")
     elif panels:
-        expected = max(i for i, _ in panels.values()) + 1
-        if next_free in by_index:
+        expected = max([i for i, _ in panels.values()] + list(nodes.values())) + 1
+        if next_free in by_index or (0x80 + next_free) in RESERVED_ADDRS:
             errors.append(
                 f"REGISTRY.md says next free index is {next_free}, "
-                f"but it is already used by {', '.join(by_index[next_free])}"
+                f"but it is already used by "
+                f"{', '.join(by_index.get(next_free, [RESERVED_ADDRS.get(0x80 + next_free, '?')]))}"
             )
         elif next_free != expected:
             errors.append(
@@ -206,6 +284,9 @@ def main():
     for panel, (index, screen) in sorted(panels.items(), key=lambda kv: kv[1][0]):
         print(f"  {panel:<16} index {index:<3} source addr 0x{0x80 + index:02X}"
               f"   board {board_of(panel):<6} \"{screen}\"")
+    for node, index in sorted(nodes.items(), key=lambda kv: kv[1]):
+        print(f"  {node:<16} index {index:<3} source addr 0x{0x80 + index:02X}"
+              f"   headless")
     if next_free is not None:
         print(f"\n  next free      index {next_free:<3} "
               f"source addr 0x{0x80 + next_free:02X}")
