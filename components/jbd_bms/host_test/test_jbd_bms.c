@@ -287,6 +287,91 @@ static void test_estimate_hours(void)
     printf("PASS estimate_hours\n");
 }
 
+/* Feeds `len` bytes in chunks of `chunk`; returns the length of the last
+ * completed frame (0 if none) and copies it to `out`. */
+static size_t feed(jbd_bms_reasm_t *r, const uint8_t *data, size_t len, size_t chunk,
+                   uint8_t *out, int *frames)
+{
+    size_t last = 0;
+    for (size_t off = 0; off < len; off += chunk) {
+        const size_t end = (off + chunk < len) ? off + chunk : len;
+        for (size_t i = off; i < end; i++) {
+            const size_t n = jbd_bms_reasm_push(r, data[i]);
+            if (n) {
+                memcpy(out, r->buf, n);
+                last = n;
+                (*frames)++;
+            }
+        }
+    }
+    return last;
+}
+
+static void test_reassembly(void)
+{
+    jbd_bms_reasm_t r;
+    uint8_t out[JBD_BMS_FRAME_MAX];
+    jbd_bms_status_t s;
+    int frames;
+
+    /* The doc frame, split like 20-byte BLE notifications. */
+    jbd_bms_reasm_reset(&r);
+    frames = 0;
+    size_t n = feed(&r, k_jbd_doc_frame, sizeof(k_jbd_doc_frame), 20, out, &frames);
+    assert(frames == 1 && n == sizeof(k_jbd_doc_frame));
+    assert(memcmp(out, k_jbd_doc_frame, n) == 0);
+
+    /* Issue #113: probe 1 reads 0x0B77 (20.4 C). The 0x77 inside the payload
+     * must not end the frame. Checksum adjusted by one for the +1 byte. */
+    uint8_t f77[sizeof(k_jbd_doc_frame)];
+    memcpy(f77, k_jbd_doc_frame, sizeof(f77));
+    f77[4 + 24] = 0x77;                         /* low byte of NTC 1 */
+    f77[sizeof(f77) - 2] = 0xFE;                /* checksum 0xFBFF -> 0xFBFE */
+    assert(jbd_bms_parse_basic_info(f77, sizeof(f77), &s));
+    assert(fabsf(s.temp_c[0] - 20.4f) < 0.05f);
+    jbd_bms_reasm_reset(&r);
+    frames = 0;
+    n = feed(&r, f77, sizeof(f77), 20, out, &frames);
+    assert(frames == 1 && n == sizeof(f77));
+    assert(jbd_bms_parse_basic_info(out, n, &s));
+    assert(fabsf(s.temp_c[0] - 20.4f) < 0.05f);
+
+    /* Leading junk, then two frames back to back, one byte at a time. */
+    uint8_t two[3 + 2 * sizeof(k_jbd_doc_frame)];
+    two[0] = 0x00; two[1] = 0x77; two[2] = 0x13;
+    memcpy(two + 3, k_jbd_doc_frame, sizeof(k_jbd_doc_frame));
+    memcpy(two + 3 + sizeof(k_jbd_doc_frame), f77, sizeof(f77));
+    jbd_bms_reasm_reset(&r);
+    frames = 0;
+    n = feed(&r, two, sizeof(two), 1, out, &frames);
+    assert(frames == 2 && memcmp(out, f77, n) == 0);
+
+    /* A frame whose end byte is wrong is dropped, and the next one is found. */
+    uint8_t bad[2 * sizeof(k_jbd_doc_frame)];
+    memcpy(bad, k_jbd_doc_frame, sizeof(k_jbd_doc_frame));
+    bad[sizeof(k_jbd_doc_frame) - 1] = 0x00;
+    memcpy(bad + sizeof(k_jbd_doc_frame), k_jbd_doc_frame, sizeof(k_jbd_doc_frame));
+    jbd_bms_reasm_reset(&r);
+    frames = 0;
+    n = feed(&r, bad, sizeof(bad), 20, out, &frames);
+    assert(frames == 1 && memcmp(out, k_jbd_doc_frame, n) == 0);
+
+    /* A declared length that cannot fit resyncs instead of overflowing. */
+    const uint8_t huge[] = { 0xDD, 0x03, 0x00, 0xFF, 0x01, 0x02 };
+    jbd_bms_reasm_reset(&r);
+    frames = 0;
+    (void)feed(&r, huge, sizeof(huge), 6, out, &frames);
+    assert(frames == 0 && r.len == 0);
+    n = feed(&r, k_jbd_doc_frame, sizeof(k_jbd_doc_frame), 7, out, &frames);
+    assert(frames == 1 && n == sizeof(k_jbd_doc_frame));
+
+    /* Null-safe. */
+    jbd_bms_reasm_reset(NULL);
+    assert(jbd_bms_reasm_push(NULL, 0xDD) == 0);
+
+    printf("PASS reassembly\n");
+}
+
 int main(void)
 {
     test_build_request();
@@ -295,6 +380,7 @@ int main(void)
     test_power_and_conversion();
     test_estimate_hours();
     test_combine();
+    test_reassembly();
     printf("ALL PASS\n");
     return 0;
 }

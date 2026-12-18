@@ -239,3 +239,34 @@ bool jbd_bms_combine(const jbd_bms_status_t *packs, uint8_t count,
     out->hours = jbd_bms_estimate_hours(&aggregate);
     return true;
 }
+
+void jbd_bms_reasm_reset(jbd_bms_reasm_t *r)
+{
+    if (r != NULL) {
+        r->len = 0;
+    }
+}
+
+size_t jbd_bms_reasm_push(jbd_bms_reasm_t *r, uint8_t b)
+{
+    if (r == NULL) {
+        return 0;
+    }
+    if (r->len == 0 && b != JBD_BMS_START_BYTE) {
+        return 0;   /* not the start of a frame yet -- drop stray bytes */
+    }
+    r->buf[r->len++] = b;
+    if (r->len < 4) {
+        return 0;   /* length byte not seen yet */
+    }
+    const size_t total = (size_t)r->buf[3] + JBD_BMS_FRAME_OVERHEAD;
+    if (total > JBD_BMS_FRAME_MAX) {
+        r->len = 0;   /* cannot be a frame we can hold -- resync */
+        return 0;
+    }
+    if (r->len < total) {
+        return 0;
+    }
+    r->len = 0;   /* complete (or broken) either way; buf stays valid until the next push */
+    return (b == JBD_BMS_END_BYTE) ? total : 0;
+}

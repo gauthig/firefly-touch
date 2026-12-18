@@ -24,6 +24,22 @@ Notable changes to firefly-touch. Format follows
 Coach-verified 2026-12-18: mid_coach's readouts and valves, bedroom_remote's lights and readouts, three quick thermostat changes, and ALL OFF / ALL COOL / ALL OFF. The gateway kept 6/6 BLE links with
 no bad tags, replays or out-of-sync rejections.
 
+### Fixed — a battery pack could read offline while connected (#113)
+
+The JBD client ended a reassembled response at the first `0x77` byte, its end marker. But `0x77` is also an
+ordinary data byte; for example, a temperature probe at 20.4 °C reads raw `0x0B77`. Whenever a pack's reading
+contained one, every frame was cut short and thrown away without a log message, so the pack showed offline until
+its values drifted. Seen on the gateway 2026-12-18: pack 1 silent for more than 3 minutes across two boots.
+
+- Frames are now completed by their length byte (`len + 7`).
+- The reassembly moved into the pure-C protocol code (`jbd_bms_reasm_push()`) and is host-tested: a `0x77` inside
+  the payload, frames split across notifications, back-to-back frames after junk bytes, a bad end byte, and an
+  oversized length.
+- A frame that fails to parse is now logged.
+- This affects every node that runs the client: the gateway and the proxy.
+
+Hardware-verified 2026-12-18 on the gateway: 6/6 links, all three packs reading, panels showing "3 of 3".
+
 ### Added — the gateway publishes on CAN and signs its ESP-NOW frames (#111, epic #98 step 3a)
 
 The gateway now transmits on the RV-C bus at source address `0x85` (index 5). That address is recorded in
