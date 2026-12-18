@@ -61,6 +61,26 @@ static dgn_conv_kind_t emit_solar(const dgn_conv_t *c, dgn_conv_out_t *out)
     return DGN_CONV_SOLAR;
 }
 
+static dgn_conv_kind_t emit_hvac(dgn_conv_t *c, dgn_conv_out_t *out)
+{
+    easytouch_status_t *s = &c->hvac;
+    uint8_t mask = 0, n = 0;
+    bool active = false;
+    for (uint8_t i = 0; i < EASYTOUCH_MAX_ZONES; i++) {
+        if (s->zones[i].present) {
+            mask |= (uint8_t)(1u << i);
+            n++;
+            active |= s->zones[i].current_mode != EASYTOUCH_CURRENT_IDLE;
+        }
+    }
+    s->present_mask = mask;
+    s->zone_count = n;
+    s->system_active = active;
+    out->hvac = *s;
+    out->hvac_valid = n > 0;
+    return DGN_CONV_HVAC;
+}
+
 dgn_conv_kind_t dgn_conv_feed(dgn_conv_t *c, uint32_t dgn, const uint8_t *data, uint8_t dlc,
                               dgn_conv_out_t *out)
 {
@@ -93,6 +113,47 @@ dgn_conv_kind_t dgn_conv_feed(dgn_conv_t *c, uint32_t dgn, const uint8_t *data, 
     }
 
     switch (dgn) {
+    case FDGN_HVAC_STATUS: {
+        fdgn_hvac_status_t h;
+        if (!fdgn_decode_hvac_status(data, dlc, &h) || h.zone >= EASYTOUCH_MAX_ZONES) {
+            return DGN_CONV_NONE;
+        }
+        easytouch_zone_t *z = &c->hvac.zones[h.zone];
+        /* A zone the gateway has not read recently is shown as missing, so
+         * the widget greys it rather than offering controls on stale data. */
+        z->present = h.present && h.fresh;
+        z->mode = h.mode;
+        z->current_mode = h.current_mode;
+        z->inside_f = (h.inside_f == FDGN_S8_NA) ? 0 : h.inside_f;
+        z->cool_sp = h.cool_sp_f;
+        z->heat_sp = h.heat_sp_f;
+        /* The selected mode's fan, until HVAC_EXTRAS supplies all four. */
+        switch (h.mode) {
+        case EASYTOUCH_MODE_COOL:     z->cool_fan = h.fan; break;
+        case EASYTOUCH_MODE_HEAT:
+        case EASYTOUCH_MODE_AQUA_HOT: z->heat_fan = h.fan; break;
+        case EASYTOUCH_MODE_AUTO:     z->auto_fan = h.fan; break;
+        case EASYTOUCH_MODE_FAN:      z->fan_only = h.fan; break;
+        default: break;
+        }
+        return emit_hvac(c, out);
+    }
+
+    case FDGN_HVAC_EXTRAS: {
+        fdgn_hvac_extras_t x;
+        if (!fdgn_decode_hvac_extras(data, dlc, &x) || x.zone >= EASYTOUCH_MAX_ZONES) {
+            return DGN_CONV_NONE;
+        }
+        easytouch_zone_t *z = &c->hvac.zones[x.zone];
+        z->auto_heat_sp = x.auto_heat_sp_f;
+        z->auto_cool_sp = x.auto_cool_sp_f;
+        z->fan_only = x.fan_only;
+        z->cool_fan = x.cool_fan;
+        z->heat_fan = x.heat_fan;
+        z->auto_fan = x.auto_fan;
+        return DGN_CONV_NONE;   /* the next status frame carries it */
+    }
+
     case FDGN_PACK_DETAIL: {
         fdgn_pack_detail_t d;
         if (!fdgn_decode_pack_detail(data, dlc, &d) || d.pack < 1 || d.pack > DGN_CONV_PACKS) {
@@ -165,6 +226,6 @@ dgn_conv_kind_t dgn_conv_feed(dgn_conv_t *c, uint32_t dgn, const uint8_t *data, 
     }
 
     default:
-        return DGN_CONV_NONE;   /* thermostat, bank, valves, heartbeat: not shown here */
+        return DGN_CONV_NONE;   /* bank, valves, heartbeat, commands: not shown here */
     }
 }

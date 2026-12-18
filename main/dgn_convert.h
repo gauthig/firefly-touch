@@ -38,6 +38,10 @@ typedef struct {
     uint8_t solar_charge_state, solar_soc;
     float solar_batt_v, solar_pv_v;
     float solar_pv_a, solar_pv_w, solar_ctrl_f, solar_batt_f;
+
+    /* Thermostat: rebuilt zone by zone, the same shape hvac_panel's client
+     * produced, so the widget cannot tell the difference. */
+    easytouch_status_t hvac;
 } dgn_conv_t;
 
 typedef enum {
@@ -45,12 +49,15 @@ typedef enum {
     DGN_CONV_BATTERY,   /* out->battery is valid */
     DGN_CONV_SHORE,     /* out->shore is valid */
     DGN_CONV_SOLAR,     /* out->solar is valid */
+    DGN_CONV_HVAC,      /* out->hvac is valid; out->hvac_valid says whether any zone is live */
 } dgn_conv_kind_t;
 
 typedef struct {
     ui_battery_pack_t battery;
     ui_shore_power_t  shore;
     ui_solar_status_t solar;
+    easytouch_status_t hvac;
+    bool              hvac_valid;
 } dgn_conv_out_t;
 
 void dgn_conv_init(dgn_conv_t *c);

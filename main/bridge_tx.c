@@ -5,7 +5,10 @@
 #if PANEL_HAS_EASYTOUCH
 #include "easytouch_client.h"
 #endif
-#if PANEL_WANTS_HVAC_CONTROL
+#if PANEL_WANTS_HVAC_CONTROL && PANEL_HAS_CAN
+#include "firefly_dgn.h"
+#include "twai_tasks.h"
+#elif PANEL_WANTS_HVAC_CONTROL
 #include "espnow_link.h"
 #endif
 
@@ -14,6 +17,28 @@ bool bridge_enqueue_hvac_change(const easytouch_change_t *change)
 {
 #if PANEL_HAS_EASYTOUCH
     return easytouch_client_submit_change(change);
+#elif PANEL_WANTS_HVAC_CONTROL && PANEL_HAS_CAN
+    /* A CAN panel: the gateway's thermostat-command DGN (0FFCA), one frame
+     * per field, exactly as the ESP-NOW path splits them (#117). */
+    bool sent = false;
+    uint8_t f[FDGN_LEN];
+    fdgn_hvac_cmd_t m = { .zone = change->zone };
+    if (change->set_mode) {
+        m.op = FDGN_HVAC_OP_MODE;    m.arg = change->mode;
+        fdgn_encode_hvac_cmd(&m, f);
+        sent |= twai_enqueue_raw(FDGN_HVAC_CMD, f);
+    }
+    if (change->set_cool_sp) {
+        m.op = FDGN_HVAC_OP_COOL_SP; m.arg = change->cool_sp;
+        fdgn_encode_hvac_cmd(&m, f);
+        sent |= twai_enqueue_raw(FDGN_HVAC_CMD, f);
+    }
+    if (change->set_heat_sp) {
+        m.op = FDGN_HVAC_OP_HEAT_SP; m.arg = change->heat_sp;
+        fdgn_encode_hvac_cmd(&m, f);
+        sent |= twai_enqueue_raw(FDGN_HVAC_CMD, f);
+    }
+    return sent;
 #elif PANEL_WANTS_HVAC_CONTROL
     bool sent = false;
     espnow_hvac_cmd_msg_t m = { .zone = change->zone };
