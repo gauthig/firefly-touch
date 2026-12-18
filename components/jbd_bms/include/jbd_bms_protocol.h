@@ -129,6 +129,32 @@ typedef struct {
 bool jbd_bms_combine(const jbd_bms_status_t *packs, uint8_t count,
                      jbd_bms_bank_t *out);
 
+/*
+ * Response reassembly. A response arrives as several BLE notifications and
+ * is framed as  DD reg status len payload[len] chk_hi chk_lo 77,  so its
+ * length is len + 7. Completion is decided by that length, NOT by the first
+ * 0x77: 0x77 is also an ordinary data byte (an NTC raw value of 0x0B77 is
+ * 20.4 C), and ending there silently threw whole frames away (issue #113).
+ */
+#define JBD_BMS_FRAME_OVERHEAD 7u
+#define JBD_BMS_FRAME_MAX      136u   /* basic info is ~23 + 2*NTC payload bytes */
+
+typedef struct {
+    uint8_t buf[JBD_BMS_FRAME_MAX];
+    size_t  len;
+} jbd_bms_reasm_t;
+
+void jbd_bms_reasm_reset(jbd_bms_reasm_t *r);
+
+/*
+ * Feeds one received byte. Returns the length of a complete frame, which is
+ * then in r->buf[0..n) until the next call, or 0 if none is complete yet.
+ * Bytes before a 0xDD start are skipped; a frame whose declared length does
+ * not fit, or that does not end in 0x77 where its length says it must, is
+ * dropped and reassembly resyncs on the next 0xDD.
+ */
+size_t jbd_bms_reasm_push(jbd_bms_reasm_t *r, uint8_t b);
+
 #ifdef __cplusplus
 }
 #endif

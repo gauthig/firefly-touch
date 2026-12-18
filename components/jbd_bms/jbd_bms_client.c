@@ -61,7 +61,6 @@ static const char *TAG = "jbd_bms_client";
  * which silently became shorter than the poll interval when the default
  * moved to 30 s -- see the Kconfig help text.) */
 #define JBD_HEALTHY_WINDOW_MS (3 * CONFIG_FIREFLY_BATTERY_POLL_INTERVAL_MS)
-#define JBD_REASSEMBLE_BUF_LEN 136
 #define JBD_ATTR_RESULT_MAX    2   /* JBD peripherals expose exactly one of each -- small margin */
 
 typedef enum {
@@ -82,8 +81,7 @@ typedef struct {
     uint16_t         notify_char_handle;
     uint16_t         write_char_handle;
 
-    uint8_t  reassemble_buf[JBD_REASSEMBLE_BUF_LEN];
-    size_t   reassemble_len;
+    jbd_bms_reasm_t reasm;
 
     TickType_t next_action_tick;   /* reconnect backoff / next poll time */
 
@@ -129,35 +127,31 @@ static bool parse_mac(const char *str, uint8_t mac[6])
 static void reset_slot_for_retry(jbd_slot_t *slot)
 {
     slot->state = SLOT_IDLE;
-    slot->reassemble_len = 0;
+    jbd_bms_reasm_reset(&slot->reasm);
     slot->next_action_tick = xTaskGetTickCount() + pdMS_TO_TICKS(JBD_RECONNECT_MS);
 }
 
 /* ---------------------------------------------------------- notify data - */
 
+static uint8_t slot_index(const jbd_slot_t *slot);
+
 static void on_notify_data(jbd_slot_t *slot, const uint8_t *data, size_t len)
 {
     for (size_t i = 0; i < len; i++) {
-        const uint8_t b = data[i];
-        if (slot->reassemble_len == 0 && b != JBD_BMS_START_BYTE) {
-            continue;   /* not the start of a frame yet -- drop stray bytes */
-        }
-        if (slot->reassemble_len < JBD_REASSEMBLE_BUF_LEN) {
-            slot->reassemble_buf[slot->reassemble_len++] = b;
-        } else {
-            slot->reassemble_len = 0;   /* overflowed -- resync on next 0xDD */
+        const size_t n = jbd_bms_reasm_push(&slot->reasm, data[i]);
+        if (n == 0) {
             continue;
         }
-        if (b == JBD_BMS_END_BYTE) {
-            jbd_bms_status_t parsed;
-            if (jbd_bms_parse_basic_info(slot->reassemble_buf, slot->reassemble_len, &parsed)) {
-                xSemaphoreTake(s_status_mutex, portMAX_DELAY);
-                slot->status = parsed;
-                slot->status_valid = true;
-                slot->last_valid_tick = xTaskGetTickCount();
-                xSemaphoreGive(s_status_mutex);
-            }
-            slot->reassemble_len = 0;
+        jbd_bms_status_t parsed;
+        if (jbd_bms_parse_basic_info(slot->reasm.buf, n, &parsed)) {
+            xSemaphoreTake(s_status_mutex, portMAX_DELAY);
+            slot->status = parsed;
+            slot->status_valid = true;
+            slot->last_valid_tick = xTaskGetTickCount();
+            xSemaphoreGive(s_status_mutex);
+        } else {
+            ESP_LOGW(TAG, "battery %u: %u-byte frame failed to parse", slot_index(slot) + 1,
+                     (unsigned)n);
         }
     }
 }
@@ -213,7 +207,7 @@ static void on_gattc_event(jbd_slot_t *slot, esp_gattc_cb_event_t event,
         slot->svc_end_handle = 0;
         slot->notify_char_handle = 0;
         slot->write_char_handle = 0;
-        slot->reassemble_len = 0;
+        jbd_bms_reasm_reset(&slot->reasm);
         slot->state = SLOT_CONNECTING;
         esp_ble_gattc_send_mtu_req(slot->gattc_if, slot->conn_id);
         break;
@@ -368,7 +362,7 @@ static void try_poll(jbd_slot_t *slot)
 {
     uint8_t req[JBD_BMS_REQUEST_LEN];
     jbd_bms_build_request(JBD_BMS_REG_BASIC_INFO, req, sizeof(req));
-    slot->reassemble_len = 0;
+    jbd_bms_reasm_reset(&slot->reasm);
     esp_err_t err = esp_ble_gattc_write_char(slot->gattc_if, slot->conn_id, slot->write_char_handle,
                                              sizeof(req), req,
                                              ESP_GATT_WRITE_TYPE_NO_RSP, ESP_GATT_AUTH_REQ_NONE);
