@@ -331,6 +331,11 @@ enqueuing locally, and status arrives the same way in reverse (see below).
   Power Watchdog is heard from the stool room — more often than ours — so the
   gateway pins its unit with `CONFIG_FIREFLY_WD_MAC` (local sdkconfig only;
   empty = the proxy's old any-name behaviour).
+  **Gateway radio budget (#98 step 2c, coach-verified 2026-12-17):** one S3
+  held all six links plus ESP-NOW broadcasts, including 20 frames/s of
+  synthetic load, for an hour with 0 drops and 0 send failures. WiFi costs
+  ~120 KB of internal RAM there (~131 KB left, minimum ~98 KB), so a
+  RAM-hungry addition to `gateway/` should go to PSRAM.
 - `components/renogy_solar` — Renogy MPPT charge controller (issue #52).
   Same pure-C-codec / ESP-client split as `jbd_bms`:
   `renogy_solar_protocol.c` is host-testable (`host_test/`) and

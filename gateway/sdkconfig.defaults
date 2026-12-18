@@ -34,3 +34,8 @@ CONFIG_BT_CTRL_BLE_MAX_ACT=8
 CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y
 
 CONFIG_TWAI_ISR_IN_IRAM=y
+
+# ESP-NOW (#98 step 2c): WiFi shares the radio with BLE through IDF's software
+# coexistence manager (on by default once both are enabled). WiFi/LWIP buffers
+# go to PSRAM to keep internal RAM for Bluedroid, as on hvac_panel.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y

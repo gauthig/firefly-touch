@@ -1,5 +1,6 @@
 /*
- * firefly-gateway — SIX-LINK test image (#98 step 2b, issue #105).
+ * firefly-gateway — SIX-LINK + ESP-NOW test image (#98 steps 2b/2c, issues
+ * #105 and #108).
  *
  *   - Board: chip, flash, PSRAM, MAC, so the hardware is what we think it is.
  *   - BLE: the four real clients, holding all six devices from one board --
@@ -10,8 +11,13 @@
  *   - CAN: TWAI in LISTEN-ONLY mode -- never transmits, not even ACK bits --
  *     with the shared bus_survey core counting what it hears.
  *
- * It publishes nothing: no CAN transmit, no ESP-NOW. Its job is a log that
- * answers "does one board hold all six links, for hours?".
+ *   - ESP-NOW (step 2c): broadcasts the readings in the formats the panels
+ *     already decode (the proxy's battery / shore / solar frames and
+ *     hvac_panel's thermostat zones), with an optional synthetic load on top.
+ *
+ * It never transmits on CAN and accepts no commands. Its job is a log that
+ * answers "does one board hold all six links, for hours, with ESP-NOW
+ * transmitting alongside?".
  *
  * ⚠️ Run it with the basement proxy and hvac_panel POWERED OFF. The Watchdog
  * and the packs accept one central at a time, and two thermostat pollers
@@ -41,6 +47,7 @@
 #include "ble_host.h"
 #include "bus_survey.h"
 #include "easytouch_client.h"
+#include "espnow_link.h"
 #include "hughes_wd_client.h"
 #include "jbd_bms_client.h"
 #include "renogy_solar_client.h"
@@ -434,12 +441,396 @@ static void report_ble(void)
     request_rssi();
 }
 
+/* ------------------------------------------------------------ ESP-NOW -- *
+ *
+ * #98 step 2c (issue #108): broadcast what the six links read, in the formats
+ * the panels already decode -- the proxy's battery / shore / solar frames
+ * (proxy/main/proxy_main.c) and hvac_panel's per-zone thermostat frames
+ * (main/main.c hvac_pump_timer_cb). Same channel, same cadences, so the
+ * panels show the gateway's data with no reflash of their own.
+ *
+ * The point of the step is the radio: does BLE stay healthy with WiFi
+ * transmitting alongside? So everything here is counted, and an optional
+ * synthetic load re-sends copies of the real frames at a fixed rate to
+ * imitate the light-status traffic the gateway takes over in step 5.
+ * Re-sending a real reading is harmless to a panel: it is just a fresh copy.
+ */
+#if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
+
+/* Only defined while the synthetic load is configured on. */
+#ifndef CONFIG_FIREFLY_GW_ESPNOW_STRESS_AFTER_S
+#define CONFIG_FIREFLY_GW_ESPNOW_STRESS_AFTER_S 0
+#endif
+
+/* Clamp to the wire's scaled integers -- copied from proxy_main.c. */
+static uint16_t scale_u16(float value, float scale)
+{
+    const float v = value * scale;
+    if (v <= 0.0f) {
+        return 0;
+    }
+    if (v >= 65535.0f) {
+        return 65535;
+    }
+    return (uint16_t)(v + 0.5f);
+}
+
+static int16_t scale_i16(float value, float scale)
+{
+    const float v = value * scale;
+    if (v <= -32768.0f) {
+        return -32768;
+    }
+    if (v >= 32767.0f) {
+        return 32767;
+    }
+    return (int16_t)(v < 0.0f ? v - 0.5f : v + 0.5f);
+}
+
+/* Per-kind counters, plus a cache of the latest frame of each stream for
+ * the synthetic load to replay. Kinds are small integers (ESPNOW_TELEM_*). */
+#define TX_KINDS      8u
+#define TX_CACHE_LEN  12u   /* 3 packs + shore + solar + up to 4 zones, with room */
+
+typedef struct {
+    uint32_t sent[TX_KINDS];
+    uint32_t failed;
+    uint32_t stress_sent;
+    uint32_t stress_failed;
+} tx_stats_t;
+
+static tx_stats_t         s_tx;
+static espnow_telem_msg_t s_cache[TX_CACHE_LEN];
+static uint8_t            s_cache_n;
+static portMUX_TYPE       s_tx_mux = portMUX_INITIALIZER_UNLOCKED;
+static bool               s_espnow_up;
+
+/* Identity of a stream: kind plus the slot/zone it describes. */
+static uint16_t stream_key(const espnow_telem_msg_t *m)
+{
+    uint8_t sub = 0;
+    if (m->kind == ESPNOW_TELEM_BATTERY) {
+        sub = m->battery.slot;
+    } else if (m->kind == ESPNOW_TELEM_HVAC) {
+        sub = m->hvac.zone;
+    }
+    return (uint16_t)((m->kind << 8) | sub);
+}
+
+static void tx(const espnow_telem_msg_t *msg)
+{
+    const bool ok = espnow_link_send_telemetry(msg);
+    portENTER_CRITICAL(&s_tx_mux);
+    if (ok) {
+        if (msg->kind < TX_KINDS) {
+            s_tx.sent[msg->kind]++;
+        }
+    } else {
+        s_tx.failed++;
+    }
+    /* Remember the latest frame of this stream for the synthetic load. */
+    const uint16_t key = stream_key(msg);
+    uint8_t i = 0;
+    while (i < s_cache_n && stream_key(&s_cache[i]) != key) {
+        i++;
+    }
+    if (i < TX_CACHE_LEN) {
+        s_cache[i] = *msg;
+        if (i == s_cache_n) {
+            s_cache_n++;
+        }
+    }
+    portEXIT_CRITICAL(&s_tx_mux);
+}
+
+#if CONFIG_FIREFLY_WD_ENABLED
+/* Nothing valid: stay quiet -- a frame of zeroes would render as a real 0 V. */
+static void broadcast_shore_power(void)
+{
+    espnow_telem_msg_t msg = { .kind = ESPNOW_TELEM_SHORE_POWER };
+    espnow_shore_power_t *sp = &msg.shore;
+    uint8_t lines = 0;
+    for (uint8_t line = 1; line <= HUGHES_WD_MAX_LINES; line++) {
+        hughes_wd_reading_t r;
+        if (!hughes_wd_get_reading(line, &r)) {
+            continue;
+        }
+        const uint8_t idx = line - 1;
+        sp->volts_dv[idx] = scale_u16(r.voltage_v, 10.0f);
+        sp->amps_da[idx]  = scale_u16(r.current_a, 10.0f);
+        sp->watts[idx]    = scale_u16(r.power_w, 1.0f);
+        sp->frequency_chz = scale_u16(r.frequency_hz, 100.0f);
+        if (r.error_code != 0) {
+            sp->error_code = r.error_code;
+        }
+        lines++;
+    }
+    if (lines == 0) {
+        return;
+    }
+    sp->line_count = lines;
+    tx(&msg);
+}
+#endif
+
+#if CONFIG_FIREFLY_BATTERY_ENABLED
+/* One frame per pack, never a pre-combined bank (the panels run
+ * jbd_bms_combine()); a configured-but-offline pack goes out flagged
+ * offline so a panel can tell "pack dropped" from "gateway gone". */
+static void broadcast_batteries(void)
+{
+    for (uint8_t slot = 0; slot < JBD_BMS_MAX_BATTERIES; slot++) {
+        if (!jbd_bms_slot_configured(slot)) {
+            continue;
+        }
+        espnow_telem_msg_t msg = { .kind = ESPNOW_TELEM_BATTERY };
+        espnow_battery_msg_t *b = &msg.battery;
+        b->slot = slot;
+
+        jbd_bms_status_t st;
+        if (!jbd_bms_get_status(slot, &st) || !jbd_bms_healthy(slot)) {
+            tx(&msg);   /* flags == 0: offline */
+            continue;
+        }
+        b->flags = ESPNOW_BATTERY_FLAG_ONLINE;
+        b->soc_percent = st.soc_percent;
+        b->volts_cv = scale_u16(st.voltage_v, 100.0f);
+        b->current_da = scale_i16(st.current_a, 10.0f);
+        b->residual_dah = scale_u16(st.residual_ah, 10.0f);
+        b->full_dah = scale_u16(st.full_capacity_ah, 10.0f);
+        if (st.temp_count > 0) {
+            float lo = st.temp_c[0];
+            float hi = st.temp_c[0];
+            for (uint8_t i = 1; i < st.temp_count; i++) {
+                lo = st.temp_c[i] < lo ? st.temp_c[i] : lo;
+                hi = st.temp_c[i] > hi ? st.temp_c[i] : hi;
+            }
+            b->flags |= ESPNOW_BATTERY_FLAG_TEMP_VALID;
+            b->temp_min_dc = scale_i16(lo, 10.0f);
+            b->temp_max_dc = scale_i16(hi, 10.0f);
+        }
+        tx(&msg);
+    }
+}
+#endif
+
+#if CONFIG_FIREFLY_SOLAR_ENABLED
+/* Offline-flagged when unreachable, like the batteries; degrees F converted
+ * here, once, at the single producer. */
+static void broadcast_solar(void)
+{
+    espnow_telem_msg_t msg = { .kind = ESPNOW_TELEM_SOLAR };
+    espnow_solar_msg_t *sol = &msg.solar;
+    renogy_solar_status_t st;
+    if (!renogy_solar_get_status(&st) || !renogy_solar_healthy()) {
+        tx(&msg);   /* flags == 0: offline */
+        return;
+    }
+    sol->flags = ESPNOW_SOLAR_FLAG_ONLINE;
+    sol->charge_state = st.charge_state;
+    sol->battery_soc = st.battery_soc;
+    sol->battery_volts_cv = scale_u16(st.battery_voltage_v, 100.0f);
+    sol->pv_volts_cv      = scale_u16(st.pv_voltage_v, 100.0f);
+    sol->pv_current_ca    = scale_u16(st.pv_current_a, 100.0f);
+    sol->pv_watts         = scale_u16((float)st.pv_power_w, 1.0f);
+    sol->controller_temp_df = scale_i16(renogy_c_to_f(st.controller_temp_c), 10.0f);
+    sol->battery_temp_df    = scale_i16(renogy_c_to_f(st.battery_temp_c), 10.0f);
+    tx(&msg);
+}
+#endif
+
+#if CONFIG_FIREFLY_EASYTOUCH_ENABLED
+/* One frame per present zone -- hvac_panel's hvac_pump_timer_cb, verbatim in
+ * substance. Silent with no status, exactly like hvac_panel: a viewing panel
+ * ages the zones out on silence. */
+static void broadcast_hvac(void)
+{
+    static easytouch_status_t st;   /* large: keep it off the task stack */
+    if (!easytouch_client_get_status(&st)) {
+        return;
+    }
+    for (uint8_t z = 0; z < EASYTOUCH_MAX_ZONES; z++) {
+        const easytouch_zone_t *src = &st.zones[z];
+        if (!src->present) {
+            continue;
+        }
+        espnow_telem_msg_t msg = { .kind = ESPNOW_TELEM_HVAC };
+        msg.hvac.zone = z;
+        msg.hvac.flags = ESPNOW_HVAC_FLAG_PRESENT;
+        msg.hvac.mode = src->mode;
+        msg.hvac.current_mode = src->current_mode;
+        switch (src->mode) {
+        case EASYTOUCH_MODE_COOL:     msg.hvac.fan = src->cool_fan; break;
+        case EASYTOUCH_MODE_HEAT:
+        case EASYTOUCH_MODE_AQUA_HOT: msg.hvac.fan = src->heat_fan; break;
+        case EASYTOUCH_MODE_AUTO:     msg.hvac.fan = src->auto_fan; break;
+        case EASYTOUCH_MODE_FAN:      msg.hvac.fan = src->fan_only; break;
+        default:                      msg.hvac.fan = 0; break;
+        }
+        msg.hvac.inside_f = src->inside_f;
+        msg.hvac.cool_sp = src->cool_sp;
+        msg.hvac.heat_sp = src->heat_sp;
+        msg.hvac.auto_heat_sp = src->auto_heat_sp;
+        msg.hvac.auto_cool_sp = src->auto_cool_sp;
+        tx(&msg);
+    }
+}
+#endif
+
+/* Own task, not a timer callback: same reason as the proxy (float formatting
+ * and real work do not belong on the shared Tmr Svc stack). */
+#define TELEM_MS CONFIG_FIREFLY_TELEMETRY_INTERVAL_MS
+#define EVERY(ms) (((uint32_t)(ms) + TELEM_MS - 1u) / TELEM_MS)
+
+static void telemetry_task(void *arg)
+{
+    (void)arg;
+#if CONFIG_FIREFLY_BATTERY_ENABLED
+    uint32_t battery_tick = 0;
+#endif
+#if CONFIG_FIREFLY_SOLAR_ENABLED
+    uint32_t solar_tick = 0;
+#endif
+#if CONFIG_FIREFLY_EASYTOUCH_ENABLED
+    uint32_t hvac_tick = 0;
+#endif
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(TELEM_MS));
+#if CONFIG_FIREFLY_WD_ENABLED
+        broadcast_shore_power();
+#endif
+#if CONFIG_FIREFLY_BATTERY_ENABLED
+        if (++battery_tick >= EVERY(CONFIG_FIREFLY_BATTERY_POLL_INTERVAL_MS)) {
+            battery_tick = 0;
+            broadcast_batteries();
+        }
+#endif
+#if CONFIG_FIREFLY_SOLAR_ENABLED
+        if (++solar_tick >= EVERY(CONFIG_FIREFLY_SOLAR_POLL_INTERVAL_MS)) {
+            solar_tick = 0;
+            broadcast_solar();
+        }
+#endif
+#if CONFIG_FIREFLY_EASYTOUCH_ENABLED
+        if (++hvac_tick >= EVERY(CONFIG_FIREFLY_HVAC_BROADCAST_INTERVAL_MS)) {
+            hvac_tick = 0;
+            broadcast_hvac();
+        }
+#endif
+    }
+}
+
+#if CONFIG_FIREFLY_GW_ESPNOW_STRESS_HZ > 0
+/* Synthetic load: replays the cached real frames round-robin at
+ * FIREFLY_GW_ESPNOW_STRESS_HZ, starting FIREFLY_GW_ESPNOW_STRESS_AFTER_S after
+ * boot -- so one capture covers the normal rate first and the loaded rate
+ * second without touching the board. */
+static void stress_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS((uint32_t)CONFIG_FIREFLY_GW_ESPNOW_STRESS_AFTER_S * 1000u));
+    ESP_LOGW(TAG, "ESP-NOW: synthetic load ON, %d frames/s on top of the real broadcasts",
+             CONFIG_FIREFLY_GW_ESPNOW_STRESS_HZ);
+    const TickType_t period = pdMS_TO_TICKS(1000u / CONFIG_FIREFLY_GW_ESPNOW_STRESS_HZ);
+    TickType_t wake = xTaskGetTickCount();
+    uint32_t next = 0;
+    for (;;) {
+        vTaskDelayUntil(&wake, period > 0 ? period : 1);
+        espnow_telem_msg_t msg;
+        bool have = false;
+        portENTER_CRITICAL(&s_tx_mux);
+        if (s_cache_n > 0) {
+            msg = s_cache[next++ % s_cache_n];
+            have = true;
+        }
+        portEXIT_CRITICAL(&s_tx_mux);
+        if (!have) {
+            continue;
+        }
+        const bool ok = espnow_link_send_telemetry(&msg);
+        portENTER_CRITICAL(&s_tx_mux);
+        if (ok) {
+            s_tx.stress_sent++;
+        } else {
+            s_tx.stress_failed++;
+        }
+        portEXIT_CRITICAL(&s_tx_mux);
+    }
+}
+#endif
+
+/* Before BLE: espnow_link brings WiFi up, and the coexistence manager prefers
+ * WiFi to be running before Bluedroid starts (as on the proxy). */
+static void espnow_start(void)
+{
+    const esp_err_t err = espnow_link_init(ESPNOW_ROLE_TELEMETRY);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "ESP-NOW: init failed (%s) -- continuing BLE + CAN only",
+                 esp_err_to_name(err));
+        return;
+    }
+    s_espnow_up = true;
+}
+
+/* After BLE is up, so the first broadcasts have readings to send. */
+static void espnow_start_tasks(void)
+{
+    if (!s_espnow_up) {
+        return;
+    }
+    xTaskCreate(telemetry_task, "gw_telem", 4096, NULL, 5, NULL);
+#if CONFIG_FIREFLY_GW_ESPNOW_STRESS_HZ > 0
+    xTaskCreate(stress_task, "gw_stress", 3072, NULL, 4, NULL);
+#endif
+    ESP_LOGI(TAG, "ESP-NOW: broadcasting on channel %d -- shore every %d ms, batteries %d ms, "
+                  "solar %d ms, thermostat %d ms; synthetic load %d/s after %d s",
+             CONFIG_FIREFLY_ESPNOW_CHANNEL, CONFIG_FIREFLY_TELEMETRY_INTERVAL_MS,
+             CONFIG_FIREFLY_BATTERY_POLL_INTERVAL_MS, CONFIG_FIREFLY_SOLAR_POLL_INTERVAL_MS,
+             CONFIG_FIREFLY_HVAC_BROADCAST_INTERVAL_MS, CONFIG_FIREFLY_GW_ESPNOW_STRESS_HZ,
+             CONFIG_FIREFLY_GW_ESPNOW_STRESS_AFTER_S);
+}
+
+static void report_espnow(void)
+{
+    if (!s_espnow_up) {
+        ESP_LOGW(TAG, "ESP-NOW: not running");
+        return;
+    }
+    static tx_stats_t prev;
+    static uint32_t prev_ms;
+    tx_stats_t now;
+    portENTER_CRITICAL(&s_tx_mux);
+    now = s_tx;
+    portEXIT_CRITICAL(&s_tx_mux);
+
+    uint32_t real = 0;
+    uint32_t real_prev = 0;
+    for (unsigned k = 0; k < TX_KINDS; k++) {
+        real += now.sent[k];
+        real_prev += prev.sent[k];
+    }
+    const uint32_t t = now_ms();
+    const uint32_t dt = (prev_ms != 0 && t > prev_ms) ? t - prev_ms : 0;
+    const uint32_t delta = (real - real_prev) + (now.stress_sent - prev.stress_sent);
+    ESP_LOGI(TAG, "ESP-NOW: sent %" PRIu32 " (shore %" PRIu32 " batt %" PRIu32 " solar %" PRIu32
+                  " hvac %" PRIu32 ") failed %" PRIu32 " | load sent %" PRIu32 " failed %" PRIu32
+                  " | %.1f frames/s",
+             real, now.sent[ESPNOW_TELEM_SHORE_POWER], now.sent[ESPNOW_TELEM_BATTERY],
+             now.sent[ESPNOW_TELEM_SOLAR], now.sent[ESPNOW_TELEM_HVAC], now.failed,
+             now.stress_sent, now.stress_failed,
+             dt ? (double)delta * 1000.0 / (double)dt : 0.0);
+    prev = now;
+    prev_ms = t;
+}
+
+#endif /* CONFIG_FIREFLY_GW_ESPNOW_ENABLED */
+
 /* --------------------------------------------------------------- main -- */
 
 void app_main(void)
 {
-    ESP_LOGW(TAG, "firefly-gateway SIX-LINK test image (#98 step 2b): BLE clients live, "
-                  "CAN listen-only, no ESP-NOW, publishes nothing");
+    ESP_LOGW(TAG, "firefly-gateway SIX-LINK + ESP-NOW test image (#98 step 2c): BLE clients "
+                  "live, CAN listen-only, ESP-NOW telemetry broadcast");
     report_board();
 
     esp_err_t err = nvs_flash_init();   /* Bluedroid needs NVS; ble_host does not init it */
@@ -450,7 +841,13 @@ void app_main(void)
     ESP_ERROR_CHECK(err);
 
     can_start();
+#if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
+    espnow_start();
+#endif
     ble_start();
+#if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
+    espnow_start_tasks();
+#endif
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(REPORT_MS));
@@ -459,6 +856,9 @@ void app_main(void)
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         report_ble();
+#if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
+        report_espnow();
+#endif
         report_can();
     }
 }

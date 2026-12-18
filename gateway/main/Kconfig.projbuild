@@ -145,4 +145,89 @@ menu "Firefly gateway"
 
     endmenu
 
+    menu "ESP-NOW telemetry broadcast (#98 step 2c)"
+
+        config FIREFLY_GW_ESPNOW_ENABLED
+            bool "Broadcast readings over ESP-NOW"
+            default y
+            help
+                Broadcasts battery (per pack), shore power, solar and
+                thermostat zones in the formats the panels already decode --
+                the proxy's and hvac_panel's frames. Off = the step-2b image
+                (BLE + CAN only).
+
+        config FIREFLY_ESPNOW_CHANNEL
+            int "ESP-NOW WiFi channel"
+            default 1
+            range 1 13
+            help
+                MUST match every panel's channel -- there is no AP to
+                negotiate one, so a mismatch is silently invisible.
+
+        config FIREFLY_ESPNOW_PEER_MAC
+            string "ESP-NOW unicast peer MAC (unused in this image)"
+            default "AA:BB:CC:DD:EE:FF"
+            help
+                Telemetry-only role: broadcast, no unicast peer. The symbol
+                exists because the shared espnow_link component reads it.
+
+        config FIREFLY_ESPNOW_PMK
+            string "ESP-NOW primary master key (unused in this image)"
+            default "firefly-pmk-0001"
+            help
+                Only encrypted unicast uses it; broadcast cannot be encrypted.
+
+        config FIREFLY_ESPNOW_LMK
+            string "ESP-NOW local master key (unused in this image)"
+            default "firefly-lmk-0001"
+
+        config FIREFLY_ESPNOW_VALVE_PEER_MAC
+            string "Valve node MAC (unused in this image)"
+            default "AA:BB:CC:DD:EE:FF"
+            help
+                The valve link moves here at the step-5 cutover. Until then it
+                stays on mid_coach; leave the placeholder.
+
+        config FIREFLY_ESPNOW_VALVE_LMK
+            string "Valve node local master key (unused in this image)"
+            default "firefly-lmk-0001"
+
+        config FIREFLY_TELEMETRY_INTERVAL_MS
+            int "Shore-power broadcast interval (ms)"
+            default 5000
+            range 1000 60000
+            help
+                Same default as the proxy. Batteries and solar go out once
+                per poll interval, the thermostat once per
+                FIREFLY_HVAC_BROADCAST_INTERVAL_MS.
+
+        config FIREFLY_HVAC_BROADCAST_INTERVAL_MS
+            int "Thermostat zone broadcast interval (ms)"
+            default 30000
+            range 5000 120000
+            help
+                Same default as hvac_panel. A viewing panel ages zones out
+                after 3x this.
+
+        config FIREFLY_GW_ESPNOW_STRESS_HZ
+            int "Synthetic extra load (frames/s, 0 = off)"
+            default 0
+            range 0 100
+            help
+                Re-sends copies of the latest real frames at this rate, on top
+                of the real broadcasts, to imitate the light-status traffic
+                the gateway carries after the step-5 cutover. Harmless to
+                the panels: each copy is just a fresh reading.
+
+        config FIREFLY_GW_ESPNOW_STRESS_AFTER_S
+            int "Start the synthetic load this many seconds after boot"
+            default 1800
+            range 0 86400
+            depends on FIREFLY_GW_ESPNOW_STRESS_HZ > 0
+            help
+                So one unattended capture covers the normal rate first and
+                the loaded rate second.
+
+    endmenu
+
 endmenu

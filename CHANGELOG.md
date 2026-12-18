@@ -5,6 +5,32 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Added — the gateway broadcasts over ESP-NOW alongside its six BLE links (#108, epic #98 step 2c)
+
+The gateway now broadcasts what its six links read over ESP-NOW. Frames use the formats the panels already decode:
+the proxy's per-pack battery, shore-power and solar frames, and hvac_panel's per-zone thermostat frames. Channel and
+cadences are the same as before, so the panels show the gateway's data without being reflashed. ESP-NOW starts
+before Bluedroid, as on the proxy. Thermostat **commands** from panels still go to hvac_panel until the step-5
+cutover.
+
+- Optional synthetic load (`FIREFLY_GW_ESPNOW_STRESS_HZ`, off by default) re-sends copies of the latest real
+  frames at a fixed rate, starting `FIREFLY_GW_ESPNOW_STRESS_AFTER_S` after boot. It stands in for the light-status
+  traffic the gateway carries after the cutover.
+- The 30 s report gains an ESP-NOW line: frames sent per kind, failures, and the current rate.
+- WiFi/LWIP buffers go to PSRAM (`SPIRAM_TRY_ALLOCATE_WIFI_LWIP`).
+
+Coach run 2026-12-17, with the proxy and hvac_panel off, 1 h. The first 30 minutes ran at the normal ~0.4 frames/s;
+the second 30 added 20 frames/s of synthetic load:
+- 6/6 healthy in 119 of 120 reports. The one exception was the first report, while pack 3's first connect retried.
+- The five held links never dropped, with RSSI −63 to −80, the same as in step 2b.
+- 106 thermostat poll cycles; 112 opens with 1 failed at boot and 0 timeouts; no "cannot start new connection".
+- ESP-NOW: 1,558 real frames and 36,027 synthetic frames, 0 send failures.
+- CAN: 37,776 frames, 0 errors.
+- Internal heap is flat at ~131 KB free (minimum ~98 KB). WiFi costs ~120 KB of internal RAM next to step 2b.
+- `bedroom_remote` showed batteries, shore and thermostat from the gateway alone.
+
+Single-box gate passed: the two-board fallback is not needed.
+
 ### Added — the stool-room gateway holds all six BLE links (#105, epic #98 step 2b)
 
 `gateway/` now runs the four real BLE clients on one Waveshare ESP32-S3 RS485-CAN board: three JBD packs, the
