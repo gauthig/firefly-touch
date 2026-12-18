@@ -5,6 +5,39 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Added — the gateway publishes on CAN and signs its ESP-NOW frames (#111, epic #98 step 3a)
+
+The gateway now transmits on the RV-C bus at source address `0x85` (index 5). That address is recorded in
+`panels/REGISTRY.md` under a new *Headless CAN nodes* table, and `tools/check_panels.py` checks it.
+
+- **Custom DGNs:** publishes `0FFC0`–`0FFCF` from its six BLE links at the rates in `docs/RVC-CUSTOM-DGNS.md`.
+  That covers thermostat status and extras, per-pack readings and detail, the bank (via `jbd_bms_combine()`),
+  shore lines and pedestal, solar, and a heartbeat whose bits show which links are up. An unreachable device is
+  published as offline; missing values are sent as not-available.
+- **Thermostat commands:** accepted from CAN (`0FFCA`) and from ESP-NOW `HVAC_CMD`, and passed to the local
+  EasyTouch client.
+- **Lights bridge:** ESP-NOW dimmer commands go onto the bus as `DC_DIMMER_COMMAND_2`. Status changes, plus a
+  resync every 30 s, go back out. Idle until `bedroom_remote` moves over (step B/C); mid_coach stays its bridge
+  for now.
+- **Tanks:** tank levels are read from CAN and broadcast.
+
+**Signed ESP-NOW frames (`components/espnow_auth`).** Every frame carries an HMAC-SHA256 tag (64 bits) made with
+one network key that all nodes share. The tag covers the sender's MAC and a counter that never goes backwards;
+the counter is reserved in NVS in blocks.
+- Receivers accept any frame that verifies, from any sender, so a new panel can join without the others being
+  told about it.
+- Commands are accepted only from senders seen recently, which blocks replays.
+- While the fleet changes over, the old unsigned frames still go out alongside the signed ones. Nodes opt in with
+  `FIREFLY_ESPNOW_SIGNED`; the panels, proxy and valve node are unchanged for now.
+- The SHA-256 and HMAC are self-contained and checked against the FIPS 180-4 and RFC 4231 vectors (119 host-test
+  checks).
+- ⚠️ The committed key default `TEST-ONLY-…` is public. Every user sets their own key locally (`docs/FLASHING.md`),
+  and a new CI step fails on any other key value in a tracked file.
+
+Coach-verified 2026-12-18:
+- CAN: 0 bus or TX errors; the G6, the factory switches and the tank monitor kept their normal rates.
+- 6/6 BLE links healthy; lights fine from every control; no G6 issues.
+
 ### Added — the gateway broadcasts over ESP-NOW alongside its six BLE links (#108, epic #98 step 2c)
 
 The gateway now broadcasts what its six links read over ESP-NOW. Frames use the formats the panels already decode:

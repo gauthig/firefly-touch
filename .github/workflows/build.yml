@@ -133,7 +133,8 @@ jobs:
             components/ble_host components/easytouch \
             components/hughes_watchdog components/jbd_bms \
             components/renogy_solar components/ws_io_expander \
-            components/bus_survey components/firefly_dgn
+            components/bus_survey components/firefly_dgn \
+            components/espnow_auth
 
   # The coach's real hardware identity -- device MACs, ESP-NOW PMK/LMK, BLE
   # peer addresses, the EasyTouch account password -- lives only in the
@@ -206,6 +207,30 @@ jobs:
             exit 1
           fi
           echo "OK: no project credentials in tracked files."
+
+      - name: ESP-NOW network key is the public test value only
+        run: |
+          # The signed-frame network key (components/espnow_auth, epic #98)
+          # authorises every command on the coach -- lights, thermostat and
+          # eventually the dump valves. The committed Kconfig default starts
+          # "TEST-ONLY" and protects nothing; the real key lives only in each
+          # device's local sdkconfig and DEVICES.local.md. Any other value in
+          # a tracked file is a leak. "..." and "<...>" are allowed so the
+          # docs can show the shape of the setting.
+          if git grep -nE 'NET_KEY[^"=]*=[[:space:]]*"[^"]+"' \
+               | grep -vE 'NET_KEY[^"=]*=[[:space:]]*"(TEST-ONLY|\.\.\.|<)' \
+               > /tmp/hits; then
+            echo "::error::A non-test ESP-NOW network key appears in a tracked file."
+            echo "It belongs in the local sdkconfig only -- see docs/FLASHING.md."
+            cat /tmp/hits
+            exit 1
+          fi
+          if git grep -nEi 'NET_KEY[^0-9a-f]{0,8}[0-9a-f]{64}' > /tmp/hits; then
+            echo "::error::A 64-hex network key appears in a tracked file."
+            cat /tmp/hits
+            exit 1
+          fi
+          echo "OK: only the TEST-ONLY network key is tracked."
 
       - name: Generic credential shapes
         run: |
@@ -289,6 +314,12 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../include ../firefly_dgn.c test_firefly_dgn.c -lm -o test_firefly_dgn
           ./test_firefly_dgn
+
+      - name: Compile and run espnow_auth tests
+        working-directory: components/espnow_auth/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../include ../espnow_auth_hmac.c ../espnow_auth.c test_espnow_auth.c -o test_espnow_auth
+          ./test_espnow_auth
 
   # The basement BLE proxy is a separate project on a different chip
   # (classic ESP32, not the panels' S3), so the panel matrix above cannot
