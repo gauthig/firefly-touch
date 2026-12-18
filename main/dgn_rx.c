@@ -16,6 +16,7 @@
 #include "esp_log.h"
 
 #include "dgn_convert.h"
+#include "panel_config.h"
 #include "ui.h"
 
 static const char *TAG = "dgn_rx";
@@ -51,7 +52,7 @@ static void dgn_rx_task(void *arg)
 {
     (void)arg;
     dgn_item_t it;
-    dgn_conv_out_t out;
+    static dgn_conv_out_t out;   /* carries a whole easytouch_status_t: off the stack */
     uint32_t reported = 0;
     for (;;) {
         if (xQueueReceive(s_queue, &it, portMAX_DELAY) != pdTRUE) {
@@ -61,6 +62,9 @@ static void dgn_rx_task(void *arg)
         case DGN_CONV_BATTERY: ui_on_battery_status(&out.battery); break;
         case DGN_CONV_SHORE:   ui_on_shore_power(&out.shore);      break;
         case DGN_CONV_SOLAR:   ui_on_solar_status(&out.solar);     break;
+#if PANEL_HAS_THERMOSTAT
+        case DGN_CONV_HVAC:    ui_on_hvac_status(&out.hvac, out.hvac_valid); break;
+#endif
         default: break;
         }
         if (s_dropped != reported) {
@@ -82,6 +86,7 @@ esp_err_t dgn_rx_start(void)
                                 DGN_RX_CORE) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "reading battery / shore / solar from the gateway's DGNs on CAN");
+    ESP_LOGI(TAG, "reading battery / shore / solar%s from the gateway's DGNs on CAN",
+             PANEL_HAS_THERMOSTAT ? " / thermostat" : "");
     return ESP_OK;
 }

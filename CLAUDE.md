@@ -212,9 +212,13 @@ CAN-connected case in `main/panel_config.h`.
 | LVGL (port)    | 1    | 4    | rendering + touch; button callbacks only enqueue via `bridge_enqueue_dimmer_cmd()` |
 
 A CAN panel can also set `PANEL_WANTS_TELEMETRY 1` to run `espnow_rx` in the
-receive-only TELEMETRY role (no unicast peer, no keys). `main_cabinet` does:
-the battery packs and the Power Watchdog are on BLE links held by the
-basement proxy, and no amount of CAN wiring reaches them.
+receive-only TELEMETRY role (no unicast peer, no keys). No panel does any
+more: since epic #98 a CAN panel sets **`PANEL_DGN_RX 1`** instead and reads
+battery / shore / solar / thermostat from the gateway's custom DGNs on the bus
+(`main/dgn_rx.c` + the host-tested `main/dgn_convert.c`). `mid_coach` (v1.03)
+and `main_cabinet` (v1.01, CAN-only, no Wi-Fi) both do. A CAN panel's
+thermostat changes go out as `0FFCA` via `twai_enqueue_raw()`
+(`main/bridge_tx.c`).
 
 **Invariant:** icon/button visual state is driven ONLY by status frames from
 the bus (or, on a remote panel, status relayed from the bridge's bus) —
@@ -648,7 +652,8 @@ captures + the "as built" section:
 | `PANEL_HAS_THERMOSTAT` | carries a `PANEL_BTN_THERMOSTAT` widget + `ui_on_hvac_status()` display path | hvac_panel, bedroom_remote, main_cabinet |
 | `PANEL_HAS_EASYTOUCH` | ...and runs the BLE client locally (`components/easytouch`, `ble_host`). Implies `PANEL_HAS_THERMOSTAT`. | hvac_panel |
 | `PANEL_HVAC_BRIDGE` | ...and accepts `ESPNOW_FRAME_HVAC_CMD` from other panels → local client. Requires `PANEL_HAS_EASYTOUCH`. | hvac_panel |
-| `PANEL_WANTS_HVAC_CONTROL` | display-only thermostat panel that sends changes to the bridge over ESP-NOW (needs `FIREFLY_ESPNOW_HVAC_PEER_MAC`). Requires `PANEL_HAS_THERMOSTAT` and NOT `PANEL_HAS_EASYTOUCH`. | bedroom_remote, main_cabinet |
+| `PANEL_WANTS_HVAC_CONTROL` | display-only thermostat panel that sends changes: as `0FFCA` on CAN from a CAN panel, else as signed ESP-NOW `HVAC_CMD` (the gateway acts on both). Requires `PANEL_HAS_THERMOSTAT` and NOT `PANEL_HAS_EASYTOUCH`. | bedroom_remote, main_cabinet |
+| `PANEL_THERMOSTAT_ALL_ZONES` | ALL COOL / ALL AQUA / ALL OFF row on the thermostat screen (#106); mode only | bedroom_remote, main_cabinet |
 
 `main/bridge_tx.c` `bridge_enqueue_hvac_change()` is the one place `ui_thermostat`'s
 controls call: resolves at build time to `easytouch_client_submit_change()`

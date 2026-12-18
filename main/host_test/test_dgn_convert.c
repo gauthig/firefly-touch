@@ -134,6 +134,55 @@ static void test_solar(void)
     printf("PASS solar\n");
 }
 
+static void test_hvac(void)
+{
+    dgn_conv_t c;
+    dgn_conv_out_t o;
+    uint8_t f[FDGN_LEN];
+    dgn_conv_init(&c);
+
+    /* Extras first: held, nothing emitted. */
+    const fdgn_hvac_extras_t x = { .zone = 1, .auto_heat_sp_f = 66, .auto_cool_sp_f = 76,
+                                   .age_s = FDGN_U8_NA, .fan_only = 1, .cool_fan = 2,
+                                   .heat_fan = 3, .auto_fan = 4 };
+    fdgn_encode_hvac_extras(&x, f);
+    assert(feed(&c, FDGN_HVAC_EXTRAS, f, &o) == DGN_CONV_NONE);
+
+    const fdgn_hvac_status_t z1 = { .zone = 1, .present = true, .fresh = true, .mode = 2,
+                                    .current_mode = 2, .fan = 5, .inside_f = 71,
+                                    .cool_sp_f = 74, .heat_sp_f = 68 };
+    fdgn_encode_hvac_status(&z1, f);
+    assert(feed(&c, FDGN_HVAC_STATUS, f, &o) == DGN_CONV_HVAC);
+    assert(o.hvac_valid && o.hvac.zone_count == 1 && o.hvac.present_mask == 0x2);
+    assert(o.hvac.system_active);
+    const easytouch_zone_t *z = &o.hvac.zones[1];
+    assert(z->present && z->mode == 2 && z->inside_f == 71 && z->cool_sp == 74 && z->heat_sp == 68);
+    assert(z->cool_fan == 5 && z->heat_fan == 3 && z->auto_fan == 4 && z->fan_only == 1);
+    assert(z->auto_heat_sp == 66 && z->auto_cool_sp == 76);
+
+    /* A second zone, idle, unknown inside temperature. */
+    const fdgn_hvac_status_t z0 = { .zone = 0, .present = true, .fresh = true, .mode = 0,
+                                    .current_mode = 0, .fan = 0, .inside_f = FDGN_S8_NA,
+                                    .cool_sp_f = 75, .heat_sp_f = 65 };
+    fdgn_encode_hvac_status(&z0, f);
+    assert(feed(&c, FDGN_HVAC_STATUS, f, &o) == DGN_CONV_HVAC);
+    assert(o.hvac.zone_count == 2 && o.hvac.present_mask == 0x3 && o.hvac.zones[0].inside_f == 0);
+
+    /* Stale zone (gateway lost the thermostat): shown missing. */
+    fdgn_hvac_status_t stale = z1;
+    stale.fresh = false;
+    fdgn_encode_hvac_status(&stale, f);
+    assert(feed(&c, FDGN_HVAC_STATUS, f, &o) == DGN_CONV_HVAC);
+    assert(!o.hvac.zones[1].present && o.hvac.zone_count == 1 && !o.hvac.system_active);
+
+    stale = z0;
+    stale.fresh = false;
+    fdgn_encode_hvac_status(&stale, f);
+    assert(feed(&c, FDGN_HVAC_STATUS, f, &o) == DGN_CONV_HVAC);
+    assert(!o.hvac_valid && o.hvac.zone_count == 0);
+    printf("PASS hvac\n");
+}
+
 static void test_ignored(void)
 {
     dgn_conv_t c;
@@ -142,7 +191,7 @@ static void test_ignored(void)
     dgn_conv_init(&c);
     assert(feed(&c, 0x1FEDA, f, &o) == DGN_CONV_NONE);           /* not ours */
     assert(feed(&c, FDGN_GW_HEARTBEAT, f, &o) == DGN_CONV_NONE);
-    assert(feed(&c, FDGN_HVAC_STATUS, f, &o) == DGN_CONV_NONE);
+    assert(feed(&c, FDGN_BANK_A, f, &o) == DGN_CONV_NONE);
     assert(dgn_conv_feed(NULL, FDGN_SOLAR_A, f, 8, &o) == DGN_CONV_NONE);
     printf("PASS ignored\n");
 }
@@ -152,6 +201,7 @@ int main(void)
     test_battery();
     test_shore();
     test_solar();
+    test_hvac();
     test_ignored();
     printf("ALL PASS\n");
     return 0;

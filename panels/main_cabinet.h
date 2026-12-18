@@ -47,14 +47,15 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 0
+#define PANEL_VERSION_MINOR 1   /* 1.01: CAN-only -- everything from the gateway's DGNs, ALL-zones row (#117) */
 
 /* Hardwired to the RV-C bus (source address 0x83 = 0x80 + 3). */
 
-/* Battery and shore-power readings exist only as ESP-NOW broadcasts from
- * the basement BLE proxy, so this panel listens on the broadcast channel
- * even though it has its own bus. Receive-only: no peer, no keys. */
-#define PANEL_WANTS_TELEMETRY 1
+/* CAN-only since #98 step D (#117): battery, shore, solar and the
+ * thermostat zones arrive as the gateway's custom DGNs on the bus
+ * (main/dgn_rx.c), so this panel runs no Wi-Fi / ESP-NOW at all. It used to
+ * listen to the basement proxy's ESP-NOW broadcasts. */
+#define PANEL_DGN_RX 1
 
 #define PANEL_HAS_SCREEN_2 1
 #define PANEL_HAS_SCREEN_3 1
@@ -63,14 +64,15 @@
 #define PANEL_HAS_NAV_RAIL 1
 
 /*
- * Thermostat: no BLE link here -- hvac_panel (in the stool room) holds it
- * and broadcasts each zone. This panel shows a CLIMATE rail section and
- * sends changes back to hvac_panel over ESP-NOW. PANEL_WANTS_HVAC_CONTROL
- * needs FIREFLY_ESPNOW_HVAC_PEER_MAC = hvac_panel's MAC, and hvac_panel
- * needs this panel's MAC in its FIREFLY_ESPNOW_RX_PEER_MAC_1/_2.
+ * Thermostat: the stool-room gateway holds the BLE link. This panel shows a
+ * CLIMATE rail section from the gateway's HVAC DGNs and sends changes as
+ * 0FFCA thermostat-command frames on CAN (main/bridge_tx.c).
  */
 #define PANEL_HAS_THERMOSTAT 1
 #define PANEL_WANTS_HVAC_CONTROL 1
+
+/* ALL COOL / ALL AQUA / ALL OFF row under the zone cards (#106). */
+#define PANEL_THERMOSTAT_ALL_ZONES 1
 
 /* Carries the MASTER and ALL LIGHTS buttons, so panel_config.h can check
  * both against PANEL_HAS_CAN. */

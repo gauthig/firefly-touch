@@ -30,6 +30,10 @@ typedef struct {
     uint8_t          level;      /* 0..200, RVC_LEVEL_RESTORE, or RVC_FIELD_NA */
     uint8_t          duration;   /* seconds, or RVC_FIELD_NA */
     uint8_t          group;      /* group bitmask, or RVC_FIELD_NA for none */
+    /* Non-zero = not a dimmer command: send these 8 bytes on this DGN as-is
+     * (the gateway's custom block, e.g. 0FFCA thermostat commands, #117). */
+    uint32_t         raw_dgn;
+    uint8_t          raw[8];
 } dimmer_cmd_msg_t;
 
 /* Decoded DC_DIMMER_STATUS_3, RX task -> state manager. */
