@@ -5,6 +5,25 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Changed — mid_coach reads the gateway's DGNs; bedroom_remote goes signed (#115, epic #98 step B/C)
+
+- **`mid_coach` v1.03:** battery, shore power and solar come from the gateway's custom DGNs on CAN
+  (`main/dgn_rx.c`, behind `PANEL_DGN_RX`) instead of ESP-NOW broadcasts. The CAN receive task only queues the
+  frames; a separate task converts them (`main/dgn_convert.c`, pure C, host-tested and in CI) and calls the same
+  UI entry points, so the screens are unchanged. It stays the valve node's ESP-NOW peer until step E.
+- **`bedroom_remote` v1.02:** signed ESP-NOW frames only (`panels/sdkconfig.bedroom_remote.defaults`; the key is
+  set only in the local sdkconfig). The gateway bridges its lights and thermostat; the old mid_coach relay is idle.
+- **Thermostat commands survive a burst.** Signed frames are broadcasts, which get no radio-level retry, and the
+  gateway misses frames while its radio is busy with the thermostat's BLE session, so the 2nd and 3rd of three
+  quick changes were lost. The widget now re-sends a pending change every 5 s until a status confirms it (25 s
+  limit), and gateway v1.2 broadcasts the zones as soon as each read lands
+  (`easytouch_client_set_status_cb()`).
+- **ALL COOL / ALL AQUA / ALL OFF** row on `bedroom_remote`'s thermostat screen (`PANEL_THERMOSTAT_ALL_ZONES`,
+  #106). Mode only; every zone keeps its setpoints. `main_cabinet` gets it in step D.
+
+Coach-verified 2026-12-18: mid_coach's readouts and valves, bedroom_remote's lights and readouts, three quick thermostat changes, and ALL OFF / ALL COOL / ALL OFF. The gateway kept 6/6 BLE links with
+no bad tags, replays or out-of-sync rejections.
+
 ### Added — the gateway publishes on CAN and signs its ESP-NOW frames (#111, epic #98 step 3a)
 
 The gateway now transmits on the RV-C bus at source address `0x85` (index 5). That address is recorded in

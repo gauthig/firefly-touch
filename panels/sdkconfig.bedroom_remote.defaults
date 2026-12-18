@@ -1,0 +1,10 @@
+# bedroom_remote overlay, layered on sdkconfig.defaults by the root
+# CMakeLists.txt when a build dir's sdkconfig is first generated.
+#
+# Signed ESP-NOW frames only (#98 step B/C, issue #115): the gateway bridges
+# this panel's lights and thermostat. The network key is NOT set here -- this
+# file is tracked. A fresh build gets the public TEST-ONLY default; set the
+# real key in build_bedroom_remote/sdkconfig (docs/FLASHING.md).
+CONFIG_FIREFLY_ESPNOW_SIGNED=y
+# CONFIG_FIREFLY_ESPNOW_SEND_LEGACY is not set
+# CONFIG_FIREFLY_ESPNOW_ACCEPT_LEGACY is not set

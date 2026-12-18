@@ -36,21 +36,31 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 1   /* 1.01: BATHROOM drives both bath lights, 13 and 14 (#93) */
+#define PANEL_VERSION_MINOR 2   /* 1.01: BATHROOM drives both bath lights, 13 and 14 (#93)
+                                 * 1.02: signed ESP-NOW frames, bridged by the gateway (#115);
+                                 *       thermostat resends until confirmed; ALL-zones mode row */
 #define PANEL_HAS_CAN 0
 #define PANEL_HAS_SCREEN_2 1
 #define PANEL_HAS_SCREEN_3 1
 #define PANEL_HAS_SCREEN_4 1
 
 /*
- * Thermostat: no BLE link here -- hvac_panel holds it and broadcasts each
- * zone (ESPNOW_TELEM_HVAC). This panel displays that and sends mode/setpoint
- * changes back to hvac_panel over ESP-NOW (PANEL_WANTS_HVAC_CONTROL needs
- * FIREFLY_ESPNOW_HVAC_PEER_MAC = hvac_panel's MAC; hvac_panel needs THIS
- * panel's MAC in its FIREFLY_ESPNOW_RX_PEER_MAC_1/_2).
+ * Since #98 step B/C this panel speaks ONLY signed ESP-NOW frames
+ * (panels/sdkconfig.bedroom_remote.defaults: FIREFLY_ESPNOW_SIGNED on, both
+ * legacy options off). Every command goes out as a signed broadcast and the
+ * stool-room gateway acts on it: dimmer commands onto the bus, thermostat
+ * changes to its EasyTouch link. Light status, telemetry and thermostat
+ * zones come back from the gateway the same way. No peer MAC matters any
+ * more; the network key in the local sdkconfig is what makes it work.
+ *
+ * Thermostat: displays the zones the gateway broadcasts (ESPNOW_TELEM_HVAC)
+ * and sends mode/setpoint changes as signed HVAC_CMD frames.
  */
 #define PANEL_HAS_THERMOSTAT 1
 #define PANEL_WANTS_HVAC_CONTROL 1
+
+/* ALL COOL / ALL AQUA / ALL OFF row under the zone cards (#106). */
+#define PANEL_THERMOSTAT_ALL_ZONES 1
 
 /*
  * Screen-switch buttons name their target screen in instances[0]:

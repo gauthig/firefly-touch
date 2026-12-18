@@ -39,6 +39,11 @@ void ui_thermostat_set_cmd_cb(ui_thermostat_cmd_cb_t cb);
 
 lv_obj_t *ui_thermostat_create(lv_obj_t *parent);
 
+/* Adds the ALL COOL / ALL AQUA / ALL OFF row under the zone cards (#106).
+ * Each button sets every present zone to that mode (mode only, never a
+ * setpoint); it is lit when all present zones already are. */
+void ui_thermostat_enable_all_row(lv_obj_t *w);
+
 /* On-screen zone labels, in zone-index order. Any may be NULL to keep the
  * default ("ZONE 0" ...). Caller must hold the LVGL lock. */
 void ui_thermostat_set_zone_names(lv_obj_t *w, const char *const names[UI_THERMOSTAT_ZONES]);

@@ -26,6 +26,11 @@
 #include "rvc_protocol.h"
 #include "state_manager.h"
 
+#if PANEL_DGN_RX
+#include "dgn_rx.h"
+#include "firefly_dgn.h"
+#endif
+
 #if CONFIG_FIREFLY_BUS_SURVEY
 #include "bus_survey_task.h"
 #endif
@@ -104,6 +109,12 @@ static void twai_rx_task(void *arg)
                 }
             }
         }
+#if PANEL_DGN_RX
+        else if (fdgn_is_ours(id.dgn)) {
+            /* The gateway's custom block (#98): decoded off this task. */
+            dgn_rx_enqueue(id.dgn, msg.data, msg.data_length_code);
+        }
+#endif
         /* Other status DGNs (e.g. the PL1 panel-light DGN once identified)
          * get filtered and decoded here. */
     }

@@ -116,6 +116,10 @@ void ui_dimmer_button_update_thermostat(lv_obj_t *btn,
 void ui_dimmer_button_thermostat_zone_names(lv_obj_t *btn,
                                             const char *const names[UI_THERMOSTAT_ZONES]);
 
+/* Adds the all-zones mode row to a PANEL_BTN_THERMOSTAT widget (#106);
+ * ignores any other button type. */
+void ui_dimmer_button_thermostat_all_row(lv_obj_t *btn);
+
 /*
  * Feed "is any light on" to a PANEL_BTN_LIGHT_MASTER widget. No-op for any
  * other button type. ui.c computes this by walking the state manager, so the

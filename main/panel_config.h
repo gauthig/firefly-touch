@@ -179,6 +179,32 @@ straight onto the bus."
  * for free as part of PANEL_HAS_CAN=0; a CAN panel that wants a battery or
  * shore-power section has to ask.
  */
+/*
+ * PANEL_DGN_RX 1 = this CAN panel reads battery, shore power and solar from
+ * the gateway's custom DGNs (0FFC0-0FFCF, epic #98) instead of from ESP-NOW
+ * telemetry. main/dgn_rx.c + dgn_convert.c; the readings land on the same
+ * ui_on_*() entry points, so the screens are unchanged.
+ */
+/*
+ * PANEL_THERMOSTAT_ALL_ZONES 1 = the thermostat screen gets an ALL COOL /
+ * ALL AQUA / ALL OFF row (#106). Mode only; each zone keeps its setpoints.
+ */
+#ifndef PANEL_THERMOSTAT_ALL_ZONES
+#define PANEL_THERMOSTAT_ALL_ZONES 0
+#endif
+
+#if PANEL_THERMOSTAT_ALL_ZONES && !PANEL_HAS_THERMOSTAT
+#error "PANEL_THERMOSTAT_ALL_ZONES needs a thermostat screen (PANEL_HAS_THERMOSTAT)"
+#endif
+
+#ifndef PANEL_DGN_RX
+#define PANEL_DGN_RX 0
+#endif
+
+#if PANEL_DGN_RX && !PANEL_HAS_CAN
+#error "PANEL_DGN_RX reads DGNs off the CAN bus; a non-CAN panel cannot"
+#endif
+
 #ifndef PANEL_WANTS_TELEMETRY
 #define PANEL_WANTS_TELEMETRY 0
 #endif

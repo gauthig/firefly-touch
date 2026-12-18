@@ -695,6 +695,15 @@ void ui_dimmer_button_thermostat_zone_names(lv_obj_t *btn,
     ui_thermostat_set_zone_names(ctx->thermostat, names);
 }
 
+void ui_dimmer_button_thermostat_all_row(lv_obj_t *btn)
+{
+    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
+    if (ctx == NULL || ctx->def->type != PANEL_BTN_THERMOSTAT) {
+        return;
+    }
+    ui_thermostat_enable_all_row(ctx->thermostat);
+}
+
 void ui_dimmer_button_update_master(lv_obj_t *btn, bool any_light_on)
 {
     btn_ctx_t *ctx = lv_obj_get_user_data(btn);

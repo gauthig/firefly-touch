@@ -1524,6 +1524,9 @@ static void build_screen(void)
                 if (s_screens[sc].buttons[i] != NULL) {
                     ui_dimmer_button_thermostat_zone_names(s_screens[sc].buttons[i],
                                                            zone_names);
+#if PANEL_THERMOSTAT_ALL_ZONES
+                    ui_dimmer_button_thermostat_all_row(s_screens[sc].buttons[i]);
+#endif
                 }
             }
         }

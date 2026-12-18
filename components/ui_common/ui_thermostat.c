@@ -24,12 +24,32 @@
  */
 #define PENDING_STALE_MS 25000
 
+/*
+ * While a change is pending (amber), re-send it this often until a status
+ * confirms it or PENDING_STALE_MS gives up (#115). The signed ESP-NOW frames
+ * are broadcasts, which get no radio-level retry, and the gateway misses
+ * frames while its one radio is busy with the thermostat's BLE session --
+ * which starts ~1.2 s after it accepts a command, so the 2nd and 3rd taps of
+ * a quick burst used to vanish. Every command is an absolute "set X to Y",
+ * so repeating one is harmless. Longer than that BLE session (~3.5 s), so a
+ * resend is not swallowed by the same busy window as the original.
+ */
+#define RESEND_MS 5000
+#define RESEND_TICK_MS 1000
+
 /* Modes offered in the picker, in a sensible order. */
 static const uint8_t k_modes[] = {
     EASYTOUCH_MODE_OFF, EASYTOUCH_MODE_FAN, EASYTOUCH_MODE_COOL,
     EASYTOUCH_MODE_HEAT, EASYTOUCH_MODE_AQUA_HOT, EASYTOUCH_MODE_AUTO,
 };
 #define N_MODES (sizeof(k_modes) / sizeof(k_modes[0]))
+
+/* The all-zones row (#106), left to right. */
+static const uint8_t k_all_modes[] = {
+    EASYTOUCH_MODE_COOL, EASYTOUCH_MODE_AQUA_HOT, EASYTOUCH_MODE_OFF,
+};
+static const char *const k_all_labels[] = { "ALL COOL", "ALL AQUA", "ALL OFF" };
+#define N_ALL (sizeof(k_all_modes) / sizeof(k_all_modes[0]))
 
 typedef enum { SP_NONE = 0, SP_COOL, SP_HEAT } sp_field_t;
 
@@ -48,9 +68,12 @@ typedef struct {
     bool     mode_dirty;
     uint8_t  pending_mode;
     uint32_t mode_dirty_ms;
+    uint32_t mode_sent_ms;
     bool     sp_dirty;
     int      pending_sp;
     uint32_t sp_dirty_ms;
+    bool     sp_sent;          /* the debounce has sent pending_sp at least once */
+    uint32_t sp_sent_ms;
 
     lv_obj_t *name_lbl;
     lv_obj_t *inside_lbl;
@@ -73,6 +96,7 @@ struct thermo_ctx {
     thermo_zone_t zones[UI_THERMOSTAT_ZONES];
 
     lv_timer_t   *sp_timer;             /* setpoint-send debounce, one-shot */
+    lv_timer_t   *resend_timer;         /* re-sends unconfirmed changes */
 
     /*
      * The mode picker is built ONCE and toggled with the HIDDEN flag, never
@@ -88,6 +112,10 @@ struct thermo_ctx {
     lv_obj_t     *popup_btn_lbl[N_MODES];
     mode_opt_t    popup_opt[N_MODES];  /* {ctx, mode} per button, set once */
     uint8_t       popup_zone;          /* which zone the picker currently edits */
+
+    lv_obj_t     *all_btn[N_ALL];      /* NULL unless ui_thermostat_enable_all_row() */
+    lv_obj_t     *all_lbl[N_ALL];
+    mode_opt_t    all_opt[N_ALL];
 };
 
 static ui_thermostat_cmd_cb_t s_cmd_cb;
@@ -219,29 +247,60 @@ static void paint_zone(thermo_zone_t *z)
 
 /* ---------------------------------------------------- setpoint -/+ ----- */
 
+/* Sends this zone's pending setpoint for the field its mode uses. */
+static void send_sp(thermo_zone_t *z)
+{
+    const sp_field_t f = active_sp_field(effective_mode(z));
+    if (f == SP_NONE) {
+        return;
+    }
+    easytouch_change_t c = { .zone = z->index };
+    if (f == SP_COOL) {
+        c.set_cool_sp = true;
+        c.cool_sp = (uint8_t)z->pending_sp;
+    } else {
+        c.set_heat_sp = true;
+        c.heat_sp = (uint8_t)z->pending_sp;
+    }
+    send_change(&c);
+    z->sp_sent = true;
+    z->sp_sent_ms = lv_tick_get();
+}
+
 static void sp_timer_cb(lv_timer_t *t)
 {
     thermo_ctx_t *ctx = lv_timer_get_user_data(t);
     ctx->sp_timer = NULL;   /* one-shot; LVGL deletes it after this run */
 
     for (uint8_t i = 0; i < UI_THERMOSTAT_ZONES; i++) {
+        if (ctx->zones[i].sp_dirty) {
+            send_sp(&ctx->zones[i]);
+        }
+    }
+}
+
+/* Re-sends each change still waiting for confirmation -- see RESEND_MS.
+ * Stops on its own: ui_thermostat_set() clears the dirty flags when a status
+ * confirms the change or PENDING_STALE_MS passes. */
+static void resend_timer_cb(lv_timer_t *t)
+{
+    thermo_ctx_t *ctx = lv_timer_get_user_data(t);
+    const uint32_t now = lv_tick_get();
+    for (uint8_t i = 0; i < UI_THERMOSTAT_ZONES; i++) {
         thermo_zone_t *z = &ctx->zones[i];
-        if (!z->sp_dirty) {
-            continue;
+        if (z->mode_dirty && (now - z->mode_dirty_ms) <= PENDING_STALE_MS &&
+            (now - z->mode_sent_ms) >= RESEND_MS) {
+            const easytouch_change_t c = { .zone = z->index, .set_mode = true,
+                                           .mode = z->pending_mode };
+            send_change(&c);
+            z->mode_sent_ms = now;
         }
-        const sp_field_t f = active_sp_field(effective_mode(z));
-        if (f == SP_NONE) {
-            continue;
+        /* A setpoint still inside its debounce has not been sent yet;
+         * sp_timer_cb owns the first send. */
+        if (z->sp_dirty && z->sp_sent && (now - z->sp_dirty_ms) <= PENDING_STALE_MS &&
+            (now - z->sp_sent_ms) >= RESEND_MS) {
+            send_sp(z);
         }
-        easytouch_change_t c = { .zone = z->index };
-        if (f == SP_COOL) {
-            c.set_cool_sp = true;
-            c.cool_sp = (uint8_t)z->pending_sp;
-        } else {
-            c.set_heat_sp = true;
-            c.heat_sp = (uint8_t)z->pending_sp;
-        }
-        send_change(&c);
     }
 }
 
@@ -268,6 +327,7 @@ static void bump_local(thermo_zone_t *z, int delta)
         z->pending_sp = (int)status_sp(&z->last, f);
         z->sp_dirty = true;
     }
+    z->sp_sent = false;   /* a new value: the debounce sends it first */
     z->pending_sp += delta;
     if (z->pending_sp < SP_MIN_F) z->pending_sp = SP_MIN_F;
     if (z->pending_sp > SP_MAX_F) z->pending_sp = SP_MAX_F;
@@ -296,6 +356,57 @@ static void popup_backdrop_cb(lv_event_t *e)
     popup_hide(lv_event_get_user_data(e));
 }
 
+static void set_zone_mode(thermo_zone_t *z, uint8_t mode)
+{
+    z->pending_mode = mode;
+    z->mode_dirty = true;
+    z->mode_dirty_ms = lv_tick_get();
+    z->mode_sent_ms = z->mode_dirty_ms;
+    z->sp_dirty = false;   /* see mode_pick_cb */
+    const easytouch_change_t c = { .zone = z->index, .set_mode = true, .mode = mode };
+    send_change(&c);
+    paint_zone(z);
+}
+
+/* Lights the all-zones button whose mode every present zone is in. */
+static void paint_all_row(thermo_ctx_t *ctx)
+{
+    if (ctx->all_btn[0] == NULL) {
+        return;
+    }
+    for (uint8_t i = 0; i < N_ALL; i++) {
+        bool all = ctx->valid;
+        uint8_t present = 0;
+        for (uint8_t zi = 0; zi < UI_THERMOSTAT_ZONES && all; zi++) {
+            const thermo_zone_t *z = &ctx->zones[zi];
+            if (!z->last_valid || !z->last.present) {
+                continue;
+            }
+            present++;
+            all = effective_mode(z) == k_all_modes[i];
+        }
+        const bool sel = all && present > 0;
+        lv_obj_set_style_bg_color(ctx->all_btn[i], sel ? UI_COLOR_CARD_ON : UI_COLOR_CARD, 0);
+        lv_obj_set_style_text_color(ctx->all_lbl[i], sel ? UI_COLOR_TEXT_ON_LIT : UI_COLOR_TEXT, 0);
+    }
+}
+
+static void all_pick_cb(lv_event_t *e)
+{
+    mode_opt_t *opt = lv_event_get_user_data(e);
+    thermo_ctx_t *ctx = opt->ctx;
+    if (!ctx->valid) {
+        return;
+    }
+    for (uint8_t zi = 0; zi < UI_THERMOSTAT_ZONES; zi++) {
+        thermo_zone_t *z = &ctx->zones[zi];
+        if (z->last_valid && z->last.present) {
+            set_zone_mode(z, opt->mode);
+        }
+    }
+    paint_all_row(ctx);
+}
+
 static void mode_pick_cb(lv_event_t *e)
 {
     mode_opt_t *opt = lv_event_get_user_data(e);
@@ -305,6 +416,7 @@ static void mode_pick_cb(lv_event_t *e)
     z->pending_mode = opt->mode;
     z->mode_dirty = true;
     z->mode_dirty_ms = lv_tick_get();
+    z->mode_sent_ms = z->mode_dirty_ms;
     /* A mode change can move which setpoint field is active; drop a stale
      * pending setpoint so the card seeds fresh from status next bump. */
     z->sp_dirty = false;
@@ -520,10 +632,41 @@ static void ctx_delete_cb(lv_event_t *e)
     if (ctx->sp_timer != NULL) {
         lv_timer_delete(ctx->sp_timer);
     }
+    if (ctx->resend_timer != NULL) {
+        lv_timer_delete(ctx->resend_timer);
+    }
     if (ctx->popup != NULL) {
         lv_obj_delete(ctx->popup);   /* it lives on lv_layer_top(), not our tree */
     }
     lv_free(ctx);
+}
+
+void ui_thermostat_enable_all_row(lv_obj_t *w)
+{
+    thermo_ctx_t *ctx = w != NULL ? lv_obj_get_user_data(w) : NULL;
+    if (ctx == NULL || ctx->all_btn[0] != NULL) {
+        return;
+    }
+    lv_obj_t *row = plain_row(w);
+    lv_obj_set_style_pad_column(row, 6, 0);
+    for (uint8_t i = 0; i < N_ALL; i++) {
+        ctx->all_opt[i] = (mode_opt_t){ ctx, k_all_modes[i] };
+        lv_obj_t *b = lv_button_create(row);
+        lv_obj_add_style(b, &ui_style_card, LV_STATE_DEFAULT);
+        lv_obj_add_style(b, &ui_style_card_pressed, LV_STATE_PRESSED);
+        lv_obj_set_height(b, 52);
+        lv_obj_set_flex_grow(b, 1);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(b, UI_CARD_RADIUS, 0);
+        lv_obj_add_event_cb(b, all_pick_cb, LV_EVENT_CLICKED, &ctx->all_opt[i]);
+        lv_obj_t *l = lv_label_create(b);
+        lv_label_set_text(l, k_all_labels[i]);
+        lv_obj_set_style_text_font(l, UI_FONT_BTN, 0);
+        lv_obj_center(l);
+        ctx->all_btn[i] = b;
+        ctx->all_lbl[i] = l;
+    }
+    paint_all_row(ctx);
 }
 
 lv_obj_t *ui_thermostat_create(lv_obj_t *parent)
@@ -553,6 +696,7 @@ lv_obj_t *ui_thermostat_create(lv_obj_t *parent)
         snprintf(def, sizeof(def), "ZONE %u", (unsigned)z);
         lv_label_set_text(ctx->zones[z].name_lbl, def);
     }
+    ctx->resend_timer = lv_timer_create(resend_timer_cb, RESEND_TICK_MS, ctx);
     return wrapper;
 }
 
@@ -606,4 +750,5 @@ void ui_thermostat_set(lv_obj_t *w, const easytouch_status_t *st, bool valid)
 
         paint_zone(z);
     }
+    paint_all_row(ctx);
 }
