@@ -623,6 +623,21 @@ static void tank_cb(uint8_t instance, uint8_t percent, bool valid, void *ctx)
 #define TELEM_MS CONFIG_FIREFLY_TELEMETRY_INTERVAL_MS
 #define EVERY(ms) (((uint32_t)(ms) + TELEM_MS - 1u) / TELEM_MS)
 
+static TaskHandle_t s_telem_task;
+
+#if CONFIG_FIREFLY_EASYTOUCH_ENABLED
+/* easytouch_client's status callback: runs on the BLE task, so it only wakes
+ * telemetry_task, which broadcasts the fresh zones at once. A panel that just
+ * sent a command sees it confirmed within ~a second of the thermostat read
+ * instead of up to a broadcast interval later, and stops re-sending (#115). */
+static void hvac_status_fresh(void)
+{
+    if (s_telem_task != NULL) {
+        xTaskNotifyGive(s_telem_task);
+    }
+}
+#endif
+
 static void telemetry_task(void *arg)
 {
     (void)arg;
@@ -635,8 +650,17 @@ static void telemetry_task(void *arg)
 #if CONFIG_FIREFLY_EASYTOUCH_ENABLED
     uint32_t hvac_tick = 0;
 #endif
+    TickType_t next = xTaskGetTickCount() + pdMS_TO_TICKS(TELEM_MS);
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(TELEM_MS));
+        const TickType_t now = xTaskGetTickCount();
+        const TickType_t wait = (int32_t)(next - now) > 0 ? next - now : 0;
+        if (ulTaskNotifyTake(pdTRUE, wait) > 0) {
+#if CONFIG_FIREFLY_EASYTOUCH_ENABLED
+            broadcast_hvac();   /* a fresh thermostat read; the timed cycle is unchanged */
+#endif
+            continue;
+        }
+        next += pdMS_TO_TICKS(TELEM_MS);
         gw_can_for_each_tank(tank_cb, NULL);
 #if CONFIG_FIREFLY_WD_ENABLED
         broadcast_shore_power();
@@ -724,7 +748,10 @@ static void espnow_start_tasks(void)
     if (!s_espnow_up) {
         return;
     }
-    xTaskCreate(telemetry_task, "gw_telem", 4096, NULL, 5, NULL);
+    xTaskCreate(telemetry_task, "gw_telem", 4096, NULL, 5, &s_telem_task);
+#if CONFIG_FIREFLY_EASYTOUCH_ENABLED
+    easytouch_client_set_status_cb(hvac_status_fresh);
+#endif
 #if CONFIG_FIREFLY_GW_ESPNOW_STRESS_HZ > 0
     xTaskCreate(stress_task, "gw_stress", 3072, NULL, 4, NULL);
 #endif

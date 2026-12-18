@@ -57,6 +57,14 @@ bool easytouch_client_healthy(void);
  */
 bool easytouch_client_submit_change(const easytouch_change_t *change);
 
+/*
+ * Optional: called once after every good status read, from the BLE stack's
+ * task -- so it must only signal (e.g. xTaskNotifyGive), never do real work.
+ * Lets a node broadcast a fresh status immediately rather than on its next
+ * timer tick (#115). NULL clears it.
+ */
+void easytouch_client_set_status_cb(void (*cb)(void));
+
 #ifdef __cplusplus
 }
 #endif

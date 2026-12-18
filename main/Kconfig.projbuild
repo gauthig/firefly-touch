@@ -141,6 +141,43 @@ menu "Firefly Touch Panel"
                 Per-peer encryption key for esp_now_add_peer(). Must match
                 on both sides of the pair. CHANGE THIS before deploying.
 
+        config FIREFLY_ESPNOW_SIGNED
+            bool "Signed frames on one network key (epic #98)"
+            default n
+            help
+                Every frame carries an HMAC tag made with FIREFLY_ESPNOW_NET_KEY
+                and goes out as a broadcast; any frame that verifies is
+                accepted, from any keyed node (components/espnow_auth). A
+                panel turns this on when it moves to the gateway; see
+                panels/sdkconfig.<panel>.defaults.
+
+        config FIREFLY_ESPNOW_NET_KEY
+            string "Network key (SET LOCALLY -- the default is a public TEST key)"
+            default "TEST-ONLY-firefly-touch-public-key-rekey-locally"
+            depends on FIREFLY_ESPNOW_SIGNED
+            help
+                FOR TESTING ONLY. This default is committed to a public
+                repository, so it protects nothing. Anyone using this code
+                must generate their own key and set it in each device's LOCAL
+                build_<panel>/sdkconfig -- never in sdkconfig.defaults, a
+                panels/sdkconfig.<panel>.defaults overlay, or any tracked
+                file. 64 hex characters (32 bytes) are used as the raw key;
+                see docs/FLASHING.md -> Local machine setup. Every node of
+                one coach must carry the same key.
+
+        config FIREFLY_ESPNOW_SEND_LEGACY
+            bool "Also send the old unsigned frames (changeover)"
+            default y
+            depends on FIREFLY_ESPNOW_SIGNED
+
+        config FIREFLY_ESPNOW_ACCEPT_LEGACY
+            bool "Still act on old unsigned frames (changeover)"
+            default y
+            depends on FIREFLY_ESPNOW_SIGNED
+            help
+                Unsigned frames carry no proof of who sent them. A panel that
+                has moved to the gateway turns this off.
+
     endmenu
 
     menu "ESP-NOW valve control (PANEL_HAS_VALVE_CONTROL only)"

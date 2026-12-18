@@ -31,6 +31,10 @@
 #include "twai_tasks.h"
 #endif
 
+#if PANEL_DGN_RX
+#include "dgn_rx.h"
+#endif
+
 #if PANEL_IS_BRIDGE
 #include "state_manager.h"
 #endif
@@ -167,6 +171,15 @@ static void remote_telem_rx(const espnow_telem_msg_t *msg, void *ctx)
                           msg->tank.valid != 0);
         break;
 
+#if PANEL_DGN_RX
+    /* Battery, shore and solar come from the gateway's DGNs on CAN
+     * (dgn_rx.c). The gateway also still broadcasts them here during the
+     * changeover; taking both would just be two writers of one reading. */
+    case ESPNOW_TELEM_SHORE_POWER:
+    case ESPNOW_TELEM_BATTERY:
+    case ESPNOW_TELEM_SOLAR:
+        break;
+#else
     case ESPNOW_TELEM_SHORE_POWER: {
         ui_shore_power_t sp = {
             .line_count   = msg->shore.line_count,
@@ -219,6 +232,7 @@ static void remote_telem_rx(const espnow_telem_msg_t *msg, void *ctx)
         ui_on_solar_status(&solar);
         break;
     }
+#endif
 
 #if PANEL_HAS_THERMOSTAT && !PANEL_HAS_EASYTOUCH
     case ESPNOW_TELEM_HVAC: {
@@ -362,6 +376,10 @@ void app_main(void)
 #if PANEL_HAS_CAN
     ESP_LOGI(TAG, "RV-C source addr 0x%02X", PANEL_SOURCE_ADDR);
     ESP_ERROR_CHECK(board_twai_init());
+#if PANEL_DGN_RX
+    /* Before the CAN tasks, so the first gateway frame has somewhere to go. */
+    ESP_ERROR_CHECK(dgn_rx_start());
+#endif
     ESP_ERROR_CHECK(twai_tasks_start());
 #endif
 

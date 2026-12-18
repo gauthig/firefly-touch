@@ -84,14 +84,23 @@ carries the solar strip beneath it, same as `bedroom_remote`.
 
 ## `bedroom_remote` — "BED REMOTE"
 
-No CAN wiring and no BLE. Relays button presses to `mid_coach` over ESP-NOW;
-everything else on this panel — battery bank, solar, shore power — arrives
-as ESP-NOW broadcasts from the basement proxy, which holds those BLE links.
-Three screens.
+No CAN wiring and no BLE. Since v1.02 (#115) it speaks only **signed** ESP-NOW
+frames, and the stool-room **gateway** acts on them: light commands go onto the
+bus, thermostat changes to its EasyTouch link. Light status, the battery bank,
+solar, shore power and the thermostat zones all come back from the gateway the
+same way. Four screens.
 
-| Lights | Battery bank | Shore power |
-|---|---|---|
-| ![bedroom lights](images/bedroom-remote-lights.png) | ![battery bank](images/bedroom-remote-battery.png) | ![shore power](images/bedroom-remote-shore.png) |
+| Lights | Battery bank | Shore power | Thermostat |
+|---|---|---|---|
+| ![bedroom lights](images/bedroom-remote-lights.png) | ![battery bank](images/bedroom-remote-battery.png) | ![shore power](images/bedroom-remote-shore.png) | ![thermostat](images/bedroom-remote-thermostat.png) |
+
+**Thermostat.** One card per zone: mode (tap for the picker), fan, inside
+temperature and the active setpoint with -/+. Below them, **ALL COOL / ALL AQUA /
+ALL OFF** (`PANEL_THERMOSTAT_ALL_ZONES`, #106) sets every zone's mode in one tap
+and leaves each zone's setpoints alone; the button is lit when all zones are
+already in that mode. A change shows amber until the thermostat's status
+confirms it, and the panel re-sends it every 5 s until then (the gateway's
+radio misses frames while it is busy with the thermostat's BLE session).
 
 **Lights.** The status bar's right side shows a live shore-power summary
 (volts and amps per line) broadcast by the basement BLE proxy, so the

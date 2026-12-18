@@ -86,6 +86,7 @@ static TickType_t s_next_poll_tick;
 static SemaphoreHandle_t s_lock;
 static easytouch_status_t s_status;
 static bool               s_status_valid;
+static void (*volatile s_status_cb)(void);
 static TickType_t         s_last_valid_tick;
 
 /* One coalescing pending Change per zone. */
@@ -347,6 +348,10 @@ static void on_gattc_event(esp_gattc_cb_event_t event, esp_ble_gattc_cb_param_t 
                 s_status_valid = true;
                 s_last_valid_tick = xTaskGetTickCount();
                 xSemaphoreGive(s_lock);
+                void (*cb)(void) = s_status_cb;
+                if (cb != NULL) {
+                    cb();
+                }
                 ESP_LOGI(TAG, "status: %u zone(s), SN %s%s", parsed.zone_count,
                          parsed.serial[0] ? parsed.serial : "?",
                          parsed.system_active ? ", active" : "");
@@ -520,6 +525,11 @@ bool easytouch_client_healthy(void)
         return false;
     }
     return (xTaskGetTickCount() - s_last_valid_tick) < pdMS_TO_TICKS(ET_HEALTHY_WINDOW_MS);
+}
+
+void easytouch_client_set_status_cb(void (*cb)(void))
+{
+    s_status_cb = cb;
 }
 
 bool easytouch_client_submit_change(const easytouch_change_t *change)

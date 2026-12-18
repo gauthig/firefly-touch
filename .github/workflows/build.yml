@@ -315,6 +315,14 @@ jobs:
           gcc -Wall -Wextra -Werror -I../include ../firefly_dgn.c test_firefly_dgn.c -lm -o test_firefly_dgn
           ./test_firefly_dgn
 
+      - name: Compile and run main/ DGN converter tests
+        working-directory: main/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I.. -I../ui -I../../components/firefly_dgn/include \
+              -I../../components/easytouch/include ../dgn_convert.c \
+              ../../components/firefly_dgn/firefly_dgn.c test_dgn_convert.c -lm -o test_dgn_convert
+          ./test_dgn_convert
+
       - name: Compile and run espnow_auth tests
         working-directory: components/espnow_auth/host_test
         run: |
