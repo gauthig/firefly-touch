@@ -1,0 +1,7 @@
+# main_cabinet overlay, layered on sdkconfig.defaults when a build dir's
+# sdkconfig is first generated (root CMakeLists.txt). No secrets here.
+#
+# #119: the home dashboard + floor-plan screens need ~205 KiB of LVGL heap.
+# board_lcd7b.c adds a 192 KiB PSRAM pool beside the 128 KiB internal one;
+# TLSF only accepts a pool up to this size.
+CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES=192

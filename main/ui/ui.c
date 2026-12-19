@@ -42,6 +42,12 @@
 #include "state_manager.h"
 #include "ui_dimmer_button.h"
 #include "ui_metrics.h"
+#if PANEL_HAS_HOME_DASHBOARD
+#include "ui_dashboard.h"
+#endif
+#if PANEL_PLAN_SCREEN_COUNT > 0
+#include "ui_plan.h"
+#endif
 #include "ui_theme.h"
 
 #if PANEL_HAS_SCREEN_2
@@ -211,7 +217,30 @@ static lv_obj_t *s_buttons_5[PANEL_BUTTON_COUNT_5];
  * updated even while hidden, so switching to one never shows stale state.
  */
 #define UI_SCREEN_COUNT \
-    (1 + PANEL_HAS_SCREEN_2 + PANEL_HAS_SCREEN_3 + PANEL_HAS_SCREEN_4 + PANEL_HAS_SCREEN_5)
+    (1 + PANEL_HAS_SCREEN_2 + PANEL_HAS_SCREEN_3 + PANEL_HAS_SCREEN_4 + PANEL_HAS_SCREEN_5 + \
+     PANEL_PLAN_SCREEN_COUNT)
+
+#if PANEL_PLAN_SCREEN_COUNT > 0
+/* Plan screens (#119) come after the five button screens. Each gets a
+ * button list as long as every plan item put together -- an upper bound,
+ * a few dozen pointers. */
+#define PLAN_SCREEN_FIRST 5
+#define PLAN_ITEMS_MAX (sizeof(PANEL_PLAN_ITEMS) / sizeof(PANEL_PLAN_ITEMS[0]))
+static lv_obj_t *s_plan_buttons[PANEL_PLAN_SCREEN_COUNT][PLAN_ITEMS_MAX];
+#endif
+
+#if PANEL_HAS_HOME_DASHBOARD
+/* Status-bar HOME button, hidden on the dashboard itself. */
+static lv_obj_t *s_home_btn;
+static lv_obj_t *s_title;
+static const panel_btn_def_t k_home_def = {
+    .label = "HOME", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {0}, .instance_count = 1,
+};
+/* Last bank the battery timer combined, for the dashboard's ring. */
+static jbd_bms_bank_t s_dash_bank;
+static bool           s_dash_have_bank;
+static uint8_t        s_dash_packs_cfg;
+#endif
 
 typedef struct {
     lv_obj_t              *root;
@@ -447,6 +476,11 @@ static void battery_status_timer_cb(lv_timer_t *t)
 
     jbd_bms_bank_t bank;
     const bool have_bank = jbd_bms_combine(live, live_count, &bank);
+#if PANEL_HAS_HOME_DASHBOARD
+    s_dash_bank = bank;
+    s_dash_have_bank = have_bank;
+    s_dash_packs_cfg = configured_count;
+#endif
 
     /* Sweep every screen, not just screen 2 (issue #57). This used to walk
      * s_buttons_2[] alone, which silently assumed the bank readout lives on
@@ -601,6 +635,65 @@ static void hvac_status_timer_cb(lv_timer_t *t)
 }
 #endif
 #endif /* PANEL_HAS_SCREEN_2 */
+/* ---------------------------------------------------------- dashboard --- */
+
+#if PANEL_HAS_HOME_DASHBOARD
+/*
+ * Feeds the home dashboard once a second from the same caches, and with the
+ * same staleness rules, as the full-size readouts -- so the dashboard can
+ * never claim a reading the POWER / SOLAR / CLIMATE screens call stale.
+ */
+static void dashboard_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    static const char *const zone_names[3] = {
+        CONFIG_FIREFLY_EASYTOUCH_ZONE0_NAME,
+        CONFIG_FIREFLY_EASYTOUCH_ZONE1_NAME,
+        CONFIG_FIREFLY_EASYTOUCH_ZONE2_NAME,
+    };
+    static const uint8_t tank_instance[3] = { 0, 2, 1 };   /* fresh, grey, black */
+
+    ui_dash_data_t d;
+    memset(&d, 0, sizeof(d));
+
+    for (int i = 0; i < 3; i++) {
+        d.tank_valid[i] = state_manager_get_tank(tank_instance[i], &d.tank_pct[i]);
+    }
+
+    d.bank_valid = s_dash_have_bank;
+    if (s_dash_have_bank) {
+        d.soc = s_dash_bank.soc_percent;
+        d.volts = s_dash_bank.voltage_v;
+        d.amps = s_dash_bank.current_a;
+        d.hours = s_dash_bank.hours;
+        d.packs = s_dash_bank.pack_count;
+    }
+    d.packs_configured = s_dash_packs_cfg;
+
+    d.shore_valid = s_shore_seen &&
+                    (lv_tick_get() - s_shore_last_ms) <= SHORE_POWER_STALE_MS;
+    if (d.shore_valid) {
+        d.shore_lines = s_shore.line_count;
+        d.shore_volts = s_shore.volts[0];
+        d.shore_amps[0] = s_shore.amps[0];
+        d.shore_amps[1] = s_shore.amps[1];
+    }
+
+    d.solar_valid = s_solar_seen && s_solar.online &&
+                    (lv_tick_get() - s_solar_last_ms) <= SOLAR_STALE_MS;
+    d.solar_watts = s_solar.pv_watts;
+
+#if PANEL_HAS_THERMOSTAT
+    d.hvac_valid = s_hvac_valid && s_hvac_seen &&
+                   (lv_tick_get() - s_hvac_last_ms) <= HVAC_STALE_MS;
+    d.hvac = &s_hvac;
+#endif
+    d.zone_names = zone_names;
+
+    ui_dashboard_update(&d);
+}
+#endif
+
 /* -------------------------------------------------------------- valve --- */
 
 #if PANEL_HAS_SCREEN_2
@@ -651,6 +744,18 @@ static void show_screen(uint8_t index)
         }
     }
     s_active_screen = index;
+
+#if PANEL_HAS_HOME_DASHBOARD
+    if (s_home_btn != NULL) {
+        if (index == 0) {
+            lv_obj_add_flag(s_home_btn, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_align(s_title, LV_ALIGN_LEFT_MID, 0, 0);
+        } else {
+            lv_obj_remove_flag(s_home_btn, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_align_to(s_title, s_home_btn, LV_ALIGN_OUT_RIGHT_MID, 16, 0);
+        }
+    }
+#endif
 
 #if PANEL_HAS_NAV_RAIL
     /* Light the rail entry pointing at whatever is now showing. Compared by
@@ -749,7 +854,13 @@ static void master_apply(bool turn_on)
  */
 #define SWEEP_STEP_MS 100
 
-static uint8_t   s_sweep_list[PANEL_BUTTON_COUNT * PANEL_BTN_MAX_INSTANCES];
+#if PANEL_PLAN_SCREEN_COUNT > 0
+#define SWEEP_DEFS_MAX (PANEL_BUTTON_COUNT + \
+                        sizeof(PANEL_PLAN_LIGHTS) / sizeof(PANEL_PLAN_LIGHTS[0]))
+#else
+#define SWEEP_DEFS_MAX PANEL_BUTTON_COUNT
+#endif
+static uint8_t   s_sweep_list[SWEEP_DEFS_MAX * PANEL_BTN_MAX_INSTANCES];
 static uint16_t  s_sweep_len;
 static uint16_t  s_sweep_idx;
 static bool      s_sweep_on;
@@ -784,6 +895,19 @@ static void light_sweep_start(bool turn_on)
             s_sweep_list[s_sweep_len++] = d->instances[j];
         }
     }
+#if PANEL_PLAN_SCREEN_COUNT > 0
+    /* The plan screens' lights are this panel's lights too (#119). */
+    for (uint32_t i = 0; i < sizeof(PANEL_PLAN_LIGHTS) / sizeof(PANEL_PLAN_LIGHTS[0]); i++) {
+        const panel_btn_def_t *d = &PANEL_PLAN_LIGHTS[i];
+        if (d->type != PANEL_BTN_DIMMER && d->type != PANEL_BTN_SWITCH) {
+            continue;
+        }
+        for (uint8_t j = 0; j < d->instance_count &&
+                            s_sweep_len < sizeof(s_sweep_list); j++) {
+            s_sweep_list[s_sweep_len++] = d->instances[j];
+        }
+    }
+#endif
 
     s_sweep_on = turn_on;
     s_sweep_idx = 0;
@@ -950,7 +1074,7 @@ static void build_button_grid(lv_obj_t *parent, const panel_btn_def_t *buttons,
     }
 }
 
-#if PANEL_HAS_SCREEN_2 && !PANEL_HAS_NAV_RAIL
+#if PANEL_HAS_SCREEN_2 && !PANEL_HAS_NAV_RAIL && !PANEL_HAS_HOME_DASHBOARD
 /*
  * Screen 2 is a row of read-only gauges -- tank levels (mid_coach) or
  * battery status (bedroom_remote), see the file header note. Both
@@ -1118,7 +1242,7 @@ static void build_screen2_row(lv_obj_t *parent, const panel_btn_def_t *buttons,
 }
 #endif
 
-#if PANEL_HAS_NAV_RAIL
+#if PANEL_HAS_NAV_RAIL || PANEL_HAS_HOME_DASHBOARD
 /*
  * Content pane for a side-nav panel's sections.
  *
@@ -1217,6 +1341,9 @@ static void build_content_pane(lv_obj_t *parent, const panel_btn_def_t *buttons,
     }
 }
 
+#endif /* PANEL_HAS_NAV_RAIL || PANEL_HAS_HOME_DASHBOARD */
+
+#if PANEL_HAS_NAV_RAIL
 /*
  * The persistent section rail. Its entries are ordinary
  * PANEL_BTN_SCREEN_SWITCH buttons, so tapping one runs through the same
@@ -1315,6 +1442,29 @@ static lv_obj_t *make_screen_pane(lv_obj_t *scr, int32_t logical_h)
     return pane;
 }
 
+#if PANEL_HAS_SCREEN_2
+/* One secondary screen's layout: the rail / dashboard panels' content pane
+ * (or, on the dashboard panel, the coloured tanks screen), else the 4.3B
+ * panels' row layout. */
+static void build_section(lv_obj_t *pane, const panel_btn_def_t *defs, uint32_t count,
+                          lv_obj_t **out)
+{
+#if PANEL_HAS_HOME_DASHBOARD
+    for (uint32_t i = 0; i < count; i++) {
+        if (defs[i].type == PANEL_BTN_TANK_LEVEL) {
+            ui_tanks_build(pane, defs, count, out, panel_send_cb);
+            return;
+        }
+    }
+#endif
+#if PANEL_HAS_NAV_RAIL || PANEL_HAS_HOME_DASHBOARD
+    build_content_pane(pane, defs, count, out);
+#else
+    build_screen2_row(pane, defs, count, out);
+#endif
+}
+#endif
+
 static void build_screen(void)
 {
     ui_theme_init();
@@ -1333,6 +1483,14 @@ static void build_screen(void)
     lv_obj_t *title = lv_label_create(bar);
     lv_label_set_text(title, PANEL_NAME);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, 0, 0);
+#if PANEL_HAS_HOME_DASHBOARD
+    s_title = title;
+    s_home_btn = ui_dimmer_button_create(bar, &k_home_def, panel_send_cb, NULL);
+    lv_obj_set_size(s_home_btn, 120, STATUSBAR_H - 6);
+    lv_obj_align(s_home_btn, LV_ALIGN_LEFT_MID, -6, 0);
+    ui_dimmer_button_set_tile_colors(s_home_btn, lv_color_hex(0x26305a), lv_color_hex(0xffffff));
+    lv_obj_add_flag(s_home_btn, LV_OBJ_FLAG_HIDDEN);
+#endif
 
     /* Firmware version, centred between the panel name and whatever readout
      * the right side carries. It is here so a version can be read off an
@@ -1412,7 +1570,17 @@ static void build_screen(void)
 
     /* --- screen 1 (always present) --- */
     lv_obj_t *grid1 = make_screen_pane(scr, logical_h);
+#if PANEL_HAS_HOME_DASHBOARD
+    (void)build_button_grid;   /* the dashboard lays out PANEL_BUTTONS itself */
+    ui_dashboard_build(grid1, PANEL_BUTTONS, PANEL_BUTTON_COUNT, s_buttons, panel_send_cb);
+    for (uint32_t i = 0; i < PANEL_BUTTON_COUNT; i++) {
+        if (PANEL_BUTTONS[i].type == PANEL_BTN_LIGHT_MASTER) {
+            s_master_btn = s_buttons[i];
+        }
+    }
+#else
     build_button_grid(grid1, PANEL_BUTTONS, PANEL_BUTTON_COUNT, s_buttons);
+#endif
 
 #if PANEL_HAS_SCREEN_2
     /* --- secondary screens ---
@@ -1423,46 +1591,47 @@ static void build_screen(void)
 
     lv_obj_t *grid2 = make_screen_pane(scr, logical_h);
     lv_obj_add_flag(grid2, LV_OBJ_FLAG_HIDDEN);
-#if PANEL_HAS_NAV_RAIL
-    build_content_pane(grid2, PANEL_BUTTONS_2, PANEL_BUTTON_COUNT_2, s_buttons_2);
-#else
-    build_screen2_row(grid2, PANEL_BUTTONS_2, PANEL_BUTTON_COUNT_2, s_buttons_2);
-#endif
+    build_section(grid2, PANEL_BUTTONS_2, PANEL_BUTTON_COUNT_2, s_buttons_2);
     s_screens[1] = (ui_screen_t){ grid2, s_buttons_2, PANEL_BUTTONS_2,
                                   PANEL_BUTTON_COUNT_2 };
 
 #if PANEL_HAS_SCREEN_3
     lv_obj_t *grid3 = make_screen_pane(scr, logical_h);
     lv_obj_add_flag(grid3, LV_OBJ_FLAG_HIDDEN);
-#if PANEL_HAS_NAV_RAIL
-    build_content_pane(grid3, PANEL_BUTTONS_3, PANEL_BUTTON_COUNT_3, s_buttons_3);
-#else
-    build_screen2_row(grid3, PANEL_BUTTONS_3, PANEL_BUTTON_COUNT_3, s_buttons_3);
-#endif
+    build_section(grid3, PANEL_BUTTONS_3, PANEL_BUTTON_COUNT_3, s_buttons_3);
     s_screens[2] = (ui_screen_t){ grid3, s_buttons_3, PANEL_BUTTONS_3,
                                   PANEL_BUTTON_COUNT_3 };
 
 #if PANEL_HAS_SCREEN_4
     lv_obj_t *grid4 = make_screen_pane(scr, logical_h);
     lv_obj_add_flag(grid4, LV_OBJ_FLAG_HIDDEN);
-#if PANEL_HAS_NAV_RAIL
-    build_content_pane(grid4, PANEL_BUTTONS_4, PANEL_BUTTON_COUNT_4, s_buttons_4);
-#else
-    build_screen2_row(grid4, PANEL_BUTTONS_4, PANEL_BUTTON_COUNT_4, s_buttons_4);
-#endif
+    build_section(grid4, PANEL_BUTTONS_4, PANEL_BUTTON_COUNT_4, s_buttons_4);
     s_screens[3] = (ui_screen_t){ grid4, s_buttons_4, PANEL_BUTTONS_4,
                                   PANEL_BUTTON_COUNT_4 };
 
 #if PANEL_HAS_SCREEN_5
     lv_obj_t *grid5 = make_screen_pane(scr, logical_h);
     lv_obj_add_flag(grid5, LV_OBJ_FLAG_HIDDEN);
-#if PANEL_HAS_NAV_RAIL
-    build_content_pane(grid5, PANEL_BUTTONS_5, PANEL_BUTTON_COUNT_5, s_buttons_5);
-#else
-    build_screen2_row(grid5, PANEL_BUTTONS_5, PANEL_BUTTON_COUNT_5, s_buttons_5);
-#endif
+    build_section(grid5, PANEL_BUTTONS_5, PANEL_BUTTON_COUNT_5, s_buttons_5);
     s_screens[4] = (ui_screen_t){ grid5, s_buttons_5, PANEL_BUTTONS_5,
                                   PANEL_BUTTON_COUNT_5 };
+
+#if PANEL_PLAN_SCREEN_COUNT > 0
+    for (uint8_t p = 0; p < PANEL_PLAN_SCREEN_COUNT; p++) {
+        lv_obj_t *pane = make_screen_pane(scr, logical_h);
+        lv_obj_add_flag(pane, LV_OBJ_FLAG_HIDDEN);
+        const uint32_t n = ui_plan_build(pane, p, s_plan_buttons[p], PLAN_ITEMS_MAX,
+                                         panel_send_cb);
+        for (uint32_t i = 0; i < n; i++) {
+            const panel_btn_def_t *d = ui_dimmer_button_get_def(s_plan_buttons[p][i]);
+            if (d != NULL && d->type == PANEL_BTN_LIGHT_SWEEP) {
+                s_lightsweep_btn = s_plan_buttons[p][i];
+            }
+        }
+        /* defs = NULL: the sweeps only ever walk buttons[]. */
+        s_screens[PLAN_SCREEN_FIRST + p] = (ui_screen_t){ pane, s_plan_buttons[p], NULL, n };
+    }
+#endif
 #endif
 #endif
 #endif
@@ -1532,6 +1701,11 @@ static void build_screen(void)
         }
         lv_timer_create(hvac_status_timer_cb, HVAC_STATUS_TIMER_MS, NULL);
     }
+#endif
+
+#if PANEL_HAS_HOME_DASHBOARD
+    lv_timer_create(dashboard_timer_cb, 1000, NULL);
+    dashboard_timer_cb(NULL);
 #endif
 
     /* Land on this panel's home section rather than assuming screen 0. */

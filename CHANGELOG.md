@@ -5,6 +5,27 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Changed — main_cabinet redesign: home dashboard + floor-plan lights (#119)
+
+- **`main_cabinet` v1.02** opens on a colourful **home dashboard** (tanks, battery ring with bank / shore /
+  solar, the three climate zones, and one colour tile per section plus MASTER). Every other screen has a
+  status-bar **HOME** button. The side-nav rail is gone (`PANEL_HAS_HOME_DASHBOARD`, `main/ui/ui_dashboard.c`).
+- **Inside lights as a floor plan** of the 44W, each light drawn where it is: 17 lights, multi-fixture loads
+  (Center Spots, Bedroom Ceiling) show every fixture. **Outside lights** get their own screen around a coach
+  outline. Plan screens are panel data (`PANEL_PLAN_*`, `panel_def.h`) drawn by `main/ui/ui_plan.c`; every
+  fixture is an ordinary `ui_dimmer_button`, so tap / hold-to-ramp / status-driven display are unchanged.
+  ALL LIGHTS covers every plan light.
+- **Coloured tanks** (fresh blue, grey slate, black brown; orange at 80 %, red at 89 %) with **inert**
+  dump-valve controls under GREY and BLACK until epic #98 step E.
+- Load mapping per the owner: Ceiling = 26 only, Sink/Counter = 34 + 27 (counter accent), Side Ceiling split
+  into theater (30) and sofa (31). Lavatory Accent (14) is not on the plan.
+- **LVGL heap:** the new screens peak at ~205 KiB (simulator, builtin allocator), past the 128 KiB internal
+  pool, and an exhausted pool hangs the renderer. `board_lcd7b.c` now adds a **192 KiB PSRAM pool**
+  (`BOARD_LVGL_PSRAM_POOL_KB`, sized by `CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES` in the new
+  `panels/sdkconfig.main_cabinet.defaults`). Peak stays flat across repeated navigation.
+
+Coach-verified 2026-12-18.
+
 ### Changed — main_cabinet goes CAN-only (#117, epic #98 step D)
 
 - **`main_cabinet` v1.01** reads battery, shore, solar and now the **thermostat zones** from the gateway's custom

@@ -11,25 +11,18 @@
  * It was previously the non-B 800x480 7" (components/board/board_lcd7),
  * kept as an unused reference.
  *
- * FIRST PANEL WITH A SIDE-NAV RAIL: instead of swapping the whole screen,
- * a persistent left rail lists the sections and the selected one fills the
- * rest. That is what the 7" landscape display buys — the 4.3B panels are
- * portrait and have no width to give up.
+ * HOME DASHBOARD + PLAN SCREENS (#119, replacing the side-nav rail):
  *
- * Sections (rail order is independent of screen index, so the button grid
- * can stay on screen 0 where build_button_grid() handles it):
+ *   HOME    -> screen 0   dashboard: tanks, battery, shore, solar, zones, and
+ *                         the colour tiles below (PANEL_DEFAULT_SCREEN)
+ *   POWER   -> screen 1   battery bank + shore power
+ *   TANKS   -> screen 2   coloured gauges + (inert) dump-valve cards
+ *   SOLAR   -> screen 3   Renogy MPPT readout
+ *   CLIMATE -> screen 4   the three thermostat zones
+ *   LIGHTS  -> screen 5   inside: floor plan of the 44W (plan screen 0)
+ *   OUTSIDE -> screen 6   outside lights around a top view (plan screen 1)
  *
- *   POWER  -> screen 1   battery bank + shore power   (PANEL_DEFAULT_SCREEN)
- *   SOLAR  -> screen 3   Renogy MPPT readout
- *   TANKS  -> screen 2   fresh/grey/black gauges (display only)
- *   LIGHTS -> screen 0   the button grid
- *
- * SOLAR is its own section rather than a third card on POWER: it started
- * that way when this was the 800x480 non-B panel and the simulator showed
- * POWER already full minus the rail. On the 1024x600 7B the battery bank
- * and shore power now sit comfortably side by side, but SOLAR stays its
- * own section — a rail panel pays nothing for another one, since the rail
- * navigates by target screen, not by position.
+ * Every screen but HOME carries a HOME button in the status bar.
  *
  * Instances come from docs/instance_map.yaml. Loads it lists as `switch`
  * (cargo, both awnings, the hitch pair) are PANEL_BTN_SWITCH here rather
@@ -47,7 +40,7 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 1   /* 1.01: CAN-only -- everything from the gateway's DGNs, ALL-zones row (#117) */
+#define PANEL_VERSION_MINOR 2   /* 1.02: home dashboard + floor-plan lights + outside lights + coloured tanks (#119) */
 
 /* Hardwired to the RV-C bus (source address 0x83 = 0x80 + 3). */
 
@@ -61,7 +54,8 @@
 #define PANEL_HAS_SCREEN_3 1
 #define PANEL_HAS_SCREEN_4 1
 #define PANEL_HAS_SCREEN_5 1
-#define PANEL_HAS_NAV_RAIL 1
+#define PANEL_HAS_HOME_DASHBOARD 1
+#define PANEL_PLAN_SCREEN_COUNT  2   /* inside floor plan, outside */
 
 /*
  * Thermostat: the stool-room gateway holds the BLE link. This panel shows a
@@ -78,55 +72,29 @@
  * both against PANEL_HAS_CAN. */
 #define PANEL_HAS_LIGHT_MASTER 1
 #define PANEL_HAS_LIGHT_SWEEP  1
-#define PANEL_DEFAULT_SCREEN 1   /* boot into POWER */
-#define PANEL_GRID_COLS 3        /* 1024 px minus the rail: 3 wide cells read better
-                                  * than 4 narrow ones for the long load names */
+#define PANEL_DEFAULT_SCREEN 0   /* boot into (and idle back to) the dashboard */
 
 /* Waveshare ESP32-S3-Touch-LCD-7B, run in its native landscape orientation
- * (no rotation), so logical == physical. Overrides panel_config.h's
- * nav-rail default of 800x480. Drives the simulator window size; the
+ * (no rotation), so logical == physical. Drives the simulator window size; the
  * firmware reads BOARD_LCD_H/V_RES from board_lcd7b.h. */
 #define PANEL_LOGICAL_W 1024
 #define PANEL_LOGICAL_H 600
 
 /*
- * The rail. Ordinary PANEL_BTN_SCREEN_SWITCH entries — instances[0] names
- * the target screen, exactly as on the other panels' nav buttons.
+ * Screen 0 -- HOME. The dashboard's readouts are drawn by main/ui/
+ * ui_dashboard.c; these are the tiles along its bottom. MASTER replays the
+ * coach's factory LIGHT MASTER rocker (six group frames, restoring each
+ * load's remembered level); the rest are nav tiles, instances[0] = target
+ * screen. ui_dashboard.c colours them by label.
  */
-static const panel_btn_def_t PANEL_NAV_RAIL[] = {
+static const panel_btn_def_t PANEL_BUTTONS[] = {
+    { .label = "MASTER", .type = PANEL_BTN_LIGHT_MASTER, .instances = {0}, .instance_count = 0 },
+    { .label = "LIGHTS", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {5}, .instance_count = 1 },
+    { .label = "OUTSIDE", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {6}, .instance_count = 1 },
     { .label = "CLIMATE", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {4}, .instance_count = 1 },
     { .label = "POWER", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {1}, .instance_count = 1 },
     { .label = "SOLAR", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {3}, .instance_count = 1 },
     { .label = "TANKS", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {2}, .instance_count = 1 },
-    { .label = "LIGHTS", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {0}, .instance_count = 1 },
-};
-
-#define PANEL_NAV_RAIL_COUNT (sizeof(PANEL_NAV_RAIL) / sizeof(PANEL_NAV_RAIL[0]))
-
-/*
- * Screen 0 — LIGHTS. Three columns x four rows, full: MASTER leads, ALL
- * LIGHTS fills the bottom-right cell.
- *
- * MASTER (PANEL_BTN_LIGHT_MASTER) replays the coach's factory rocker — six
- * group frames at once, restoring each load's remembered level. ALL LIGHTS
- * (PANEL_BTN_LIGHT_SWEEP) is a plain sequential all-on/all-off: ui.c walks
- * every DIMMER/SWITCH instance below and sends it an explicit ON/OFF 100 ms
- * apart. The two are deliberately both present — one is the factory
- * behaviour, the other a literal "everything".
- */
-static const panel_btn_def_t PANEL_BUTTONS[] = {
-    { .label = "MASTER", .type = PANEL_BTN_LIGHT_MASTER, .instances = {0}, .instance_count = 0 },
-    { .label = "ENTRY CEILING", .type = PANEL_BTN_DIMMER, .instances = {24}, .instance_count = 1 },
-    { .label = "PORCH", .type = PANEL_BTN_DIMMER, .instances = {42}, .instance_count = 1 },
-    { .label = "CARGO", .type = PANEL_BTN_SWITCH, .instances = {43}, .instance_count = 1 },
-    { .label = "UNDER SLIDE", .type = PANEL_BTN_DIMMER, .instances = {37}, .instance_count = 1 },
-    { .label = "AWNING DS", .type = PANEL_BTN_SWITCH, .instances = {38}, .instance_count = 1 },
-    { .label = "AWNING PS", .type = PANEL_BTN_SWITCH, .instances = {39}, .instance_count = 1 },
-    { .label = "ACCENT", .type = PANEL_BTN_DIMMER, .instances = {26, 27}, .instance_count = 2 },
-    { .label = "MIDSHIP", .type = PANEL_BTN_DIMMER, .instances = {35}, .instance_count = 1 },
-    { .label = "BEDROOM CEILING", .type = PANEL_BTN_DIMMER, .instances = {17}, .instance_count = 1 },
-    { .label = "SECURITY P+H", .type = PANEL_BTN_SWITCH, .instances = {44, 45}, .instance_count = 2 },
-    { .label = "ALL LIGHTS", .type = PANEL_BTN_LIGHT_SWEEP, .instances = {0}, .instance_count = 0 },
 };
 
 #define PANEL_BUTTON_COUNT (sizeof(PANEL_BUTTONS) / sizeof(PANEL_BUTTONS[0]))
@@ -153,12 +121,10 @@ static const panel_btn_def_t PANEL_BUTTONS_2[] = {
 #define PANEL_BUTTON_COUNT_2 (sizeof(PANEL_BUTTONS_2) / sizeof(PANEL_BUTTONS_2[0]))
 
 /*
- * Screen 2 — TANKS. The three SeeLevel gauges, display-only.
- *
- * The dump-valve / gravity-macerator toggle row that mid_coach carries was
- * removed here (issue #68): valve actuation will be exposed on mid_coach
- * only for now, and with no action buttons this screen takes build_
- * content_pane()'s byte-identical no-action-row path.
+ * Screen 2 — TANKS. The three SeeLevel gauges, each in its own colour, laid
+ * out by main/ui/ui_dashboard.c (ui_tanks_build). GREY and BLACK get a
+ * dump-valve card that is drawn but INERT (#119): valve control arrives with
+ * the gateway in epic #98 step E (0FFCE command / 0FFCD status).
  *
  * Tank instances are bus-confirmed: 0 = fresh, 1 = black, 2 = grey. The
  * GREY/BLACK labels are load-bearing — ui.c finds them by name to drive the
@@ -190,13 +156,136 @@ static const panel_btn_def_t PANEL_BUTTONS_4[] = {
 
 /*
  * Screen index 4 (PANEL_BUTTONS_5, the 5th screen) — CLIMATE. The three
- * EasyTouch zones, fed by hvac_panel's ESPNOW_TELEM_HVAC broadcast;
- * mode/setpoint changes go back to hvac_panel over ESP-NOW. No BACK -- the
- * persistent rail is the navigation. (Rail entry targets {4}: PANEL_BUTTONS_N
- * lays out screen N-1.)
+ * EasyTouch zones, from the gateway's HVAC DGNs; changes go out as 0FFCA.
+ * The status bar's HOME button is the navigation. (PANEL_BUTTONS_N lays out
+ * screen N-1.)
  */
 static const panel_btn_def_t PANEL_BUTTONS_5[] = {
     { .label = "THERMOSTAT", .type = PANEL_BTN_THERMOSTAT, .instances = {0}, .instance_count = 0 },
 };
 
 #define PANEL_BUTTON_COUNT_5 (sizeof(PANEL_BUTTONS_5) / sizeof(PANEL_BUTTONS_5[0]))
+
+/*
+ * Plan screens (#119) -- screen 5 = plan 0 (inside), screen 6 = plan 1
+ * (outside). Geometry is the owner-approved mockup
+ * (docs/mockups/main_cabinet_redesign.html) converted to pane pixels: front
+ * cab on the right, driver side on TOP.
+ *
+ * PANEL_PLAN_LIGHTS: the inside lights are labelled by number -- the label
+ * is what shows on each fixture -- with the full name beside each. Owner-
+ * confirmed 2026-12-18: 26 alone is the ceiling diamond pair, and 27 is the
+ * counter accent, so it rides with Sink/Counter. Side Ceiling is two lights:
+ * theater seats 30, sofa 31. Lavatory Accent (14) is left off the plan
+ * (owner, 2026-12-18); Bathroom Accent (16) sits on the driver-side wall.
+ */
+static const panel_btn_def_t PANEL_PLAN_LIGHTS[] = {
+    { .label = "1", .type = PANEL_BTN_DIMMER, .instances = {24}, .instance_count = 1 },   /* Entry -- bar across the cab */
+    { .label = "2", .type = PANEL_BTN_DIMMER, .instances = {25}, .instance_count = 1 },   /* Center Spots -- 4 spots, one switch */
+    { .label = "3", .type = PANEL_BTN_DIMMER, .instances = {26}, .instance_count = 1 },   /* Ceiling -- the two stretched diamonds */
+    { .label = "4", .type = PANEL_BTN_DIMMER, .instances = {30}, .instance_count = 1 },   /* Side Ceiling, theater seats */
+    { .label = "5", .type = PANEL_BTN_DIMMER, .instances = {31}, .instance_count = 1 },   /* Side Ceiling, sofa */
+    { .label = "6", .type = PANEL_BTN_DIMMER, .instances = {32}, .instance_count = 1 },   /* Theater Seating Lights */
+    { .label = "7", .type = PANEL_BTN_DIMMER, .instances = {33}, .instance_count = 1 },   /* Dinette */
+    { .label = "8", .type = PANEL_BTN_DIMMER, .instances = {34, 27}, .instance_count = 2 },   /* Sink / Counter + counter accent (27) */
+    { .label = "9", .type = PANEL_BTN_DIMMER, .instances = {35}, .instance_count = 1 },   /* Midship / Hall */
+    { .label = "10", .type = PANEL_BTN_DIMMER, .instances = {22}, .instance_count = 1 },   /* Stool Room */
+    { .label = "11", .type = PANEL_BTN_DIMMER, .instances = {17}, .instance_count = 1 },   /* Bedroom Ceiling -- 8 spots, one switch */
+    { .label = "12", .type = PANEL_BTN_DIMMER, .instances = {18}, .instance_count = 1 },   /* Bed Reading Lights */
+    { .label = "13", .type = PANEL_BTN_DIMMER, .instances = {19}, .instance_count = 1 },   /* Bedroom Accent -- vanity edge */
+    { .label = "14", .type = PANEL_BTN_DIMMER, .instances = {20}, .instance_count = 1 },   /* Bedroom Vanity */
+    { .label = "15", .type = PANEL_BTN_DIMMER, .instances = {21}, .instance_count = 1 },   /* Courtesy -- step light */
+    { .label = "16", .type = PANEL_BTN_DIMMER, .instances = {13}, .instance_count = 1 },   /* Rear Bath Ceiling */
+    { .label = "18", .type = PANEL_BTN_DIMMER, .instances = {16}, .instance_count = 1 },   /* Bathroom Accent */
+    { .label = "AWNING DRIVER", .type = PANEL_BTN_SWITCH, .instances = {38}, .instance_count = 1 },
+    { .label = "AWNING PASS.", .type = PANEL_BTN_SWITCH, .instances = {39}, .instance_count = 1 },
+    { .label = "PORCH", .type = PANEL_BTN_DIMMER, .instances = {42}, .instance_count = 1 },
+    { .label = "UNDER SLIDE", .type = PANEL_BTN_DIMMER, .instances = {37}, .instance_count = 1 },
+    { .label = "CARGO BAYS", .type = PANEL_BTN_SWITCH, .instances = {43}, .instance_count = 1 },
+    { .label = "HITCH / PATIO", .type = PANEL_BTN_SWITCH, .instances = {44, 45}, .instance_count = 2 },
+    { .label = "MOTION", .type = PANEL_BTN_SWITCH, .instances = {46}, .instance_count = 1 },
+    { .label = "OUTSIDE", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {6}, .instance_count = 1 },   /* nav to the outside screen */
+    { .label = "INSIDE", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {5}, .instance_count = 1 },   /* nav to the inside screen */
+    { .label = "ALL LIGHTS", .type = PANEL_BTN_LIGHT_SWEEP, .instances = {0}, .instance_count = 0 },   /* sequential all on/off */
+};
+
+static const panel_plan_item_t PANEL_PLAN_ITEMS[] = {
+    { .screen = 0, .light =  0, .shape = PLAN_SHAPE_BAR, .x = 940, .y = 183, .w = 14, .h = 156 },   /* 1 */
+    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 851, .y = 244, .w = 34, .h = 34 },   /* 2 */
+    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 697, .y = 180, .w = 34, .h = 34 },   /* 2 */
+    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 697, .y = 309, .w = 34, .h = 34 },   /* 2 */
+    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 544, .y = 244, .w = 34, .h = 34 },   /* 2 */
+    { .screen = 0, .light =  2, .shape = PLAN_SHAPE_DIAMOND, .x = 712, .y = 230, .w = 137, .h = 62 },   /* 3 */
+    { .screen = 0, .light =  2, .shape = PLAN_SHAPE_DIAMOND, .x = 579, .y = 230, .w = 137, .h = 62 },   /* 3 */
+    { .screen = 0, .light =  3, .shape = PLAN_SHAPE_BAR, .x = 728, .y = 144, .w = 133, .h = 21 },   /* 4 */
+    { .screen = 0, .light =  4, .shape = PLAN_SHAPE_BAR, .x = 712, .y = 359, .w = 133, .h = 21 },   /* 5 */
+    { .screen = 0, .light =  5, .shape = PLAN_SHAPE_BAR, .x = 717, .y = 20, .w = 154, .h = 17 },   /* 6 */
+    { .screen = 0, .light =  6, .shape = PLAN_SHAPE_DOT, .x = 645, .y = 49, .w = 34, .h = 34 },   /* 7 */
+    { .screen = 0, .light =  7, .shape = PLAN_SHAPE_DOT, .x = 587, .y = 412, .w = 34, .h = 34 },   /* 8 */
+    { .screen = 0, .light =  8, .shape = PLAN_SHAPE_DOT, .x = 469, .y = 184, .w = 34, .h = 34 },   /* 9 */
+    { .screen = 0, .light =  9, .shape = PLAN_SHAPE_DOT, .x = 469, .y = 371, .w = 34, .h = 34 },   /* 10 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 208, .y = 118, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 290, .y = 118, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 372, .y = 118, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 208, .y = 371, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 290, .y = 371, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 372, .y = 371, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 173, .y = 244, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 407, .y = 244, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 11, .shape = PLAN_SHAPE_DOT, .x = 219, .y = 450, .w = 34, .h = 34 },   /* 12 */
+    { .screen = 0, .light = 11, .shape = PLAN_SHAPE_DOT, .x = 362, .y = 450, .w = 34, .h = 34 },   /* 12 */
+    { .screen = 0, .light = 12, .shape = PLAN_SHAPE_BAR, .x = 184, .y = 76, .w = 250, .h = 19 },   /* 13 */
+    { .screen = 0, .light = 13, .shape = PLAN_SHAPE_DOT, .x = 393, .y = 33, .w = 34, .h = 34 },   /* 14 */
+    { .screen = 0, .light = 14, .shape = PLAN_SHAPE_DOT, .x = 159, .y = 180, .w = 34, .h = 34 },   /* 15 */
+    { .screen = 0, .light = 15, .shape = PLAN_SHAPE_DOT, .x = 80, .y = 244, .w = 34, .h = 34 },   /* 16 */
+    { .screen = 0, .light = 16, .shape = PLAN_SHAPE_DOT, .x = 80, .y = 118, .w = 34, .h = 34 },   /* 18 */
+    { .screen = 0, .light = 24, .shape = PLAN_SHAPE_CARD, .x = 868, .y = 444, .w = 150, .h = 50 },   /* OUTSIDE */
+    { .screen = 0, .light = 26, .shape = PLAN_SHAPE_CARD, .x = 868, .y = 500, .w = 150, .h = 50 },   /* ALL LIGHTS */
+    { .screen = 1, .light = 17, .shape = PLAN_SHAPE_CARD, .x = 410, .y = 61, .w = 200, .h = 78 },   /* AWNING DRIVER */
+    { .screen = 1, .light = 18, .shape = PLAN_SHAPE_CARD, .x = 390, .y = 401, .w = 200, .h = 78 },   /* AWNING PASS. */
+    { .screen = 1, .light = 19, .shape = PLAN_SHAPE_CARD, .x = 814, .y = 401, .w = 200, .h = 78 },   /* PORCH */
+    { .screen = 1, .light = 20, .shape = PLAN_SHAPE_CARD, .x = 600, .y = 401, .w = 200, .h = 78 },   /* UNDER SLIDE */
+    { .screen = 1, .light = 21, .shape = PLAN_SHAPE_CARD, .x = 170, .y = 401, .w = 200, .h = 78 },   /* CARGO BAYS */
+    { .screen = 1, .light = 22, .shape = PLAN_SHAPE_CARD, .x = 30, .y = 200, .w = 200, .h = 78 },   /* HITCH / PATIO */
+    { .screen = 1, .light = 23, .shape = PLAN_SHAPE_CARD, .x = 30, .y = 303, .w = 200, .h = 78 },   /* MOTION */
+    { .screen = 1, .light = 25, .shape = PLAN_SHAPE_CARD, .x = 860, .y = 10, .w = 150, .h = 56 },   /* INSIDE */
+};
+
+static const panel_plan_rect_t PANEL_PLAN_RECTS[] = {
+    { .screen = 0, .x = 174, .y = 17, .w = 707, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 174, .y = 426, .w = 266, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 532, .y = 426, .w = 328, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 801, .y = 100, .w = 201, .h = 322, .fill = 0x121a33, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 100, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 20, .y = 97, .w = 881, .h = 329, .fill = 0x121a33, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 24, .y = 102, .w = 147, .h = 318, .fill = 0xec4899, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 177, .y = 102, .w = 260, .h = 318, .fill = 0xa855f7, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 173, .y = 100, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 443, .y = 102, .w = 86, .h = 318, .fill = 0x94a3b8, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 439, .y = 100, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 536, .y = 102, .w = 137, .h = 318, .fill = 0x22c55e, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 531, .y = 100, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 679, .y = 102, .w = 224, .h = 318, .fill = 0xf59e0b, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 675, .y = 100, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 443, .y = 294, .w = 86, .h = 126, .fill = 0x06b6d4, .fill_opa = 46, .border = 0x06b6d4, .border_w = 2, .radius = 6, .text = "STOOL RM", .text_color = 0x06b6d4 },
+    { .screen = 0, .x = 251, .y = 305, .w = 113, .h = 190, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 251, .y = 424, .w = 113, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "KING BED", .text_color = 0x55639a },
+    { .screen = 0, .x = 180, .y = 24, .w = 258, .h = 52, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "VANITY", .text_color = 0x55639a },
+    { .screen = 0, .x = 717, .y = 24, .w = 154, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "THEATER SEATS", .text_color = 0x55639a },
+    { .screen = 0, .x = 620, .y = 24, .w = 84, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 620, .y = 106, .w = 84, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "DINETTE", .text_color = 0x55639a },
+    { .screen = 0, .x = 548, .y = 24, .w = 66, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "FRIDGE", .text_color = 0x55639a },
+    { .screen = 0, .x = 707, .y = 388, .w = 143, .h = 111, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "SOFA", .text_color = 0x55639a },
+    { .screen = 0, .x = 543, .y = 388, .w = 123, .h = 111, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 543, .y = 474, .w = 123, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "GALLEY", .text_color = 0x55639a },
+    { .screen = 0, .x = 916, .y = 187, .w = 61, .h = 149, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 20, .y = 516, .w = 154, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "REAR BATH", .text_color = 0xec4899 },
+    { .screen = 0, .x = 174, .y = 516, .w = 266, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "BEDROOM", .text_color = 0xa855f7 },
+    { .screen = 0, .x = 440, .y = 516, .w = 92, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "HALL", .text_color = 0x94a3b8 },
+    { .screen = 0, .x = 532, .y = 516, .w = 143, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "KITCHEN", .text_color = 0x22c55e },
+    { .screen = 0, .x = 676, .y = 516, .w = 230, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "LIVING", .text_color = 0xf59e0b },
+    { .screen = 0, .x = 916, .y = 346, .w = 61, .h = 20, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "CAB", .text_color = 0x55639a },
+    { .screen = 1, .x = 782, .y = 204, .w = 88, .h = 143, .fill = 0x141c36, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 70, .text = NULL, .text_color = 0x55639a },
+    { .screen = 1, .x = 250, .y = 194, .w = 560, .h = 164, .fill = 0x141c36, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 26, .text = "ASPIRE 44W  -  top view", .text_color = 0x3b4675 },
+    { .screen = 1, .x = 262, .y = 204, .w = 90, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "< REAR", .text_color = 0x55639a },
+    { .screen = 1, .x = 706, .y = 204, .w = 96, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "FRONT >", .text_color = 0x55639a },
+};

@@ -23,7 +23,25 @@ typedef struct {
     uint8_t   percent;
     bool      valid;
     float     phase;
+    /* Optional per-tank colour (#119). Unset = the shared water colour. */
+    bool       colored;
+    bool       warn_levels;   /* grey/black: orange at 80 %, red at 89 % */
+    lv_color_t base;
 } tank_wave_ctx_t;
+
+static lv_color_t water_color(const tank_wave_ctx_t *ctx)
+{
+    if (!ctx->colored) {
+        return UI_COLOR_CARD_ON;
+    }
+    if (ctx->warn_levels && ctx->percent >= 89) {
+        return UI_COLOR_ERR;
+    }
+    if (ctx->warn_levels && ctx->percent >= 80) {
+        return lv_color_hex(0xf97316);
+    }
+    return ctx->base;
+}
 
 static void water_draw_event_cb(lv_event_t *e)
 {
@@ -50,7 +68,7 @@ static void water_draw_event_cb(lv_event_t *e)
     /* Flat body of water from the wave line down to the tank bottom. */
     lv_draw_rect_dsc_t rect_dsc;
     lv_draw_rect_dsc_init(&rect_dsc);
-    rect_dsc.bg_color = UI_COLOR_CARD_ON;
+    rect_dsc.bg_color = water_color(ctx);
     rect_dsc.bg_opa = LV_OPA_COVER;
     lv_area_t fill_area = { area.x1, wave_y, area.x2, area.y2 };
     lv_draw_rect(layer, &rect_dsc, &fill_area);
@@ -70,7 +88,7 @@ static void water_draw_event_cb(lv_event_t *e)
 
     lv_draw_line_dsc_t line_dsc;
     lv_draw_line_dsc_init(&line_dsc);
-    line_dsc.color = UI_COLOR_CARD_ON;
+    line_dsc.color = water_color(ctx);
     line_dsc.width = 3;
     line_dsc.opa = LV_OPA_COVER;
     line_dsc.round_start = 1;
@@ -170,5 +188,17 @@ void ui_tank_wave_set_percent(lv_obj_t *wave, uint8_t percent, bool valid)
         snprintf(buf, sizeof(buf), "%u%%", (unsigned)percent);
         lv_label_set_text(ctx->label, buf);
     }
+    lv_obj_invalidate(ctx->water);
+}
+
+void ui_tank_wave_set_color(lv_obj_t *wave, lv_color_t base, bool warn_levels)
+{
+    tank_wave_ctx_t *ctx = lv_obj_get_user_data(wave);
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->colored = true;
+    ctx->base = base;
+    ctx->warn_levels = warn_levels;
     lv_obj_invalidate(ctx->water);
 }

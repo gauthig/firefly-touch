@@ -25,6 +25,10 @@ lv_obj_t *ui_tank_wave_create(lv_obj_t *parent);
  */
 void ui_tank_wave_set_percent(lv_obj_t *wave, uint8_t percent, bool valid);
 
+/* Per-tank water colour (#119). With warn_levels the fill turns orange at
+ * 80 % and red at 89 % -- the same thresholds as ui.c's Grey-Black readout. */
+void ui_tank_wave_set_color(lv_obj_t *wave, lv_color_t base, bool warn_levels);
+
 #ifdef __cplusplus
 }
 #endif
