@@ -22,6 +22,13 @@ panel by ESP-NOW broadcast.
 |---|---|
 | ![bedroom_remote battery bank](docs/images/bedroom-remote-battery.png) | ![mid_coach lights](docs/images/mid-coach-lights.png) |
 
+🖥️ **[Try the panels in your browser →](https://gauthig.github.io/firefly-touch/)**
+All three touchscreens on one page, running the real screen code against a
+pretend coach. It shows the newest design, which can be ahead of `main`. To
+run it offline, download
+[`index.html`](https://github.com/gauthig/firefly-touch/blob/gh-pages/index.html)
+and open it in a browser.
+
 📖 **[All screen samples →](docs/SCREENS.md)** · 🔌 **[System architecture and
 installed equipment →](docs/SYSTEM.md)**
 
