@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firefly Touch simulator</title>
+<style>
+  :root{--bg:#0b1020;--card:#18213d;--line:#2c3966;--text:#eef2ff;--dim:#a8b1d0;--accent:#ffb020}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,"Segoe UI",Arial,sans-serif}
+  main{max-width:1500px;margin:0 auto;padding:24px 20px 40px}
+  h1{font-size:28px;line-height:1.2;margin:0 0 6px}
+  h2{font-size:18px;margin:0}
+  p{margin:0;color:var(--dim);max-width:75ch}
+  a{color:#8ab4ff}
+  .top{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;margin-top:22px;align-items:start}
+  .small{display:flex;flex-wrap:wrap;gap:28px;margin-top:28px}
+  .device{width:100%}
+  .small .device{width:500px;max-width:100%}
+  .device header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:8px}
+  .device header span{color:var(--dim);font-size:14px}
+  .screen{position:relative;background:#000;border:10px solid #050608;border-radius:14px;box-shadow:0 0 0 1px var(--line)}
+  canvas{display:block;width:100%;height:auto;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-y}
+  .asleep{position:absolute;inset:0;display:none;place-items:center;color:var(--dim);pointer-events:none;text-align:center;padding:20px}
+  .screen.off .asleep{display:grid}
+  .coach{background:var(--card);border-radius:14px;padding:16px}
+  .group{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+  h3{font-size:16px;margin:0 0 4px}
+  .row{display:grid;grid-template-columns:74px 1fr 48px;gap:8px;align-items:center;min-height:34px;font-size:15px}
+  .row output{text-align:right;font-variant-numeric:tabular-nums;color:var(--dim)}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  label.check{display:flex;gap:8px;align-items:center;min-height:34px;font-size:15px}
+  input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+  select{font:inherit;font-size:15px;width:100%;min-height:36px;background:#0f1730;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+  #error{display:none;margin-top:16px;padding:12px 16px;border-radius:10px;background:#7f1d1d;color:#fff}
+  footer{margin-top:32px;font-size:14px;color:var(--dim)}
+  @media (max-width:900px){.top{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Firefly Touch simulator</h1>
+  <p>Three touch panels in one motorhome, running the same screen code as the real devices. Tap a button, or hold a light to dim it. The panels share one pretend coach, so a change on one shows on the others. Nothing here is connected to a real vehicle.</p>
+  <div id="error" role="alert"></div>
+  <div class="top">
+    <section class="device"><header><h2>Main cabinet</h2><span>7 inch, wired</span></header>
+      <div class="screen"><canvas id="main_cabinet" width="1024" height="600" role="img" aria-label="Main cabinet panel screen"></canvas><div class="asleep">Screen is asleep. Tap to wake it.</div></div></section>
+    <section class="coach">
+      <h2>The coach</h2>
+      <div class="group"><h3>Tanks</h3>
+        <div class="row"><label for="t0">Fresh</label><input type="range" id="t0" min="0" max="100" value="64"><output for="t0"></output></div>
+        <div class="row"><label for="t2">Grey</label><input type="range" id="t2" min="0" max="100" value="41"><output for="t2"></output></div>
+        <div class="row"><label for="t1">Black</label><input type="range" id="t1" min="0" max="100" value="22"><output for="t1"></output></div>
+        <label class="check"><input type="checkbox" id="valves" checked> Dump valves answer</label>
+      </div>
+      <div class="group"><h3>Battery</h3>
+        <div class="row"><label for="soc">Charge</label><input type="range" id="soc" min="0" max="100" value="87"><output for="soc"></output></div>
+        <label class="check"><input type="checkbox" id="pack3" checked> Pack 3 online</label>
+      </div>
+      <div class="group"><h3>Shore power</h3>
+        <select id="shore" aria-label="Shore power hookup"><option value="50">50 amp hookup</option><option value="30">30 amp hookup</option><option value="0">Unplugged</option></select>
+        <div class="row"><label for="amps">Load</label><input type="range" id="amps" min="0" max="50" value="18"><output for="amps"></output></div>
+        <label class="check"><input type="checkbox" id="fault"> Pedestal fault</label>
+      </div>
+      <div class="group"><h3>Solar</h3>
+        <div class="row"><label for="sun">Sunlight</label><input type="range" id="sun" min="0" max="100" value="60"><output for="sun"></output></div>
+      </div>
+    </section>
+  </div>
+  <div class="small">
+    <section class="device"><header><h2>Mid coach</h2><span>4.3 inch, wired</span></header>
+      <div class="screen"><canvas id="mid_coach" width="480" height="800" role="img" aria-label="Mid coach panel screen"></canvas><div class="asleep">Screen is asleep. Tap to wake it.</div></div></section>
+    <section class="device"><header><h2>Bedroom</h2><span>4.3 inch, wireless</span></header>
+      <div class="screen"><canvas id="bedroom_remote" width="480" height="800" role="img" aria-label="Bedroom panel screen"></canvas><div class="asleep">Screen is asleep. Tap to wake it.</div></div></section>
+  </div>
+  <footer>Source and documentation: <a href="https://github.com/gauthig/firefly-touch">gauthig/firefly-touch</a> (MIT). Drawn with <a href="https://lvgl.io">LVGL</a> (MIT); Montserrat font (SIL Open Font License).</footer>
+</main>
+<script type="text/plain" id="wasm-main_cabinet">@@main_cabinet@@</script>
+<script type="text/plain" id="wasm-mid_coach">@@mid_coach@@</script>
+<script type="text/plain" id="wasm-bedroom_remote">@@bedroom_remote@@</script>
+<script type="module">
+const $ = id => document.getElementById(id);
+const num = id => Number($(id).value);
+const NAMES = ['main_cabinet', 'mid_coach', 'bedroom_remote'];
+const panels = [];
+const tell = fn => panels.forEach(p => fn(p.x));
+function fail(e) {
+  $('error').style.display = 'block';
+  $('error').textContent = 'The simulator stopped: ' + e.message + '. Reload the page to start again.';
+  console.error(e);
+}
+const guard = fn => (...a) => { try { fn(...a); } catch (e) { fail(e); } };
+const later = (ms, fn) => setTimeout(guard(fn), ms);
+
+/* ---- the pretend coach ---- */
+const FULL = 200, RESTORE = 251;            /* RV-C brightness: 200 = 100 % */
+const CMD = {SET: 0, ON: 2, OFF: 3, STOP: 4, TOGGLE: 5, MEMORY_OFF: 6, UP: 19, DOWN: 20};
+const lights = new Map();
+for (const i of [13,14,16,17,18,19,20,21,22,24,25,26,27,30,31,32,33,34,35,37,38,39,42,43,44,45,46])
+  lights.set(i, {level: 0, memory: FULL});
+for (const [i, v] of [[25, 150], [33, 200], [34, 120], [27, 120]]) Object.assign(lights.get(i), {level: v, memory: v});
+const sendLight = (i, l) => tell(x => x.web_light(i, l.level, l.level > 0 ? 1 : 0));
+function dimmer(i, cmd, level) {
+  const l = lights.get(i);
+  if (!l) return;
+  if (cmd === CMD.SET) l.level = level === RESTORE ? l.memory : Math.min(level, FULL);
+  else if (cmd === CMD.ON) l.level = level <= FULL && level > 0 ? level : l.memory;
+  else if (cmd === CMD.OFF || cmd === CMD.MEMORY_OFF) l.level = 0;
+  else if (cmd === CMD.TOGGLE) l.level = l.level ? 0 : l.memory;
+  else if (cmd === CMD.UP) l.level = Math.min(FULL, l.level + 10);
+  else if (cmd === CMD.DOWN) l.level = Math.max(2, l.level - 10);
+  else return;
+  if (l.level) l.memory = l.level;
+  sendLight(i, l);
+}
+const valve = [1, 1], drive = [0, 0];       /* 1 closed, 2 open */
+const sendValves = () => { if ($('valves').checked) valve.forEach((v, i) => tell(x => x.web_valve(i, v))); };
+function moveValve(v, open) {
+  if (!$('valves').checked) return;
+  const run = ++drive[v];
+  later(open ? 500 : 1500, () => { if (run === drive[v]) { valve[v] = open ? 2 : 1; sendValves(); } });
+}
+const MODE = {OFF: 0, COOL: 2, AQUA: 4, HEAT: 7};
+const zones = [{mode: MODE.COOL, cool: 72, heat: 66, t: 75}, {mode: MODE.OFF, cool: 74, heat: 68, t: 71}, {mode: MODE.AQUA, cool: 74, heat: 70, t: 67}];
+function doing(z) {
+  if (z.mode === MODE.COOL && z.t > z.cool) return 2;
+  return (z.mode === MODE.HEAT || z.mode === MODE.AQUA) && z.t < z.heat ? 4 : 0;
+}
+const sendZones = () => zones.forEach((z, i) => tell(x => x.web_zone(i, z.mode, doing(z), Math.round(z.t), z.cool, z.heat)));
+function hvac(zone, mode, cool, heat) {
+  later(1800, () => {
+    const z = zones[zone];
+    if (mode >= 0) z.mode = mode;
+    if (cool >= 0) z.cool = cool;
+    if (heat >= 0) z.heat = heat;
+    sendZones();
+  });
+}
+const sendTanks = () => [0, 1, 2].forEach(i => tell(x => x.web_tank(i, num('t' + i), 1)));
+function sendPower() {
+  const shore = num('shore'), sun = num('sun') / 100, soc = num('soc'), load = num('amps');
+  const pv = sun * 22;
+  const amps = soc >= 100 && (shore || sun > .3) ? 0 : (shore ? 45 : 0) + pv * 1.5 - 18;
+  const on = [true, true, $('pack3').checked], n = on.filter(Boolean).length;
+  on.forEach((ok, i) => tell(x => x.web_battery(i, ok ? 1 : 0, soc, 12.4 + soc * .009 + amps * .004, amps / n, 24 + i)));
+  if (shore) tell(x => x.web_shore(shore === 50 ? 2 : 1, $('fault').checked ? 3 : 0, 121 - load * .12, load, 120 - load * .08, load * .7));
+  const stage = !sun ? 0 : (soc >= 100 ? 5 : 2);
+  tell(x => x.web_solar(stage, sun ? 17 + sun * 2 : 0, stage === 5 ? pv * .05 : pv, 13.2 + sun));
+}
+function labels() {
+  const shore = num('shore');
+  $('amps').max = shore || 50;
+  $('amps').disabled = $('fault').disabled = !shore;
+  for (const o of document.querySelectorAll('output')) {
+    const id = o.htmlFor[0];
+    o.textContent = $(id).value + (id === 'amps' ? ' A' : '%');
+  }
+}
+
+/* ---- one running panel ---- */
+async function start(name) {
+  const canvas = $(name), ctx = canvas.getContext('2d', {alpha: false});
+  const raw = Uint8Array.from(atob($('wasm-' + name).textContent), c => c.charCodeAt(0));
+  const bytes = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+  let img;
+  const {instance} = await WebAssembly.instantiate(bytes, {env: {
+    js_blit: (l, t, w, h) => ctx.putImageData(img, 0, 0, l, t, w, h),
+    js_backlight: p => canvas.parentElement.classList.toggle('off', p === 0),
+    /* Answer after the call returns, as a bus would. */
+    js_dimmer: (i, c, l) => later(30, () => dimmer(i, c, l)),
+    js_group: (g, c, l) => { if (g === 0x84) later(60, () => { for (const i of lights.keys()) dimmer(i, c, l); }); },
+    js_valve: (v, a) => moveValve(v, a === 1),
+    js_hvac: hvac,
+    js_sin: Math.sin,
+  }});
+  const x = instance.exports, w = x.web_width(), h = x.web_height();
+  img = new ImageData(new Uint8ClampedArray(x.memory.buffer, x.web_pixels(), w * h * 4), w, h);
+  x.web_init();
+  const point = (e, down) => {
+    const r = canvas.getBoundingClientRect(), at = (v, m) => Math.max(0, Math.min(m - 1, Math.round(v)));
+    x.web_pointer(at((e.clientX - r.left) * w / r.width, w), at((e.clientY - r.top) * h / r.height, h), down ? 1 : 0);
+  };
+  let pressedAt = 0, release = 0;
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    clearTimeout(release);
+    canvas.setPointerCapture(e.pointerId);
+    pressedAt = e.timeStamp;
+    point(e, true);
+  });
+  canvas.addEventListener('pointermove', e => { if (e.buttons & 1) point(e, true); });
+  /* LVGL looks at the pointer about 30 times a second: let a quick tap be seen. */
+  canvas.addEventListener('pointerup', e => { release = setTimeout(() => point(e, false), Math.max(0, 80 - (e.timeStamp - pressedAt))); });
+  canvas.addEventListener('pointercancel', () => x.web_cancel());
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  return {name, x};
+}
+
+try {
+  panels.push(...await Promise.all(NAMES.map(start)));
+  labels();
+  for (const [i, l] of lights) sendLight(i, l);
+  const readings = () => { sendTanks(); sendValves(); sendPower(); };
+  readings();
+  sendZones();
+  for (const el of document.querySelectorAll('.coach input, .coach select'))
+    el.addEventListener('input', guard(() => { labels(); readings(); }));
+  /* The real gateway repeats its readings; the panels treat silence as lost.
+   * Counted in panel time, which stops while the tab is hidden. */
+  let last = performance.now(), due = 5000, running = true;
+  requestAnimationFrame(function frame(now) {
+    const ms = Math.round(Math.max(0, Math.min(now - last, 100)));
+    last = now;
+    try {
+      if ((due -= ms) <= 0) {
+        due = 5000;
+        for (const z of zones) {
+          const d = doing(z);
+          z.t += d === 2 ? -.1 : d === 4 ? .1 : 0;
+        }
+        readings();
+        sendZones();
+      }
+      tell(x => x.web_frame(ms));
+    } catch (e) { running = false; fail(e); }
+    if (running) requestAnimationFrame(frame);
+  });
+  window.sim = {panels, lights, valve, zones};
+} catch (e) { fail(e); }
+</script>
+</body>
+</html>

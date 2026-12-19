@@ -319,6 +319,14 @@ static void shore_power_timer_cb(lv_timer_t *t)
         .volts = { 118.0f + wobble * 0.2f, 119.0f - wobble * 0.2f },
         .amps  = { 35.0f - wobble,         27.0f + wobble },
     };
+    /* SIM_SHORE=<lines>,<error>,<volts>,<amps> pins line 1 and the fault code. */
+    const char *pin = getenv("SIM_SHORE");
+    unsigned lines, err;
+    if (pin != NULL &&
+        sscanf(pin, "%u,%u,%f,%f", &lines, &err, &sp.volts[0], &sp.amps[0]) == 4) {
+        sp.line_count = (uint8_t)lines;
+        sp.error_code = (uint8_t)err;
+    }
     sp.watts[0] = sp.volts[0] * sp.amps[0];
     sp.watts[1] = sp.volts[1] * sp.amps[1];
     ui_on_shore_power(&sp);
@@ -426,6 +434,9 @@ bool bridge_enqueue_hvac_change(const easytouch_change_t *c)
     if (c == NULL || c->zone >= 3) {
         return false;
     }
+    if (getenv("SIM_HVAC_SILENT") != NULL) {
+        return true;   /* sent, never confirmed: the pending colours */
+    }
     easytouch_zone_t *zz = &s_hvac.zones[c->zone];
     if (c->set_mode)    zz->mode = c->mode;
     if (c->set_cool_sp) zz->cool_sp = c->cool_sp;
@@ -469,10 +480,22 @@ static void hvac_sweep_timer_cb(lv_timer_t *t)
  * real espnow_valve_status_msg_t takes. OPEN / CLOSE are instantaneous here;
  * the arm-then-fire dance and the redrive lockout are panel-side
  * (ui_dimmer_button.c) and run for real. */
+/* SIM_VALVE_SILENT=1: commands go out and nobody answers -- what a CAN-only
+ * panel sees until the gateway relays valves (epic #98 step E). */
+static bool valve_silent(void)
+{
+    const char *e = getenv("SIM_VALVE_SILENT");
+    return e != NULL && e[0] == '1';
+}
+
 bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
 {
     if (valve >= 2) {
         return false;
+    }
+    if (valve_silent()) {
+        printf("[valve] %s valve %u (no reply)\n", action == 1u ? "OPEN" : "CLOSE", valve);
+        return true;
     }
     const ui_valve_status_t vs = {
         .valve = valve,
@@ -498,6 +521,11 @@ void sim_seed_demo_state(void)
         ui_on_status(seed[i].inst, seed[i].lvl, true);
     }
 
+    /* SIM_LOST=1: nothing is heard, so every readout must say so. */
+    if (getenv("SIM_LOST") != NULL) {
+        return;
+    }
+
     lv_timer_create(tank_sweep_timer_cb, 500, NULL);
     lv_timer_create(battery_sweep_timer_cb, 500, NULL);
     lv_timer_create(shore_power_timer_cb, 500, NULL);
@@ -510,7 +538,7 @@ void sim_seed_demo_state(void)
     /* Prime both valves CLOSED so the screen-2 buttons read closed at t=0
      * instead of stale/unknown, matching the valve node's assume-closed
      * boot default. */
-    for (uint8_t v = 0; v < 2; v++) {
+    for (uint8_t v = 0; v < 2 && !valve_silent(); v++) {
         const ui_valve_status_t vs = { .valve = v, .position = 1u /* CLOSED */ };
         ui_on_valve_status(&vs);
     }

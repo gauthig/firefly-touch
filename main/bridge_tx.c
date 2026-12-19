@@ -116,12 +116,11 @@ bool bridge_enqueue_dimmer_group_cmd(uint8_t group, rvc_dimmer_cmd_t cmd,
 #endif
 
 #if PANEL_HAS_VALVE_CONTROL
+#if PANEL_IS_BRIDGE
 /*
- * Unconditional, unlike the dimmer functions above -- valve traffic never
- * touches CAN in either build. mid_coach is PANEL_HAS_CAN=1, but the valve
- * node isn't a CAN device at all; commanding it always goes out over its
- * own second ESP-NOW peer (espnow_link_add_valve_peer(), wired in
- * main/main.c).
+ * mid_coach is PANEL_HAS_CAN=1, but until epic #98 step E it still owns the
+ * direct link to the valve node: its own second ESP-NOW peer
+ * (espnow_link_add_valve_peer(), wired in main/main.c).
  */
 #include "espnow_link.h"
 
@@ -130,4 +129,23 @@ bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
     const espnow_valve_cmd_msg_t msg = { .valve = valve, .action = action };
     return espnow_link_send_valve_cmd(&msg);
 }
+#else
+/* CAN-only panel: the gateway relays it to the valve node (#121). */
+#include "firefly_dgn.h"
+
+_Static_assert((int)FDGN_VALVE_ACT_CLOSE == (int)BRIDGE_VALVE_ACTION_CLOSE &&
+               (int)FDGN_VALVE_ACT_OPEN == (int)BRIDGE_VALVE_ACTION_OPEN,
+               "valve actions must match the 0FFCE encoding");
+
+bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
+{
+    if (valve > 1u || action > BRIDGE_VALVE_ACTION_OPEN) {
+        return false;
+    }
+    const fdgn_valve_cmd_t m = { .valve = valve, .action = action };
+    uint8_t f[FDGN_LEN];
+    fdgn_encode_valve_cmd(&m, f);
+    return twai_enqueue_raw(FDGN_VALVE_CMD, f);
+}
+#endif
 #endif

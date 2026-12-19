@@ -131,6 +131,27 @@ group-addressed frames have no room in the ESP-NOW command format."
 #endif
 
 /*
+ * PANEL_HAS_TAB_BAR 1 (#122, the 4.3" panels) = a bar of live tabs along the
+ * bottom (main/ui/ui_tabs.c) instead of nav buttons and BACK. Tab i shows
+ * screen i: PANEL_BUTTONS[] is the lights, and each later screen is named by
+ * what its first entry is -- tank, thermostat or battery bank (which brings
+ * shore and solar with it). The lights tab counts every light in the coach
+ * (main/ui/coach_lights.c) and, on the lights screen, switches them all.
+ *
+ * PANEL_NIGHT_LIGHTS 1 = lit buttons stay dark with an amber outline.
+ */
+#ifndef PANEL_HAS_TAB_BAR
+#define PANEL_HAS_TAB_BAR 0
+#endif
+#ifndef PANEL_NIGHT_LIGHTS
+#define PANEL_NIGHT_LIGHTS 0
+#endif
+
+#if PANEL_HAS_TAB_BAR && !PANEL_HAS_SCREEN_2
+#error "PANEL_HAS_TAB_BAR needs at least two screens to switch between"
+#endif
+
+/*
  * PANEL_HAS_LIGHT_SWEEP 1 = this panel carries a PANEL_BTN_LIGHT_SWEEP
  * button (the sequential all-lights sweep). Declared for the same reason as
  * PANEL_HAS_LIGHT_MASTER above -- the preprocessor cannot see inside
@@ -140,7 +161,7 @@ group-addressed frames have no room in the ESP-NOW command format."
 #define PANEL_HAS_LIGHT_SWEEP 0
 #endif
 
-#if PANEL_HAS_LIGHT_SWEEP && !PANEL_HAS_CAN
+#if PANEL_HAS_LIGHT_SWEEP && !PANEL_HAS_CAN && !PANEL_HAS_TAB_BAR
 #error "PANEL_BTN_LIGHT_SWEEP needs a CAN bus: its displayed state reads the \
 local state manager, and it sends per-instance DC_DIMMER_COMMAND_2 frames \
 straight onto the bus."
@@ -323,6 +344,16 @@ straight onto the bus."
 #define PANEL_PLAN_SCREEN_COUNT 0
 #endif
 
+#if PANEL_HAS_TAB_BAR && (PANEL_HAS_HOME_DASHBOARD || PANEL_HAS_NAV_RAIL)
+#error "PANEL_HAS_TAB_BAR, PANEL_HAS_HOME_DASHBOARD and PANEL_HAS_NAV_RAIL each own the navigation; set only one"
+#endif
+#if PANEL_HAS_TAB_BAR
+#undef PANEL_HAS_LIGHT_SWEEP
+#define PANEL_HAS_LIGHT_SWEEP 1   /* the lights tab */
+#endif
+/* The redesigned screens (ui_kit.h) and the one-line tank alert. */
+#define PANEL_HAS_NEW_SCREENS (PANEL_HAS_HOME_DASHBOARD || PANEL_HAS_TAB_BAR)
+
 #if PANEL_HAS_HOME_DASHBOARD && PANEL_HAS_NAV_RAIL
 #error "PANEL_HAS_HOME_DASHBOARD replaces the nav rail; set only one"
 #endif
@@ -349,21 +380,22 @@ straight onto the bus."
 #endif
 
 /*
- * PANEL_HAS_VALVE_CONTROL 1 = this panel carries PANEL_BTN_VALVE buttons and
- * commands the DrainMaster valve node (valves/) over its own second ESP-NOW
- * peer. Declared rather than inferred, same reason as PANEL_HAS_LIGHT_MASTER
+ * PANEL_HAS_VALVE_CONTROL 1 = this panel commands the DrainMaster dump
+ * valves. A bridge panel (mid_coach) reaches the valve node (valves/) over
+ * its own second ESP-NOW peer; a CAN-only panel (main_cabinet, #121) sends
+ * the gateway's valve-command DGN 0FFCE and reads 0FFCD. Declared rather than inferred, same reason as PANEL_HAS_LIGHT_MASTER
  * -- the preprocessor cannot look inside PANEL_BUTTONS[] to see whether one
  * is there, and main.c's peer setup needs to know at compile time.
  *
- * Requires PANEL_IS_BRIDGE: only a bridge panel's main.c wires up a second
- * ESP-NOW peer at all (see espnow_link_add_valve_peer() in main/main.c).
+ * The gateway does not act on 0FFCE until epic #98 step E, so on a CAN-only
+ * panel the commands go out and nothing answers -- the tanks screen says so.
  */
 #ifndef PANEL_HAS_VALVE_CONTROL
 #define PANEL_HAS_VALVE_CONTROL 0
 #endif
 
-#if PANEL_HAS_VALVE_CONTROL && !PANEL_IS_BRIDGE
-#error "PANEL_HAS_VALVE_CONTROL needs PANEL_IS_BRIDGE (only a bridge panel adds a second ESP-NOW peer)"
+#if PANEL_HAS_VALVE_CONTROL && !PANEL_IS_BRIDGE && !PANEL_DGN_RX
+#error "PANEL_HAS_VALVE_CONTROL needs PANEL_IS_BRIDGE (ESP-NOW valve peer) or PANEL_DGN_RX (the gateway's valve DGNs)"
 #endif
 
 /*

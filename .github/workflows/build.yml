@@ -323,6 +323,27 @@ jobs:
               ../../components/firefly_dgn/firefly_dgn.c test_dgn_convert.c -lm -o test_dgn_convert
           ./test_dgn_convert
 
+      - name: Compile and run thermostat tap tests
+        working-directory: main/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../ui -I../../components/easytouch/include \
+              ../ui/climate_logic.c test_climate_logic.c -o test_climate_logic
+          ./test_climate_logic
+
+      - name: Compile and run dump-valve tap tests
+        working-directory: main/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../ui ../ui/valve_tap.c test_valve_tap.c -o test_valve_tap
+          ./test_valve_tap
+
+      - name: Compile and run coach light count tests
+        working-directory: main/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -Istubs -I../ui -I../../panels \
+              -I../../components/ui_common/include ../ui/coach_lights.c \
+              test_coach_lights.c -o test_coach_lights
+          ./test_coach_lights
+
       - name: Compile and run espnow_auth tests
         working-directory: components/espnow_auth/host_test
         run: |

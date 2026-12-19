@@ -145,8 +145,14 @@ void ui_dimmer_button_set_fixture(lv_obj_t *btn, uint8_t shape);
  * card on/off pair. For nav buttons, which have no on state to show. */
 void ui_dimmer_button_set_tile_colors(lv_obj_t *btn, lv_color_t bg, lv_color_t fg);
 
-/* PANEL_BTN_TANK_LEVEL: colour the water (see ui_tank_wave_set_color). */
-void ui_dimmer_button_tank_color(lv_obj_t *btn, lv_color_t base, bool warn_levels);
+/* 4.3" light tiles (#122): name, label_alt beneath it, the level in words and
+ * a bar along the bottom. `night` keeps a lit tile dark with an amber outline,
+ * for a panel beside a bed. */
+void ui_dimmer_button_set_light_tile(lv_obj_t *btn, bool night);
+
+/* PANEL_BTN_TANK_LEVEL: colour the water (see ui_tank_wave_set_color) and the tank's name. */
+void ui_dimmer_button_tank_color(lv_obj_t *btn, lv_color_t base, bool warn_levels,
+                                 lv_color_t name_color);
 
 /* The def a button was created from (NULL if it is not one of ours). */
 const panel_btn_def_t *ui_dimmer_button_get_def(lv_obj_t *btn);

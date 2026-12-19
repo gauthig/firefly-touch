@@ -39,7 +39,15 @@ add_executable(sim
     sim_stubs.c
     ${REPO}/main/ui/ui.c
     ${REPO}/main/ui/ui_dashboard.c
+    ${REPO}/main/ui/ui_sections.c
+    ${REPO}/main/ui/climate_logic.c
+    ${REPO}/main/ui/coach_lights.c
+    ${REPO}/main/ui/font_digits_64.c
+    ${REPO}/main/ui/font_digits_96.c
     ${REPO}/main/ui/ui_plan.c
+    ${REPO}/main/ui/ui_tabs.c
+    ${REPO}/main/ui/ui_valve_card.c
+    ${REPO}/main/ui/valve_tap.c
     ${REPO}/components/ui_common/ui_theme.c
     ${REPO}/components/ui_common/ui_dimmer_button.c
     ${REPO}/components/ui_common/ui_tank_wave.c

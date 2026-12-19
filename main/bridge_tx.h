@@ -36,12 +36,10 @@ bool bridge_enqueue_dimmer_group_cmd(uint8_t group, rvc_dimmer_cmd_t cmd,
                                      uint8_t level);
 
 /*
- * DrainMaster valve command (PANEL_HAS_VALVE_CONTROL panels only). Unlike
- * the two functions above, this is UNCONDITIONAL -- not split by
- * PANEL_HAS_CAN -- because valve traffic never touches CAN at all in
- * either build: it always goes out over ESP-NOW to the valve node
- * (valves/), regardless of whether this panel also happens to have a CAN
- * bus. `action` is an espnow_valve_action_t value; kept as a plain uint8_t
+ * DrainMaster valve command (PANEL_HAS_VALVE_CONTROL panels only). Split by
+ * PANEL_IS_BRIDGE, not PANEL_HAS_CAN: a bridge panel (mid_coach) has CAN but
+ * still owns the direct ESP-NOW link to the valve node (valves/), while a
+ * CAN-only panel sends the gateway's valve-command DGN, 0FFCE. `action` is an espnow_valve_action_t value; kept as a plain uint8_t
  * here so this header stays free of espnow_link.h, same reason
  * bridge_enqueue_dimmer_cmd() takes rvc_dimmer_cmd_t rather than the wire
  * struct.

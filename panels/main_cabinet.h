@@ -16,7 +16,7 @@
  *   HOME    -> screen 0   dashboard: tanks, battery, shore, solar, zones, and
  *                         the colour tiles below (PANEL_DEFAULT_SCREEN)
  *   POWER   -> screen 1   battery bank + shore power
- *   TANKS   -> screen 2   coloured gauges + (inert) dump-valve cards
+ *   TANKS   -> screen 2   coloured gauges + dump-valve cards
  *   SOLAR   -> screen 3   Renogy MPPT readout
  *   CLIMATE -> screen 4   the three thermostat zones
  *   LIGHTS  -> screen 5   inside: floor plan of the 44W (plan screen 0)
@@ -40,7 +40,7 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 2   /* 1.02: home dashboard + floor-plan lights + outside lights + coloured tanks (#119) */
+#define PANEL_VERSION_MINOR 3   /* 1.03: live dump-valve buttons on CAN (#121) */
 
 /* Hardwired to the RV-C bus (source address 0x83 = 0x80 + 3). */
 
@@ -55,6 +55,9 @@
 #define PANEL_HAS_SCREEN_4 1
 #define PANEL_HAS_SCREEN_5 1
 #define PANEL_HAS_HOME_DASHBOARD 1
+/* GREY / BLACK dump valves: 0FFCE commands out, 0FFCD positions in. The
+ * gateway does not relay them yet (epic #98 step E), so nothing moves. */
+#define PANEL_HAS_VALVE_CONTROL 1
 #define PANEL_PLAN_SCREEN_COUNT  2   /* inside floor plan, outside */
 
 /*
@@ -123,8 +126,9 @@ static const panel_btn_def_t PANEL_BUTTONS_2[] = {
 /*
  * Screen 2 — TANKS. The three SeeLevel gauges, each in its own colour, laid
  * out by main/ui/ui_dashboard.c (ui_tanks_build). GREY and BLACK get a
- * dump-valve card that is drawn but INERT (#119): valve control arrives with
- * the gateway in epic #98 step E (0FFCE command / 0FFCD status).
+ * dump-valve card (#121): OPEN takes two taps, CLOSE one, sent to the gateway
+ * as 0FFCE with the position read back from 0FFCD. The gateway starts
+ * relaying them in epic #98 step E; until then the card reports no reply.
  *
  * Tank instances are bus-confirmed: 0 = fresh, 1 = black, 2 = grey. The
  * GREY/BLACK labels are load-bearing — ui.c finds them by name to drive the
@@ -176,8 +180,8 @@ static const panel_btn_def_t PANEL_BUTTONS_5[] = {
  * is what shows on each fixture -- with the full name beside each. Owner-
  * confirmed 2026-12-18: 26 alone is the ceiling diamond pair, and 27 is the
  * counter accent, so it rides with Sink/Counter. Side Ceiling is two lights:
- * theater seats 30, sofa 31. Lavatory Accent (14) is left off the plan
- * (owner, 2026-12-18); Bathroom Accent (16) sits on the driver-side wall.
+ * theater seats 30, sofa 31. Rear Bath Ceiling is 13 and 14 together, as
+ * the wall switch drives them; Bathroom Accent (16) sits on the driver-side wall.
  */
 static const panel_btn_def_t PANEL_PLAN_LIGHTS[] = {
     { .label = "1", .type = PANEL_BTN_DIMMER, .instances = {24}, .instance_count = 1 },   /* Entry -- bar across the cab */
@@ -195,7 +199,7 @@ static const panel_btn_def_t PANEL_PLAN_LIGHTS[] = {
     { .label = "13", .type = PANEL_BTN_DIMMER, .instances = {19}, .instance_count = 1 },   /* Bedroom Accent -- vanity edge */
     { .label = "14", .type = PANEL_BTN_DIMMER, .instances = {20}, .instance_count = 1 },   /* Bedroom Vanity */
     { .label = "15", .type = PANEL_BTN_DIMMER, .instances = {21}, .instance_count = 1 },   /* Courtesy -- step light */
-    { .label = "16", .type = PANEL_BTN_DIMMER, .instances = {13}, .instance_count = 1 },   /* Rear Bath Ceiling */
+    { .label = "16", .type = PANEL_BTN_DIMMER, .instances = {13, 14}, .instance_count = 2 },   /* Rear Bath Ceiling */
     { .label = "18", .type = PANEL_BTN_DIMMER, .instances = {16}, .instance_count = 1 },   /* Bathroom Accent */
     { .label = "AWNING DRIVER", .type = PANEL_BTN_SWITCH, .instances = {38}, .instance_count = 1 },
     { .label = "AWNING PASS.", .type = PANEL_BTN_SWITCH, .instances = {39}, .instance_count = 1 },

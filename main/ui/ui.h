@@ -113,7 +113,7 @@ void ui_on_solar_status(const ui_solar_status_t *solar);
 
 /*
  * A DrainMaster valve position, relayed from the valve node (valves/) over
- * ESP-NOW. Plain struct rather than the espnow wire type, same reason as
+ * ESP-NOW, or by the gateway as DGN 0FFCD on a CAN-only panel. Plain struct rather than the espnow wire type, same reason as
  * the readouts above -- ui.h stays free of espnow_link.h.
  */
 typedef struct {

@@ -12,6 +12,7 @@
 #include "easytouch_protocol.h"
 #include "panel_def.h"
 #include "ui_dimmer_button.h"
+#include "ui_valve_card.h"
 
 typedef struct {
     /* fresh, grey, black */
@@ -44,7 +45,11 @@ void ui_dashboard_build(lv_obj_t *pane, const panel_btn_def_t *defs, uint32_t co
                         lv_obj_t **out, ui_dimmer_send_cb_t send_cb);
 void ui_dashboard_update(const ui_dash_data_t *d);
 
+/* The status-bar title colour for a section, by its tile's label. */
+uint32_t ui_dashboard_title_color(const char *label);
+
 /* The tanks screen: one column per PANEL_BTN_TANK_LEVEL def, the gauge in
- * that tank's colour, and under GREY / BLACK an inert dump-valve card. */
+ * that tank's colour, and under GREY / BLACK its dump-valve card
+ * (ui_valve_card.h). */
 void ui_tanks_build(lv_obj_t *pane, const panel_btn_def_t *defs, uint32_t count,
-                    lv_obj_t **out, ui_dimmer_send_cb_t send_cb);
+                    lv_obj_t **out, ui_dimmer_send_cb_t send_cb, ui_valve_cb_t valve_cb);

@@ -4,13 +4,16 @@
 <meta charset="utf-8">
 <title>main_cabinet redesign mockups (1024x600)</title>
 <style>
+  /* Montserrat Medium (SIL OFL 1.1), the panel's own font, basic Latin only */
+  @font-face{font-family:Mont;src:url(data:font/woff2;base64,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) format('woff2')}
+  .screen,.screen *{font-synthesis:none}
   :root{
     --bg:#0a0f1e; --bar:#111830; --card:#18213d; --card2:#1f2a4d; --text:#eef2ff; --dim:#8b95b8;
     --amber:#ffb020; --lights:#f59e0b; --ext:#6366f1; --climate:#a855f7; --power:#22c55e;
     --solar:#facc15; --tanks:#06b6d4; --scenes:#ec4899; --settings:#64748b;
     --fresh:#38bdf8; --grey:#94a3b8; --black:#a0673f; --ok:#22c55e; --warn:#f97316; --err:#ef4444;
   }
-  *{box-sizing:border-box} body{margin:0;background:#202536;font-family:Segoe UI,Roboto,Arial,sans-serif;color:var(--text)}
+  *{box-sizing:border-box} body{margin:0;background:#202536;font-family:Mont,Segoe UI,Roboto,Arial,sans-serif;color:var(--text)}
   .tabs{display:flex;gap:6px;flex-wrap:wrap;padding:12px 16px;background:#151a28;position:sticky;top:0;z-index:5}
   .tabs button{background:#2a3150;color:#dfe4ff;border:0;border-radius:6px;padding:8px 12px;font-size:13px;cursor:pointer}
   .tabs button.on{background:#ffb020;color:#1a1300;font-weight:700}
@@ -39,6 +42,24 @@
   .btn.lit .lvl{background:#b86b00}
   .btn small{font-weight:500;font-size:12px;opacity:.75}
   .pill{border-radius:22px;padding:10px 18px;font-weight:700;font-size:15px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+
+  /* climate / power / solar / tanks */
+  .bar44{height:44px;background:var(--bar);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 12px}
+  .bar44 .l{display:flex;gap:16px;align-items:center}.bar44 .r{text-align:right;font-size:20px;display:flex;gap:10px;justify-content:flex-end;align-items:center}
+  .hm{background:#26305a;border-radius:12px;height:38px;width:120px;display:grid;place-items:center;font-size:24px}
+  .sec{font-size:24px;letter-spacing:1px}
+  .c{background:var(--card);border-radius:16px;padding:14px;position:relative}.c2{background:var(--card2);border-radius:12px;padding:10px 12px;position:relative}
+  .cap{color:#a8b1d0;font-size:16px}.b{line-height:1;white-space:nowrap}
+  .chip2{border-radius:14px;padding:4px 12px;font-size:16px;white-space:nowrap}
+  .row{display:flex;justify-content:space-between;align-items:center}.col{display:flex;flex-direction:column}
+  .mb{height:64px;border-radius:12px;background:#26305a;color:#c7cee8;display:grid;place-items:center;font-size:20px;cursor:pointer}
+  .pm{width:72px;height:60px;border-radius:14px;background:#33407a;display:grid;place-items:center;font-size:32px;cursor:pointer}
+  .track{height:20px;border-radius:10px;background:#0e1530;position:relative}.track>i{display:block;height:100%;border-radius:10px}
+  .track>u{position:absolute;top:-5px;bottom:-5px;width:3px;background:#a8b1d0}
+  .allb{height:60px;border-radius:14px;background:#26305a;display:grid;place-items:center;font-size:20px;cursor:pointer}
+  .vb{height:60px;border-radius:14px;display:grid;place-items:center;text-align:center;font-size:16px;line-height:18px;cursor:pointer;white-space:pre}
+  .states{width:1024px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:22px;font-size:14px}
+  .states button{font:inherit;background:#2a3150;color:#dfe4ff;border:0;border-radius:6px;padding:9px 14px;cursor:pointer}.states button.on{background:#ffb020;color:#1a1300}
 </style>
 </head>
 <body>
@@ -50,11 +71,8 @@
 <!-- ============ 2. HOME: DASHBOARD ============ -->
 <section class="mock" data-name="Home — dashboard">
 <div class="screen">
-  <div class="top">
-    <div class="title">MAIN CABINET</div>
-    <div class="chips"><div class="chip"><span class="dot" style="background:var(--ok)"></span>All systems OK</div></div>
-  </div>
-  <div style="display:grid;grid-template-columns:300px 1fr 280px;gap:12px;padding:12px;height:424px">
+  <div class="bar44"><div class="l"><div class="sec">MAIN CABINET</div></div><div style="color:var(--dim);font-size:20px">v1.03</div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%, empty soon</div></div>
+  <div style="display:grid;grid-template-columns:300px 1fr 280px;gap:12px;padding:12px;height:436px">
     <!-- tanks -->
     <div style="background:var(--card);border-radius:16px;padding:12px">
       <div style="font-weight:700;color:var(--tanks);margin-bottom:8px">TANKS</div>
@@ -66,11 +84,11 @@
         <svg viewBox="0 0 120 120" width="190"><circle cx="60" cy="60" r="50" stroke="#25304f" stroke-width="12" fill="none"/>
           <circle cx="60" cy="60" r="50" stroke="var(--power)" stroke-width="12" fill="none" stroke-dasharray="273 314" transform="rotate(-90 60 60)" stroke-linecap="round"/>
           <text x="60" y="58" text-anchor="middle" fill="#fff" font-size="26" font-weight="800">87%</text>
-          <text x="60" y="78" text-anchor="middle" fill="#8b95b8" font-size="11">BATTERY 3 of 3</text></svg>
+          <text x="60" y="78" text-anchor="middle" fill="#8b95b8" style="font-size:9px">BATTERY 3 of 3</text></svg>
       </div>
       <div style="display:flex;flex-direction:column;gap:10px;justify-content:center">
-        <div style="background:var(--card2);border-radius:12px;padding:10px 14px"><div style="color:var(--dim);font-size:13px">BANK</div><div style="font-size:19px;font-weight:700">52.8 V · +18 A</div><div style="color:var(--power);font-size:13px">Full in 2h 10m</div></div>
-        <div style="background:var(--card2);border-radius:12px;padding:10px 14px"><div style="color:var(--dim);font-size:13px">SHORE · 50 A</div><div style="font-size:19px;font-weight:700">121 V · 14 / 9 A</div></div>
+        <div style="background:var(--card2);border-radius:12px;padding:10px 14px"><div style="color:var(--dim);font-size:14px">BANK</div><div style="font-size:19px;font-weight:700">13.4 V  +72 A</div><div style="color:var(--power);font-size:13px">Full in 1h 37m</div></div>
+        <div style="background:var(--card2);border-radius:12px;padding:10px 14px"><div style="color:var(--dim);font-size:13px">SHORE</div><div style="font-size:19px;font-weight:700">121 V  14 / 9 A</div></div>
         <div style="background:var(--card2);border-radius:12px;padding:10px 14px"><div style="color:var(--dim);font-size:13px">SOLAR</div><div style="font-size:22px;font-weight:700;color:var(--solar)">412 W</div></div>
       </div>
     </div>
@@ -80,13 +98,14 @@
       <div class="zone"></div>
     </div>
   </div>
-  <div style="display:grid;grid-template-columns:200px repeat(5,1fr);gap:10px;padding:0 12px">
-    <div class="pill" style="background:#ffd27a;color:#2a1a00;justify-content:center;border-radius:14px;height:96px;flex-direction:column;font-size:18px">💡 ALL LIGHTS<small style="font-weight:600;font-size:12px">tap = OFF (6 on)</small></div>
-    <div class="tile" style="background:var(--lights);height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg><div class="n" style="font-size:19px">LIGHTS</div></div>
-    <div class="tile" style="background:var(--ext);color:#fff;height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><path d="M3 18h18M5 18V9l7-5 7 5v9"/></svg><div class="n" style="font-size:19px">OUTSIDE</div></div>
-    <div class="tile" style="background:var(--climate);color:#fff;height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg><div class="n" style="font-size:19px">CLIMATE</div></div>
-    <div class="tile" style="background:var(--power);height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><rect x="2" y="7" width="18" height="10" rx="2"/></svg><div class="n" style="font-size:19px">POWER</div></div>
-    <div class="tile" style="background:var(--tanks);height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg><div class="n" style="font-size:19px">TANKS</div></div>
+  <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:10px;padding:0 12px">
+    <div class="pill" style="background:#ffd27a;color:#2a1a00;justify-content:center;border-radius:14px;height:96px;flex-direction:column;font-size:16px;padding:8px">MASTER<small style="font-weight:600;font-size:12px">tap = OFF (6 on)</small></div>
+    <div class="tile" style="background:var(--lights);height:96px;padding:10px;flex-direction:row;align-items:center;justify-content:center;gap:7px"><svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;flex:none"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg><div class="n" style="font-size:16px">LIGHTS</div></div>
+    <div class="tile" style="background:var(--ext);color:#fff;height:96px;padding:10px;flex-direction:row;align-items:center;justify-content:center;gap:7px"><svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;flex:none"><path d="M3 18h18M5 18V9l7-5 7 5v9"/></svg><div class="n" style="font-size:16px">OUTSIDE</div></div>
+    <div class="tile" style="background:var(--climate);color:#fff;height:96px;padding:10px;flex-direction:row;align-items:center;justify-content:center;gap:7px"><svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;flex:none"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg><div class="n" style="font-size:16px">CLIMATE</div></div>
+    <div class="tile" style="background:var(--power);height:96px;padding:10px;flex-direction:row;align-items:center;justify-content:center;gap:7px"><svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;flex:none"><rect x="2" y="7" width="18" height="10" rx="2"/></svg><div class="n" style="font-size:16px">POWER</div></div>
+    <div class="tile" style="background:var(--solar);height:96px;padding:10px;flex-direction:row;align-items:center;justify-content:center;gap:7px"><svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;flex:none"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg><div class="n" style="font-size:16px">SOLAR</div></div>
+    <div class="tile" style="background:var(--tanks);height:96px;padding:10px;flex-direction:row;align-items:center;justify-content:center;gap:7px"><svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px;flex:none"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg><div class="n" style="font-size:16px">TANKS</div></div>
   </div>
 </div>
 <p class="note"><b>Home as a dashboard.</b> One glance shows tanks, battery, shore, solar and the three zones, with a row of colour buttons along the bottom into each section, plus the light master. This puts more on one screen than option 1, and every number on it refreshes, which is fine on the 7B at 1 Hz; the tank-wave animation stays off. <b>Chosen as the home screen.</b></p>
@@ -95,11 +114,7 @@
 <!-- ============ 3. LIGHTS: FLOOR PLAN ============ -->
 <section class="mock" data-name="Lights — inside (floor plan)">
 <div class="screen">
-  <div class="top">
-    <div class="home"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H5v-9"/></svg></div>
-    <div class="title" style="color:var(--lights)">LIGHTS · INSIDE</div>
-    <div class="chips"><div class="pill" style="background:#26305a">EXTERIOR ›</div><div class="pill" style="background:#ffd27a;color:#2a1a00">ALL OFF</div></div>
-  </div>
+  <div class="bar44"><div class="l"><div class="hm">HOME</div><div class="sec" style="color:var(--lights)">LIGHTS</div></div><div style="color:var(--dim);font-size:20px"></div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%, empty soon</div></div>
   <svg id="plan" viewBox="0 0 1000 530" width="1024" height="543" style="display:block"></svg>
 </div>
 <p class="note"><b>Floor plan (revision 2)</b>: front cab on the right, driver side on top. Slide-outs are drawn outside the body: the driver side runs from the rear of the bedroom to the front of the living room and carries the vanity, dinette and theater seats. On the passenger side, one slide is the bedroom (the king bed sits against it) and the other covers the kitchen and living room (galley and sofa). Every fixture shows its light's number, and all fixtures with the same number switch together. Tap any of them to switch the light on or off, and press and hold to dim, as the buttons do today. Shapes: dot = spot, bar = strip or a pair of fixtures, diamond = the stretched ceiling fixture.</p>
@@ -110,18 +125,13 @@
 <!-- ============ 5. EXTERIOR ============ -->
 <section class="mock" data-name="Lights — outside">
 <div class="screen">
-  <div class="top">
-    <div class="home"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H5v-9"/></svg></div>
-    <div class="title" style="color:#a5b4fc">LIGHTS · OUTSIDE</div>
-    <div class="chips"><div class="pill" style="background:#26305a">‹ INSIDE</div><div class="pill" style="background:#6366f1">ALL OUTSIDE OFF</div></div>
-  </div>
+  <div class="bar44"><div class="l"><div class="hm">HOME</div><div class="sec" style="color:#a5b4fc">OUTSIDE</div></div><div style="color:var(--dim);font-size:20px"></div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%, empty soon</div></div>
   <div style="position:relative;height:544px">
     <svg viewBox="0 0 1024 544" width="1024" height="544" style="position:absolute;inset:0">
       <rect x="250" y="190" width="560" height="160" rx="26" fill="#141c36" stroke="#3b4675" stroke-width="3"/>
       <path d="M810 200 q60 10 60 70 q0 60 -60 70" fill="#141c36" stroke="#3b4675" stroke-width="3"/>
       <text x="530" y="276" fill="#3b4675" font-size="20" text-anchor="middle" font-weight="700">ASPIRE 44W · top view</text>
       <text x="880" y="276" fill="#3b4675" font-size="14">FRONT</text>
-      <text x="196" y="276" fill="#3b4675" font-size="14">REAR</text>
       <g stroke="#6366f1" stroke-width="2" stroke-dasharray="5 5" opacity=".7">
         <line x1="530" y1="190" x2="530" y2="150"/><line x1="490" y1="350" x2="490" y2="390"/>
         <line x1="780" y1="350" x2="890" y2="390"/><line x1="330" y1="350" x2="270" y2="390"/>
@@ -143,15 +153,34 @@
 <!-- ============ 6. TANKS + VALVES ============ -->
 <section class="mock" data-name="Tanks + dump valves">
 <div class="screen">
-  <div class="top">
-    <div class="home"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H5v-9"/></svg></div>
-    <div class="title" style="color:var(--tanks)">TANKS</div>
-    <div class="chips"><div class="chip"><span class="dot" style="background:var(--warn)"></span>Grey 82% — empty soon</div></div>
-  </div>
-  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:16px;height:544px" id="bigtanks"></div>
+  <div class="bar44"><div class="l"><div class="hm">HOME</div><div class="sec" style="color:var(--tanks)">TANKS</div></div><div style="color:var(--dim);font-size:20px"></div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%, empty soon</div></div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:14px;height:556px" id="bigtanks"></div>
 </div>
-<p class="note"><b>Coloured tanks with dump-valve controls.</b> Each tank has its own colour: fresh is blue, and grey and black each have a fill that turns <span style="color:var(--warn)">orange</span> at 80% and <span style="color:var(--err)">red</span> at 89%, the same thresholds as today's header readout. Under GREY and BLACK the valve card shows the sensed state plus OPEN and CLOSE. In this release those buttons are <b>drawn but inert</b> (the card is dimmed and says so). Step E connects them through the gateway on CAN (<code>0FFCE</code> command, <code>0FFCD</code> status), keeping the tap-twice-to-open rule. The fresh tank gets an equal-sized info card so the three columns line up.</p>
+<div class="states" id="st-tanks"></div>
+<p class="note"><b>Tanks.</b> The valve buttons work here: tap OPEN once and it turns amber for 5 seconds; tap again to send. CLOSE takes one tap. Only the button that would do something is coloured, and solid red means a valve really is open. The position always comes from the valve sensor, never from your tap. <b>"Today"</b> shows what you will see until the gateway passes valve commands on: NO STATUS, then NO REPLY. This screen is already coded and compiles.</p>
 </section>
+
+<!-- ============ CLIMATE ============ -->
+<section class="mock" data-name="Climate">
+<div class="screen"><div class="bar44"><div class="l"><div class="hm">HOME</div><div class="sec" style="color:#c084fc">CLIMATE</div></div><div style="color:var(--dim);font-size:20px"></div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%, empty soon</div></div><div id="clim" style="height:556px"></div></div>
+<div class="states" id="st-clim"></div>
+<p class="note"><b>Climate.</b> One column per zone. The big number is the temperature now; the top edge and the lit button share the mode's colour; the label top right is what the thermostat says it is doing. Every mode is one tap, with no pop-up. SET TO changes to an amber SENDING until the thermostat confirms. There is no AUTO button. If someone picks AUTO on the thermostat itself or in its phone app, the zone says so and any mode button takes it back out.</p>
+</section>
+
+<!-- ============ POWER ============ -->
+<section class="mock" data-name="Power">
+<div class="screen"><div class="bar44"><div class="l"><div class="hm">HOME</div><div class="sec" style="color:var(--power)">POWER</div></div><div style="color:var(--dim);font-size:20px"></div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%, empty soon</div></div><div id="power" style="height:556px"></div></div>
+<div class="states" id="st-power"></div>
+<p class="note"><b>Power.</b> The battery answers "how full, and for how long?" first, then each pack. Shore shows how hard each leg is working against its breaker, with a tick where the warning starts: orange above 40 A and red above 45 A on 50 A service, 24 and 27 on 30 A. Colour always comes with a word. If the pedestal monitor goes quiet it says so rather than guessing that you are unplugged. 30 A is assumed when the monitor reports a single line.</p>
+</section>
+
+<!-- ============ SOLAR ============ -->
+<section class="mock" data-name="Solar">
+<div class="screen"><div class="bar44"><div class="l"><div class="hm">HOME</div><div class="sec" style="color:var(--solar)">SOLAR</div></div><div style="color:var(--dim);font-size:20px"></div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%, empty soon</div></div><div id="solar" style="height:556px"></div></div>
+<div class="states" id="st-solar"></div>
+<p class="note"><b>Solar.</b> Watts now, then what the charger is doing in plain words, then panels into controller into battery. There is no daily total because the gateway does not send one.</p>
+</section>
+
 
 </div>
 
@@ -160,7 +189,7 @@
 const mocks=[...document.querySelectorAll('.mock')], tabs=document.getElementById('tabs');
 mocks.forEach((m,i)=>{const b=document.createElement('button');b.textContent=m.dataset.name;b.onclick=()=>show(i);tabs.appendChild(b)});
 function show(i){mocks.forEach((m,j)=>m.classList.toggle('on',i===j));[...tabs.children].forEach((b,j)=>b.classList.toggle('on',i===j));location.hash=i+1}
-show(Math.max(0,(parseInt(location.hash.slice(1))||1)-1));
+const H0={s:parseInt(location.hash.slice(1))||1,i:(location.hash.split(':')[1]||0)|0};show(Math.max(0,H0.s-1));
 
 // ---------- floor plan ----------
 const P=document.getElementById('plan');
@@ -208,8 +237,7 @@ const L=[
  [14,'Bedroom Vanity',[20],'BEDROOM',0,0,[['dot',400,43]]],
  [15,'Courtesy · step light',[21],'BEDROOM',0,0,[['dot',172,128]]],
  [16,'Bath Ceiling',[13],'REAR BATH',0,0,[['dot',95,165]]],
- [17,'Lav Accent',[14],'REAR BATH',0,0,[['dot',130,100]]],
- [18,'Bath Accent',[16],'REAR BATH',0,0,[['dot',60,230]]],
+ [18,'Bath Accent',[16],'REAR BATH',0,0,[['dot',95,92]]],
 ];
 let sel=null;
 function shape(g,f){
@@ -231,7 +259,7 @@ L.forEach(d=>d.paint());
 document.querySelectorAll('.ext').forEach(e=>{
   const on=!!e.dataset.on;e.style.cssText+=';position:absolute;width:200px;height:'+(e.dataset.timer?96:78)+'px;border-radius:14px;padding:10px 14px;cursor:pointer;display:flex;flex-direction:column;justify-content:center';
   const paint=(on)=>{e.style.background=on?'#c7d2fe':'#1c2547';e.style.color=on?'#1e1b4b':'#c7cee8';e.style.border='3px solid '+(on?'#818cf8':'#3b4675');
-    e.innerHTML=`<div style="font-weight:700;font-size:17px">${e.dataset.n}</div><div style="font-size:12px;opacity:.75">${on?(e.dataset.l?e.dataset.l+'%':'ON'):'off'} · ${e.dataset.t==='sw'?'switch':'dimmer'} #${e.dataset.i}</div>`+(e.dataset.timer&&on?`<div style="font-size:12px;font-weight:700;color:#b45309;margin-top:4px">⏱ ${e.dataset.timer}</div>`:'')};
+    e.innerHTML=`<div style="font-weight:700;font-size:17px">${e.dataset.n}</div><div style="font-size:12px;opacity:.75">${on?(e.dataset.l?e.dataset.l+'%':'ON'):'off'}</div>`+(e.dataset.timer&&on?`<div style="font-size:12px;font-weight:700;color:#b45309;margin-top:4px">⏱ ${e.dataset.timer}</div>`:'')};
   let s=on;paint(s);e.onclick=()=>{s=!s;paint(s)}});
 
 // ---------- tanks ----------
@@ -240,25 +268,77 @@ const T=[['FRESH','fresh',78],['GREY','grey',82],['BLACK','black',22]];
 const mt=document.querySelector('.minitanks');
 T.forEach(([n,k,p])=>{const c=tankColor(k,p);mt.insertAdjacentHTML('beforeend',`<div style="text-align:center"><div style="width:68px;height:260px;border-radius:14px;background:#0e1530;border:2px solid #3b4675;position:relative;overflow:hidden"><div style="position:absolute;bottom:0;left:0;right:0;height:${p}%;background:${c}"></div><div style="position:absolute;top:8px;width:100%;font-weight:800;font-size:18px">${p}%</div></div><div style="margin-top:6px;font-weight:700;color:${c}">${n}</div></div>`)});
 const bt=document.getElementById('bigtanks');
-T.forEach(([n,k,p])=>{const c=tankColor(k,p);const valve=k!=='fresh';
-  bt.insertAdjacentHTML('beforeend',`<div style="background:var(--card);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:12px">
-   <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:24px;font-weight:800;color:${c}">${n}</div><div style="font-size:13px;color:var(--dim)">SeeLevel #${k==='fresh'?0:k==='grey'?2:1}</div></div>
-   <div style="flex:1;border-radius:18px;background:#0e1530;border:3px solid ${c}55;position:relative;overflow:hidden">
-     <div style="position:absolute;bottom:0;left:0;right:0;height:${p}%;background:linear-gradient(180deg,${c},${c}99)"></div>
-     <svg viewBox="0 0 300 20" preserveAspectRatio="none" style="position:absolute;left:0;right:0;width:100%;height:16px;bottom:calc(${p}% - 8px)"><path d="M0 10 Q25 0 50 10 T100 10 T150 10 T200 10 T250 10 T300 10 V20 H0Z" fill="${c}"/></svg>
-     <div style="position:absolute;inset:0;display:grid;place-items:center;font-size:56px;font-weight:800;text-shadow:0 2px 8px #0008">${p}%</div>
-     ${[25,50,75].map(y=>`<div style="position:absolute;left:0;width:18px;bottom:${y}%;border-top:2px solid #ffffff40"></div>`).join('')}
-   </div>
-   ${valve?`<div style="background:var(--card2);border-radius:14px;padding:10px;opacity:.55;position:relative">
-     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-weight:700">${n} VALVE</span><span style="background:#14532d;color:#86efac;border-radius:10px;padding:2px 10px;font-size:13px;font-weight:700">● CLOSED</span></div>
-     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="pill" style="background:#7f1d1d;color:#fecaca;justify-content:center;height:52px">OPEN</div><div class="pill" style="background:#14532d;color:#bbf7d0;justify-content:center;height:52px">CLOSE</div></div>
-     <div style="position:absolute;left:0;right:0;top:-12px;display:grid;place-items:center"><span style="background:#000e;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;color:#fde68a">VALVE CONTROL · COMING WITH GATEWAY</span></div>
-   </div>`:`<div style="background:var(--card2);border-radius:14px;padding:12px;height:112px;display:flex;flex-direction:column;justify-content:center;gap:4px"><div style="color:var(--dim);font-size:13px">FRESH WATER</div><div style="font-size:20px;font-weight:700">78% full</div><div style="color:var(--dim);font-size:12px">SeeLevel sensor · raw segments</div></div>`}
-  </div>`)});
+const VL={quiet:['#26305a','#8b95b8',''],oready:['#26305a','#fed7aa','#f97316'],oarm:['#ffb020','#0b0b14',''],cready:['#14532d','#bbf7d0',''],cnow:['#22c55e','#0b0b14','']};
+const VS={unknown:['NO STATUS','#334155','#e2e8f0','','oready','cready'],closed:['CLOSED','#14532d','#86efac','','oready','quiet'],open:['OPEN','#ef4444','#0b0b14','#ef4444','quiet','cnow'],armed:['OPEN?','#3a2a08','#ffb020','#ffb020','oarm','cready'],opening:['OPENING...','#3a2a08','#ffb020','','quiet','cready'],closing:['CLOSING...','#3a2a08','#ffb020','','oready','cready'],noreply:['NO REPLY','#334155','#e2e8f0','#64748b','oready','cready']};
+let vlive=true;const V={GREY:{v:'closed'},BLACK:{v:'closed'}};
+function vset(n,v,ms,then){const o=V[n];clearTimeout(o.t);o.v=v;if(ms)o.t=setTimeout(then,ms);paintTanks()}
+function vtap(n,b){const o=V[n],pos=vlive?(o.pos||'closed'):'unknown';
+ if(b==='O'){if(o.v==='open')return;if(o.v!=='armed')return vset(n,'armed',5000,()=>vset(n,pos));
+  return vset(n,'opening',vlive?1500:4000,()=>{if(vlive)o.pos='open';vset(n,vlive?'open':'noreply')})}
+ if(o.v==='closed')return;if(o.v==='armed'&&pos==='closed')return vset(n,'closed');
+ vset(n,'closing',vlive?1500:4000,()=>{if(vlive)o.pos='closed';vset(n,vlive?'closed':'noreply')})}
+function paintTanks(){bt.innerHTML='';T.forEach(([n,k,p])=>{const c=tankColor(k,p);let low;
+ if(k==='fresh')low=`<div class="c2" style="height:124px;border-radius:14px"><div style="font-size:16px">FRESH WATER</div><div class="b" style="font-size:32px;margin-top:36px">OK</div></div>`;
+ else{const q=VS[V[n].v],B=(l,t,b)=>`<div class="vb" data-v="${n}" data-b="${b}" style="background:${VL[l][0]};color:${VL[l][1]};${VL[l][2]?'border:2px solid '+VL[l][2]:''}">${t}</div>`;
+  low=`<div class="c2" style="height:124px;border-radius:14px;${q[3]?'outline:3px solid '+q[3]:''}"><div class="row" style="font-size:16px;margin-bottom:14px"><span>${n} VALVE</span><span class="chip2" style="background:${q[1]};color:${q[2]};padding:2px 12px">${q[0]}</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">${B(q[4],V[n].v==='armed'?'TAP AGAIN\nTO OPEN':'OPEN','O')}${B(q[5],'CLOSE','C')}</div></div>`}
+ bt.insertAdjacentHTML('beforeend',`<div class="c col" style="gap:10px"><div style="text-align:center;font-size:24px;color:${k==='fresh'?c:k==='grey'?'#94a3b8':'#c98a5b'}">${n}</div><div style="flex:1;width:200px;margin:0 auto;border-radius:16px;background:#0e1530;border:3px solid #3b4675;position:relative;overflow:hidden"><div style="position:absolute;bottom:0;left:0;right:0;height:${p}%;background:${c}"></div><div class="b" style="position:absolute;left:30px;right:30px;top:14px;background:#0a0f1e;border-radius:12px;padding:8px 0;text-align:center;font-size:32px">${p}%</div></div>${low}</div>`)});
+ bt.querySelectorAll('.vb').forEach(e=>e.onclick=()=>vtap(e.dataset.v,e.dataset.b))}
+const tk=(live,g)=>()=>{vlive=live;for(const n in V){clearTimeout(V[n].t);V[n]={v:live?'closed':'unknown'}}V.GREY.v=g;if(g==='open')V.GREY.pos='open';paintTanks()};
 
 // ---------- dashboard climate ----------
 const z=document.querySelector('.zone');
-[['FRONT',72,74,'COOL','#38bdf8'],['MID',71,73,'COOL','#38bdf8'],['BEDROOM',70,68,'AQUA','#f97316']].forEach(([n,i,s,m,c])=>z.insertAdjacentHTML('beforeend',`<div style="background:var(--card2);border-radius:12px;padding:8px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><div><div style="color:var(--dim);font-size:12px">${n}</div><div style="font-size:28px;font-weight:800">${i}°</div></div><div style="text-align:right"><div style="color:${c};font-weight:800">${m}</div><div style="font-size:13px;color:var(--dim)">set ${s}°</div></div></div>`));
+[['FRONT',78,74,'COOL','#38bdf8'],['MID COACH',71,70,'HEAT','#fb7185'],['REAR',65,68,'AQUA','#f97316']].forEach(([n,i,s,m,c])=>z.insertAdjacentHTML('beforeend',`<div style="background:var(--card2);border-radius:12px;padding:8px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><div><div style="color:var(--dim);font-size:12px">${n}</div><div style="font-size:28px;font-weight:800">${i}°</div></div><div style="text-align:right"><div style="color:${c};font-weight:800">${m}</div><div style="font-size:13px;color:var(--dim)">set ${s}°</div></div></div>`));
+// ---------- climate ----------
+const M={0:['OFF','#64748b','#fff'],1:['FAN','#e2e8f0','#0b0b14'],2:['COOL','#38bdf8','#0b0b14'],7:['HEAT','#fb7185','#0b0b14'],4:['AQUA','#f97316','#0b0b14'],11:['AUTO','#22c55e','#0b0b14']};
+const NA='#64748b';let Zs;const clim=document.getElementById('clim');
+const zones=(a,b,c)=>[['FRONT',a],['MID COACH',b],['REAR',c]].map(([n,o])=>({n,c:74,h:68,ah:68,ac:76,...o}));
+function setRow(z,key,label,col){const p=z.p===key;return `<div class="row" style="height:60px"><div class="pm" data-k="${key}" data-d="-1">-</div><div style="text-align:center"><div class="cap" style="color:${p?'#ffb020':col||'#a8b1d0'}">${p?'SENDING':label}</div><div class="b" style="font-size:32px;margin-top:4px;color:${p?'#ffb020':'#fff'}">${z[key]}°</div></div><div class="pm" data-k="${key}" data-d="1">+</div></div>`}
+function paintClim(){clim.innerHTML='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:12px 12px 0;height:472px"></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;padding:12px">'+[[2,'#38bdf8'],[4,'#f97316'],[0,'#e2e8f0']].map(([m,c])=>`<div class="allb" data-all="${m}" style="${Zs.every(z=>z.m===undefined)?'color:#64748b':`color:${c};border:2px solid ${m?c:'#64748b'}`}">ALL ${M[m][0]}</div>`).join('')+'</div>';
+ Zs.forEach(z=>{const lost=z.m===undefined,mc=lost?'#334155':M[z.m][1],on=z.s&&!lost;
+ const chip=lost?['NO DATA','#334155','#e2e8f0']:on?[{c:'COOLING',h:'HEATING'}[z.s],mc,'#0b0b14']:[z.m===0?'OFF':z.m===1?'FAN ON':z.m===11?'AUTO':'IDLE','#25304f','#a8b1d0'];
+ const mid=lost?'<div class="cap" style="text-align:center;padding-top:40px">Thermostat not heard</div>':z.m===11?'<div class="cap" style="text-align:center;padding-top:28px">AUTO was set at the thermostat.<br>Pick a mode to change it.</div>':(z.m===0||z.m===1)?'<div class="cap" style="text-align:center;padding-top:40px">No set temperature</div>':`<div style="padding-top:16px">${setRow(z,z.m===2?'c':'h','SET TO')}</div><div class="cap" style="text-align:center;margin-top:14px">Fan speed: auto</div>`;
+ const e=document.createElement('div');e.className='c col';e.style.cssText='border-top:6px solid '+mc;
+ e.innerHTML=`<div class="row" style="height:28px"><div style="font-size:20px">${z.n}</div><span class="chip2" style="background:${chip[1]};color:${chip[2]}">${chip[0]}</span></div><div class="b" style="font-size:96px;text-align:center;margin-top:4px;letter-spacing:-2px;color:${lost?NA:'#fff'}">${lost?'--':z.t+'°'}</div><div class="cap" style="text-align:center">INSIDE</div><div style="height:128px;margin-top:6px">${mid}</div>
+ <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:auto">${[2,7,4,1,0].map(k=>`<div class="mb" data-m="${k}" style="grid-column:span ${k>1?2:3};${lost?'color:#64748b':k===z.m?`background:${M[k][1]};color:${M[k][2]}`:''}">${M[k][0]}</div>`).join('')}</div>`;
+ const pend=k=>{z.p=k;paintClim();clearTimeout(z.tm);z.tm=setTimeout(()=>{z.p=0;paintClim()},1500)};
+ if(!lost){e.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{z.m=+b.dataset.m;z.s=z.m===2&&z.t>z.c?'c':(z.m===4||z.m===7)&&z.t<z.h?'h':'';paintClim()});
+ e.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{z[b.dataset.k]+=+b.dataset.d;pend(b.dataset.k)})}
+ clim.firstChild.appendChild(e)});
+ clim.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{Zs.forEach(z=>{if(z.m!==undefined){z.m=+b.dataset.all;z.s=''}});paintClim()})}
+const cl=(a,b,c)=>()=>{Zs=zones(a,b,c);paintClim()};
+// ---------- power ----------
+const CH={ok:['#14532d','#86efac'],warn:['#f97316','#0b0b14'],err:['#ef4444','#0b0b14'],grey:['#334155','#e2e8f0']};
+const chip=(t,k)=>`<span class="chip2" style="background:${CH[k][0]};color:${CH[k][1]}">${t}</span>`;
+const sg=v=>(v>0?'+':'')+v;
+function paintPower(o){const b=o.b,L=o.l,max=L&&L.length===1?30:50,W=max===30?24:40,E=max===30?27:45;
+ const rc=b.p>=50?'#22c55e':b.p>=20?'#f97316':'#ef4444',st=b.a>0?['CHARGING','ok','FULL IN','CHARGING AT','#86efac']:b.p<20?['LOW BATTERY','err','TIME LEFT','USING','#fff']:['DISCHARGING','grey','TIME LEFT','USING','#fff'];
+ const n=b.k.filter(x=>x).length;let sh=['POWER GOOD','ok'];
+ if(!L)sh=['NO SHORE DATA','grey'];else{const m=Math.max(...L.map(x=>x[1])),lo=Math.min(...L.map(x=>x[0]));if(o.err)sh=['PEDESTAL FAULT '+o.err,'err'];else if(m>E)sh=['NEAR LIMIT','err'];else if(lo<108)sh=['LOW VOLTS','warn'];else if(m>W)sh=['HIGH LOAD','warn']}
+ const stat=(c,v)=>`<div class="c2"><div class="cap">${c}</div><div class="b" style="font-size:24px;margin-top:8px">${v}</div></div>`;
+ document.getElementById('power').innerHTML=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px;height:556px">
+ <div class="c col" style="gap:12px"><div class="row" style="height:30px"><div class="sec" style="color:var(--power)">BATTERY</div><div style="display:flex;gap:8px">${n<3?chip(n+' OF 3 PACKS','warn'):''}${chip(st[0],st[1])}</div></div>
+ <div style="display:grid;grid-template-columns:190px 1fr;gap:24px;align-items:center"><svg viewBox="0 0 190 190" width="190"><circle cx="95" cy="95" r="86" stroke="#25304f" stroke-width="16" fill="none"/><circle cx="95" cy="95" r="86" stroke="${rc}" stroke-width="16" fill="none" stroke-dasharray="${5.404*b.p} 541" transform="rotate(-90 95 95)" stroke-linecap="round"/><text x="95" y="112" text-anchor="middle" fill="#fff" font-size="48">${b.p}%</text></svg>
+ <div><div class="cap">${st[2]}</div><div class="b" style="font-size:48px;margin:6px 0 20px">${b.t}</div><div class="cap">${st[3]}</div><div class="b" style="font-size:32px;margin-top:6px;color:${st[4]}">${b.w}</div></div></div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${stat('VOLTS',b.v+' V')}${stat('AMPS',sg(b.a)+' A')}${stat('TEMP','74-78°')}</div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;flex:1">${b.k.map((k,i)=>`<div class="c2 col" style="justify-content:space-between;${k?'':'border:2px solid #f97316'}"><div class="row"><span style="font-size:16px">PACK ${i+1}</span>${k?'<span class="cap">76°</span>':''}</div><div class="b" style="font-size:28px;color:${k?'#fff':NA}">${k?k[0]+'%':'--'}</div>${k?`<div class="track" style="height:10px"><i style="width:${k[0]}%;background:${rc}"></i></div><div class="row" style="font-size:16px"><span>${k[1]} V</span><span>${sg(k[2])} A</span></div>`:'<div style="font-size:16px;color:#fdba74">OFFLINE</div>'}</div>`).join('')}</div></div>
+ <div style="display:grid;grid-template-rows:1fr 104px;gap:12px"><div class="c col" style="gap:12px"><div class="row" style="height:30px"><div class="sec">SHORE POWER</div>${chip(sh[0],sh[1])}</div>
+ ${(L||[0,0]).map((x,i)=>{const c=!x?NA:x[1]>E?'#ef4444':x[1]>W?'#f97316':'#22c55e';return `<div class="c2 col" style="flex:1;max-height:170px;justify-content:space-evenly;padding:8px 14px"><div class="row"><span style="font-size:20px">LINE ${i+1}</span><span class="b" style="font-size:32px;color:${x?'#fff':NA}">${x?x[1]+' A':'--'}</span></div><div class="track"><i style="width:${x?x[1]/max*100:0}%;background:${c}"></i><u style="left:${W/max*100}%"></u></div><div class="row" style="font-size:20px"><span style="${x&&x[0]<108?'color:#fdba74':''}">${x?x[0]+' V':''}</span><span>${x?x[2].toLocaleString()+' W':''}</span><span class="cap">${x?'of '+max+' A':''}</span></div></div>`}).join('')}
+ <div class="row" style="font-size:20px;margin-top:auto">${L?`<span class="cap">TOTAL FROM PEDESTAL</span><span>${L.reduce((a,x)=>a+x[2],0).toLocaleString()} W</span><span>60.0 Hz</span>`:'<span class="cap">Unplugged, or the monitor is not heard</span>'}</div></div>
+ <div class="c row" style="cursor:pointer" onclick="show(6)"><div class="sec" style="color:var(--solar)">SOLAR</div><div style="display:flex;gap:20px;align-items:center"><span class="b" style="font-size:48px;color:${o.s?'var(--solar)':'#a8b1d0'}">${o.s} W</span><svg width="14" height="24" fill="none" stroke="#a8b1d0" stroke-width="4"><path d="M2 2l10 10L2 22"/></svg></div></div></div></div>`}
+const chg={p:87,t:'1h 37m',w:'965 W',v:'13.4',a:72,k:[[88,'13.4',24],[86,'13.4',24],[87,'13.4',24]]},dis={p:17,t:'3h 05m',w:'620 W',v:'12.8',a:-48,k:[[17,'12.8',-16],[16,'12.8',-16],[18,'12.8',-16]]};
+const l2=[[121,14,1690],[120,9,1070]],pw=o=>()=>paintPower({b:chg,l:l2,s:412,...o});
+// ---------- solar ----------
+function paintSolar(o){const g=o.off||!o.w,big=o.off?'--':o.w+' W',bc=o.off?NA:g?'#a8b1d0':'var(--solar)',v=(c,x)=>`<div><div class="cap">${c}</div><div class="b" style="font-size:48px;margin-top:8px;color:${o.off?NA:'#fff'}">${o.off?'--':x}</div></div>`;
+ const ar=`<svg width="24" height="24" fill="none" stroke="${g?'#3b4675':'#facc15'}" stroke-width="4"><path d="M8 3l9 9-9 9"/></svg>`;
+ document.getElementById('solar').innerHTML=`<div class="col" style="gap:12px;padding:12px;height:556px"><div class="c row" style="height:244px;padding:0 36px;gap:36px"><div class="b" style="font-size:96px;color:${bc}">${big}</div><div style="width:470px"><div style="font-size:28px;line-height:36px">${o.t}</div><div class="cap" style="margin-top:10px">${o.off?'':'Charger stage: '+o.g}</div></div></div>
+ <div style="display:grid;grid-template-columns:392px 24px 1fr 24px 392px;gap:6px;flex:1;align-items:center;justify-items:stretch"><div class="c" style="height:100%;padding:20px"><div class="sec" style="color:var(--solar)">PANELS</div><div style="display:grid;grid-template-columns:1fr 1fr;margin-top:48px">${v('VOLTS',o.pv)}${v('AMPS',o.pa)}</div></div>${ar}<div class="c" style="height:100%;padding:20px 8px;text-align:center"><div style="font-size:16px">CONTROLLER</div><div class="b" style="font-size:32px;margin-top:74px;color:${o.off?NA:'#fff'}">${o.off?'--':o.ct}</div></div>${ar}<div class="c" style="height:100%;padding:20px"><div class="sec" style="color:var(--power)">BATTERY</div><div style="display:grid;grid-template-columns:1fr 1fr;margin-top:48px">${v('VOLTS',o.bv)}${v('TEMP',o.bt)}</div></div></div></div>`}
+const so=o=>()=>paintSolar(o);
+// ---------- "show me" buttons under each screen (not part of the panel) ----------
+const ST={3:['tanks',['Valves closed',tk(true,'closed')],['Grey open',tk(true,'open')],['Today (gateway silent)',tk(false,'unknown')],['No reply',tk(false,'noreply')]],
+4:['clim',['Normal',cl({t:78,m:2,s:'c'},{t:71,m:7,h:70},{t:65,m:4,s:'h'})],['Fan, off, AUTO set elsewhere',cl({t:72,m:1},{t:71,m:0},{t:65,m:11})],['Thermostat lost',cl({},{},{})]],
+5:['power',['Charging',pw({})],['Low battery',pw({b:dis,s:0,l:null})],['Heavy load',pw({l:[[114,47,5360],[118,42,4950]]})],['30 A service',pw({l:[[119,22,2610]]})],['Pedestal fault',pw({err:'E3'})],['Pack missing',pw({b:{...chg,a:48,w:'643 W',t:'1h 37m',k:[chg.k[0],null,chg.k[2]]}})]],
+6:['solar',['Full sun',so({w:412,t:'Charging at full power',g:'MPPT',pv:'36.8',pa:'11.2',ct:'97°',bv:'13.4',bt:'76°'})],['Battery full',so({w:38,t:'Battery full, holding',g:'Float',pv:'41.2',pa:'0.9',ct:'84°',bv:'13.6',bt:'76°'})],['Night',so({w:0,t:'Not charging',g:'Off',pv:'0.4',pa:'0.0',ct:'61°',bv:'13.1',bt:'72°'})],['Controller lost',so({off:1,t:'No data from the solar controller'})]]};
+for(const k in ST){const [id,...b]=ST[k],box=document.getElementById('st-'+id);box.textContent='Show: ';b.forEach(([n,f],i)=>{const e=document.createElement('button');e.textContent=n;e.onclick=()=>{f();box.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===e))};box.appendChild(e)});box.children[H0.s===+k+1?H0.i:0].click()}
 </script>
 </body>
 </html>

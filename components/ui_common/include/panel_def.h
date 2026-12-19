@@ -113,7 +113,8 @@ typedef struct {
                                                               namespace, per type */
     uint8_t          instance_count;                     /* 0 for a non-RVC button */
     /*
-     * PANEL_BTN_LOCAL_TOGGLE only: the caption shown in the on state.
+     * PANEL_BTN_LOCAL_TOGGLE: the caption shown in the on state. A light on a
+     * tab-bar panel (PANEL_HAS_TAB_BAR): the smaller second line.
      * Deliberately the LAST field so every existing positional initializer
      * in every panels/ header keeps compiling and zero-fills it to NULL.
      */

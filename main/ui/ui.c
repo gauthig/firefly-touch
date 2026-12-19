@@ -45,6 +45,15 @@
 #if PANEL_HAS_HOME_DASHBOARD
 #include "ui_dashboard.h"
 #endif
+#if PANEL_HAS_TAB_BAR
+#include "coach_lights.h"
+#include "ui_tabs.h"
+#endif
+#if PANEL_HAS_NEW_SCREENS
+#include "ui_kit.h"
+#include "ui_sections.h"
+#include "valve_tap.h"
+#endif
 #if PANEL_PLAN_SCREEN_COUNT > 0
 #include "ui_plan.h"
 #endif
@@ -56,7 +65,11 @@
 
 static const char *TAG = "ui";
 
+#if PANEL_HAS_TAB_BAR
+#define STATUSBAR_H         UI_TABS_HEADER_H
+#else
 #define STATUSBAR_H         UI_STATUSBAR_H
+#endif
 #define IDLE_DIM_TIMEOUT_MS 120000
 #define IDLE_OFF_TIMEOUT_MS 300000
 #define IDLE_DIM_PERCENT    50
@@ -169,9 +182,9 @@ static uint32_t          s_solar_last_ms;
 
 /*
  * Valve cache, two slots (0 = grey, 1 = black) -- same shape and reasoning
- * as shore/solar above, but unicast rather than broadcast: only a panel
- * with PANEL_HAS_VALVE_CONTROL ever calls ui_on_valve_status() at all (see
- * main/main.c), so this is inert dead state anywhere else, same as the
+ * as shore/solar above. Only a panel with PANEL_HAS_VALVE_CONTROL ever calls
+ * ui_on_valve_status() (from main/main.c over ESP-NOW, or main/dgn_rx.c from
+ * the gateway's 0FFCD), so this is inert dead state anywhere else, same as the
  * battery cache is on a panel with no battery section.
  */
 #define VALVE_COUNT 2
@@ -233,10 +246,14 @@ static lv_obj_t *s_plan_buttons[PANEL_PLAN_SCREEN_COUNT][PLAN_ITEMS_MAX];
 /* Status-bar HOME button, hidden on the dashboard itself. */
 static lv_obj_t *s_home_btn;
 static lv_obj_t *s_title;
+static lv_obj_t *s_version_label;
 static const panel_btn_def_t k_home_def = {
     .label = "HOME", .type = PANEL_BTN_SCREEN_SWITCH, .instances = {0}, .instance_count = 1,
 };
-/* Last bank the battery timer combined, for the dashboard's ring. */
+#endif
+#if PANEL_HAS_NEW_SCREENS
+static lv_obj_t *s_tank_dot;
+/* Last bank the battery timer combined. */
 static jbd_bms_bank_t s_dash_bank;
 static bool           s_dash_have_bank;
 static uint8_t        s_dash_packs_cfg;
@@ -353,6 +370,92 @@ static void idle_timer_cb(lv_timer_t *t)
 #if PANEL_HAS_SCREEN_2
 /* ------------------------------------------------------- tank status ---- */
 
+/*
+ * One tank's level. A remote panel has no bus and so no state manager: its
+ * readings are the gateway's broadcasts, kept here and dropped on silence.
+ */
+#if PANEL_HAS_NEW_SCREENS && PANEL_HAS_CAN
+static bool tank_level(uint8_t instance, uint8_t *pct)
+{
+    return state_manager_get_tank(instance, pct);
+}
+#elif PANEL_HAS_TAB_BAR
+#define TANK_SLOTS    3u
+#define TANK_STALE_MS 60000
+static struct { uint8_t pct; bool valid; uint32_t ms; } s_tank_rx[TANK_SLOTS];
+
+static bool tank_level(uint8_t instance, uint8_t *pct)
+{
+    if (instance >= TANK_SLOTS || !s_tank_rx[instance].valid ||
+        (lv_tick_get() - s_tank_rx[instance].ms) > TANK_STALE_MS) {
+        return false;
+    }
+    *pct = s_tank_rx[instance].pct;
+    return true;
+}
+#endif
+
+#if PANEL_HAS_NEW_SCREENS
+static bool valve_seen_open(uint8_t v)
+{
+    return s_valve_seen[v] && s_valve_position[v] == VALVE_TAP_POS_OPEN &&
+           (lv_tick_get() - s_valve_last_ms[v]) <= VALVE_STALE_MS;
+}
+
+/*
+ * The status bar's one-line alert: an open dump valve first, then whichever of
+ * grey / black is fuller, by name and percentage. Either tank alone is enough;
+ * one silent sensor must not hide a full tank.
+ */
+static void tank_status_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    if (s_tank_status_label == NULL) {
+        return;
+    }
+    uint8_t grey = 0, black = 0;
+    const bool grey_ok = tank_level(s_grey_instance, &grey);
+    const bool black_ok = tank_level(s_black_instance, &black);
+    const bool use_black = black_ok && (!grey_ok || black > grey);
+    const uint8_t pct = use_black ? black : grey;
+    const bool any = grey_ok || black_ok;
+    const bool open[VALVE_COUNT] = { valve_seen_open(0), valve_seen_open(1) };
+    const bool full = any && pct >= TANK_FULL_PCT;
+
+    char buf[40];
+    uint32_t color = C_WHITE, dot = C_POWER;
+    /* A full tank keeps the screen lit -- but not on a panel that only passes
+     * the news on, like the one beside the bed. */
+    s_tank_critical = full && s_grey_found;
+    s_tank_blink_on = !s_tank_blink_on;
+    if (open[0] || open[1]) {
+        const char *which = open[0] ? "GREY VALVE" : "BLACK VALVE";
+        snprintf(buf, sizeof(buf), "%s OPEN", open[0] && open[1] ? "BOTH VALVES" : which);
+        color = dot = C_ERR;
+    } else if (!any) {
+        snprintf(buf, sizeof(buf), "Tanks --");
+        color = dot = C_DIM;
+    } else {
+        const char *what = "";
+        if (pct >= TANK_FULL_PCT) {
+            what = ", EMPTY NOW";
+            color = dot = C_ERR;
+        } else if (pct >= TANK_WARN_PCT) {
+            what = ", empty soon";
+            color = C_WARN_TXT;
+            dot = C_WARN;
+        }
+        snprintf(buf, sizeof(buf), "%s %u%%%s", use_black ? "Black" : "Grey", (unsigned)pct,
+                 what);
+    }
+    put(s_tank_status_label, buf);
+    ink(s_tank_status_label, color);
+    fill(s_tank_dot, dot);
+    /* The dot blinks while a tank is full; the words stay readable. */
+    show(s_tank_dot, !full || s_tank_blink_on);
+    lv_obj_align_to(s_tank_dot, s_tank_status_label, LV_ALIGN_OUT_LEFT_MID, -10, 0);
+}
+#else
 static void tank_status_timer_cb(lv_timer_t *t)
 {
     (void)t;
@@ -398,6 +501,8 @@ static void tank_status_timer_cb(lv_timer_t *t)
         lv_obj_remove_flag(s_tank_status_label, LV_OBJ_FLAG_HIDDEN);
     }
 }
+
+#endif /* PANEL_HAS_NEW_SCREENS */
 
 /* ----------------------------------------------------- battery status --- */
 
@@ -476,7 +581,7 @@ static void battery_status_timer_cb(lv_timer_t *t)
 
     jbd_bms_bank_t bank;
     const bool have_bank = jbd_bms_combine(live, live_count, &bank);
-#if PANEL_HAS_HOME_DASHBOARD
+#if PANEL_HAS_NEW_SCREENS
     s_dash_bank = bank;
     s_dash_have_bank = have_bank;
     s_dash_packs_cfg = configured_count;
@@ -624,6 +729,11 @@ static void hvac_status_timer_cb(lv_timer_t *t)
     const bool stale = !s_hvac_seen ||
                        (lv_tick_get() - s_hvac_last_ms) > HVAC_STALE_MS;
     const bool valid = s_hvac_valid && !stale;
+#if PANEL_HAS_HOME_DASHBOARD
+    ui_climate_update(&s_hvac, valid);
+#elif PANEL_HAS_TAB_BAR
+    ui_tabs_climate_update(&s_hvac, valid);
+#endif
     for (uint8_t sc = 0; sc < UI_SCREEN_COUNT; sc++) {
         for (uint32_t i = 0; i < s_screens[sc].count; i++) {
             if (s_screens[sc].buttons[i] != NULL) {
@@ -636,6 +746,43 @@ static void hvac_status_timer_cb(lv_timer_t *t)
 #endif
 #endif /* PANEL_HAS_SCREEN_2 */
 /* ---------------------------------------------------------- dashboard --- */
+
+#if PANEL_HAS_NEW_SCREENS
+/* What the POWER screen shows, with the one staleness rule per source. */
+static ui_power_data_t power_data(void)
+{
+    const uint32_t now = lv_tick_get();
+    ui_power_data_t p = {
+        .bank = s_dash_have_bank ? &s_dash_bank : NULL,
+        .configured = s_dash_packs_cfg,
+        .shore = s_shore_seen && (now - s_shore_last_ms) <= SHORE_POWER_STALE_MS
+                     ? &s_shore : NULL,
+        .solar = s_solar_seen && s_solar.online && (now - s_solar_last_ms) <= SOLAR_STALE_MS
+                     ? &s_solar : NULL,
+    };
+    for (uint8_t i = 0; i < UI_POWER_PACKS; i++) {
+        p.pack[i] = battery_slot_fresh(i) ? &s_battery[i] : NULL;
+    }
+    return p;
+}
+#endif
+
+#if PANEL_HAS_TAB_BAR
+static void tabs_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    static const uint8_t tank_instance[3] = { 0, 2, 1 };   /* fresh, grey, black */
+    ui_tabs_data_t d = { .power = power_data() };
+    for (uint8_t i = 0; i < 3u; i++) {
+        d.tank_valid[i] = tank_level(tank_instance[i], &d.tank_pct[i]);
+    }
+    for (uint8_t v = 0; v < VALVE_COUNT; v++) {
+        d.valve_open[v] = valve_seen_open(v);
+    }
+    ui_tabs_update(&d);
+    ui_tabs_lights_count(coach_lights_heard(), coach_lights_on());
+}
+#endif
 
 #if PANEL_HAS_HOME_DASHBOARD
 /*
@@ -670,8 +817,8 @@ static void dashboard_timer_cb(lv_timer_t *t)
     }
     d.packs_configured = s_dash_packs_cfg;
 
-    d.shore_valid = s_shore_seen &&
-                    (lv_tick_get() - s_shore_last_ms) <= SHORE_POWER_STALE_MS;
+    const ui_power_data_t p = power_data();
+    d.shore_valid = p.shore != NULL;
     if (d.shore_valid) {
         d.shore_lines = s_shore.line_count;
         d.shore_volts = s_shore.volts[0];
@@ -679,8 +826,7 @@ static void dashboard_timer_cb(lv_timer_t *t)
         d.shore_amps[1] = s_shore.amps[1];
     }
 
-    d.solar_valid = s_solar_seen && s_solar.online &&
-                    (lv_tick_get() - s_solar_last_ms) <= SOLAR_STALE_MS;
+    d.solar_valid = p.solar != NULL;
     d.solar_watts = s_solar.pv_watts;
 
 #if PANEL_HAS_THERMOSTAT
@@ -691,6 +837,9 @@ static void dashboard_timer_cb(lv_timer_t *t)
     d.zone_names = zone_names;
 
     ui_dashboard_update(&d);
+
+    ui_power_update(&p);
+    ui_solar_update(p.solar);
 }
 #endif
 
@@ -721,6 +870,9 @@ static void valve_status_timer_cb(lv_timer_t *t)
                 }
             }
         }
+#if PANEL_HAS_NEW_SCREENS
+        ui_valve_card_update(v, stale ? 0u : s_valve_position[v]);
+#endif
     }
 }
 #endif /* PANEL_HAS_SCREEN_2 */
@@ -728,6 +880,10 @@ static void valve_status_timer_cb(lv_timer_t *t)
 /* --------------------------------------------------------- screen nav --- */
 
 #if PANEL_HAS_SCREEN_2
+#if PANEL_HAS_TAB_BAR
+static uint32_t s_tab_ms;   /* last screen change or all-lights tap */
+#endif
+
 static void show_screen(uint8_t index)
 {
     if (index >= UI_SCREEN_COUNT) {
@@ -744,9 +900,28 @@ static void show_screen(uint8_t index)
         }
     }
     s_active_screen = index;
+#if PANEL_HAS_TAB_BAR
+    s_tab_ms = lv_tick_get();
+    ui_tabs_bar_active(index);
+#if PANEL_HAS_THERMOSTAT
+    ui_tabs_climate_home();
+#endif
+#endif
 
 #if PANEL_HAS_HOME_DASHBOARD
     if (s_home_btn != NULL) {
+        const char *name = PANEL_NAME;
+        uint32_t color = C_WHITE;
+        for (uint32_t i = 0; index != 0 && i < PANEL_BUTTON_COUNT; i++) {
+            if (PANEL_BUTTONS[i].type == PANEL_BTN_SCREEN_SWITCH &&
+                PANEL_BUTTONS[i].instances[0] == index) {
+                name = PANEL_BUTTONS[i].label;
+                color = ui_dashboard_title_color(name);
+            }
+        }
+        put(s_title, name);
+        ink(s_title, color);
+        show(s_version_label, index == 0);
         if (index == 0) {
             lv_obj_add_flag(s_home_btn, LV_OBJ_FLAG_HIDDEN);
             lv_obj_align(s_title, LV_ALIGN_LEFT_MID, 0, 0);
@@ -802,9 +977,15 @@ static void master_any_on_cb(uint8_t instance, uint8_t level, bool on, void *ctx
 
 static bool master_any_light_on(void)
 {
+#if PANEL_HAS_TAB_BAR
+    /* Until a light has reported, off is the answer that can do no harm. */
+    (void)master_any_on_cb;
+    return !coach_lights_heard() || coach_lights_on() > 0;
+#else
     bool any = false;
     state_manager_for_each_known(master_any_on_cb, &any);
     return any;
+#endif
 }
 
 /*
@@ -860,7 +1041,13 @@ static void master_apply(bool turn_on)
 #else
 #define SWEEP_DEFS_MAX PANEL_BUTTON_COUNT
 #endif
+#if PANEL_HAS_TAB_BAR
+#define SWEEP_RECHECK_MS 1500
+static uint8_t   s_sweep_list[COACH_LIGHTS_MAX_INSTANCES];
+static bool      s_sweep_again;   /* a second pass is still owed */
+#else
 static uint8_t   s_sweep_list[SWEEP_DEFS_MAX * PANEL_BTN_MAX_INSTANCES];
+#endif
 static uint16_t  s_sweep_len;
 static uint16_t  s_sweep_idx;
 static bool      s_sweep_on;
@@ -869,6 +1056,23 @@ static lv_timer_t *s_sweep_timer;
 static void light_sweep_step_cb(lv_timer_t *t)
 {
     (void)t;
+#if PANEL_HAS_TAB_BAR
+    /* 0 = a light someone has worked by hand since; see sweep_release(). */
+    while (s_sweep_idx < s_sweep_len &&
+           (s_sweep_list[s_sweep_idx] == 0u ||
+            (!s_sweep_again && coach_lights_is_on(s_sweep_list[s_sweep_idx]) == s_sweep_on))) {
+        s_sweep_idx++;
+    }
+    /* Nothing acknowledges a command, and a remote panel's go by radio. Give
+     * the loads a moment, then repeat only the ones that did not follow. */
+    if (s_sweep_idx >= s_sweep_len && s_sweep_again) {
+        s_sweep_again = false;
+        s_sweep_idx = 0;
+        lv_timer_set_period(s_sweep_timer, SWEEP_RECHECK_MS);
+        return;
+    }
+    lv_timer_set_period(s_sweep_timer, SWEEP_STEP_MS);
+#endif
     if (s_sweep_idx >= s_sweep_len) {
         lv_timer_delete(s_sweep_timer);
         s_sweep_timer = NULL;
@@ -880,10 +1084,29 @@ static void light_sweep_step_cb(lv_timer_t *t)
                               RVC_LEVEL_MAX, RVC_FIELD_NA);
 }
 
+#if PANEL_HAS_TAB_BAR
+/* A light switched by hand during the sweep keeps what the hand chose. */
+static void sweep_release(const panel_btn_def_t *def)
+{
+    for (uint16_t i = 0; s_sweep_timer != NULL && i < s_sweep_len; i++) {
+        for (uint8_t j = 0; j < def->instance_count; j++) {
+            if (s_sweep_list[i] == def->instances[j]) {
+                s_sweep_list[i] = 0;
+            }
+        }
+    }
+}
+#endif
+
 static void light_sweep_start(bool turn_on)
 {
     /* Rebuild the instance list every time: it is tiny and this keeps the
      * grid layout the single source of truth for what "all lights" means. */
+#if PANEL_HAS_TAB_BAR
+    /* Every light in the coach, not just the ones on this panel. */
+    s_sweep_len = coach_lights_list(s_sweep_list);
+    s_sweep_again = true;
+#else
     s_sweep_len = 0;
     for (uint32_t i = 0; i < PANEL_BUTTON_COUNT; i++) {
         const panel_btn_def_t *d = &PANEL_BUTTONS[i];
@@ -908,6 +1131,7 @@ static void light_sweep_start(bool turn_on)
         }
     }
 #endif
+#endif /* PANEL_HAS_TAB_BAR */
 
     s_sweep_on = turn_on;
     s_sweep_idx = 0;
@@ -1001,6 +1225,9 @@ static void panel_send_cb(const panel_btn_def_t *def, rvc_dimmer_cmd_t cmd,
         level = RVC_LEVEL_MAX;
     }
 
+#if PANEL_HAS_TAB_BAR
+    sweep_release(def);
+#endif
     for (uint8_t i = 0; i < def->instance_count; i++) {
         bridge_enqueue_dimmer_cmd(def->instances[i], cmd,
                                   level, RVC_FIELD_NA);
@@ -1074,7 +1301,26 @@ static void build_button_grid(lv_obj_t *parent, const panel_btn_def_t *buttons,
     }
 }
 
-#if PANEL_HAS_SCREEN_2 && !PANEL_HAS_NAV_RAIL && !PANEL_HAS_HOME_DASHBOARD
+#if PANEL_HAS_TAB_BAR
+/* A tab was tapped. The lights tab on its own screen is the master: any light
+ * on in the coach turns them all off, none on turns them all on. */
+#define TAB_MASTER_GAP_MS 700   /* a double tap must not also throw the lights */
+
+static void tab_tapped(uint8_t screen)
+{
+    if (screen != s_active_screen) {
+        show_screen(screen);
+        return;
+    }
+    if (screen != 0 || (lv_tick_get() - s_tab_ms) < TAB_MASTER_GAP_MS) {
+        return;
+    }
+    s_tab_ms = lv_tick_get();
+    light_sweep_start(!master_any_light_on());
+}
+#endif
+
+#if PANEL_HAS_SCREEN_2 && !PANEL_HAS_NAV_RAIL && !PANEL_HAS_NEW_SCREENS
 /*
  * Screen 2 is a row of read-only gauges -- tank levels (mid_coach) or
  * battery status (bedroom_remote), see the file header note. Both
@@ -1439,8 +1685,28 @@ static lv_obj_t *make_screen_pane(lv_obj_t *scr, int32_t logical_h)
     lv_obj_set_size(pane, LV_PCT(100), logical_h - STATUSBAR_H);
     lv_obj_align(pane, LV_ALIGN_BOTTOM_MID, 0, 0);
 #endif
+#if PANEL_HAS_TAB_BAR
+    lv_obj_set_style_bg_color(pane, lv_color_hex(UI_TABS_BG), 0);
+    lv_obj_set_height(pane, logical_h - STATUSBAR_H - UI_TABS_BAR_H);
+    lv_obj_align(pane, LV_ALIGN_TOP_MID, 0, STATUSBAR_H);
+#endif
     return pane;
 }
+
+#if PANEL_HAS_HOME_DASHBOARD
+/* The solar strip on POWER opens the SOLAR screen, wherever that is. */
+static void open_solar(void)
+{
+    for (uint32_t s = 0; s < SCREEN_DEFS_COUNT; s++) {
+        for (uint32_t i = 0; i < k_screen_defs[s].count; i++) {
+            if (k_screen_defs[s].defs[i].type == PANEL_BTN_SOLAR) {
+                show_screen((uint8_t)s);
+                return;
+            }
+        }
+    }
+}
+#endif
 
 #if PANEL_HAS_SCREEN_2
 /* One secondary screen's layout: the rail / dashboard panels' content pane
@@ -1449,12 +1715,60 @@ static lv_obj_t *make_screen_pane(lv_obj_t *scr, int32_t logical_h)
 static void build_section(lv_obj_t *pane, const panel_btn_def_t *defs, uint32_t count,
                           lv_obj_t **out)
 {
+#if PANEL_HAS_NEW_SCREENS && PANEL_HAS_THERMOSTAT
+    static const char *const names[CLIMATE_ZONES] = {
+        CONFIG_FIREFLY_EASYTOUCH_ZONE0_NAME,
+        CONFIG_FIREFLY_EASYTOUCH_ZONE1_NAME,
+        CONFIG_FIREFLY_EASYTOUCH_ZONE2_NAME,
+    };
+#endif
+#if PANEL_HAS_TAB_BAR
+    (void)count;
+    (void)out;      /* read-only screens: nothing for the button sweeps */
+    switch (defs[0].type) {
+    case PANEL_BTN_TANK_LEVEL:
+#if PANEL_HAS_VALVE_CONTROL
+        ui_tabs_tanks_build(pane, bridge_enqueue_valve_cmd);
+#else
+        ui_tabs_tanks_build(pane, NULL);
+#endif
+        break;
+#if PANEL_HAS_THERMOSTAT
+    case PANEL_BTN_THERMOSTAT:
+        ui_tabs_climate_build(pane, names, hvac_cmd_forward);
+        break;
+#endif
+    default:
+        ui_tabs_power_build(pane);
+        break;
+    }
+#else
 #if PANEL_HAS_HOME_DASHBOARD
     for (uint32_t i = 0; i < count; i++) {
         if (defs[i].type == PANEL_BTN_TANK_LEVEL) {
-            ui_tanks_build(pane, defs, count, out, panel_send_cb);
+            ui_tanks_build(pane, defs, count, out, panel_send_cb,
+#if PANEL_HAS_VALVE_CONTROL
+                           bridge_enqueue_valve_cmd
+#else
+                           NULL
+#endif
+                           );
             return;
         }
+        if (defs[i].type == PANEL_BTN_BATTERY_SUMMARY) {
+            ui_power_build(pane, open_solar);   /* with shore and solar */
+            return;
+        }
+        if (defs[i].type == PANEL_BTN_SOLAR) {
+            ui_solar_build(pane);
+            return;
+        }
+#if PANEL_HAS_THERMOSTAT
+        if (defs[i].type == PANEL_BTN_THERMOSTAT) {
+            ui_climate_build(pane, names, hvac_cmd_forward);
+            return;
+        }
+#endif
     }
 #endif
 #if PANEL_HAS_NAV_RAIL || PANEL_HAS_HOME_DASHBOARD
@@ -1462,6 +1776,7 @@ static void build_section(lv_obj_t *pane, const panel_btn_def_t *defs, uint32_t 
 #else
     build_screen2_row(pane, defs, count, out);
 #endif
+#endif /* PANEL_HAS_TAB_BAR */
 }
 #endif
 
@@ -1485,6 +1800,7 @@ static void build_screen(void)
     lv_obj_align(title, LV_ALIGN_LEFT_MID, 0, 0);
 #if PANEL_HAS_HOME_DASHBOARD
     s_title = title;
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
     s_home_btn = ui_dimmer_button_create(bar, &k_home_def, panel_send_cb, NULL);
     lv_obj_set_size(s_home_btn, 120, STATUSBAR_H - 6);
     lv_obj_align(s_home_btn, LV_ALIGN_LEFT_MID, -6, 0);
@@ -1508,6 +1824,15 @@ static void build_screen(void)
         lv_label_set_text(version, ver);
         lv_obj_set_style_text_color(version, UI_COLOR_TEXT_DIM, 0);
         lv_obj_align(version, LV_ALIGN_CENTER, 0, 0);
+#if PANEL_HAS_HOME_DASHBOARD
+        s_version_label = version;
+#elif PANEL_HAS_TAB_BAR
+        lv_obj_set_style_bg_color(bar, lv_color_hex(UI_TABS_BAR_BG), 0);
+        lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
+        lv_obj_set_style_text_color(title, lv_color_hex(C_WHITE), 0);
+        lv_obj_set_style_text_font(version, &lv_font_montserrat_14, 0);
+        lv_obj_align_to(version, title, LV_ALIGN_OUT_RIGHT_MID, 10, 1);
+#endif
     }
 
     /* The right side of the status bar holds either the grey/black tank
@@ -1516,7 +1841,8 @@ static void build_screen(void)
      * what the panel actually carries rather than by PANEL_HAS_CAN: a CAN
      * panel can have a shore-power section too (main_cabinet does), and
      * gating on the role left its readout permanently blank. */
-    const bool wants_tank_header = panel_has_button_type(PANEL_BTN_TANK_LEVEL);
+    const bool wants_tank_header = PANEL_HAS_TAB_BAR ||
+                                   panel_has_button_type(PANEL_BTN_TANK_LEVEL);
     if (!wants_tank_header && panel_has_button_type(PANEL_BTN_SHORE_POWER)) {
         s_shore_label = lv_label_create(bar);
         lv_label_set_text(s_shore_label, "Shore --");
@@ -1544,11 +1870,23 @@ static void build_screen(void)
             }
         }
     }
-    if (s_grey_found && s_black_found) {
+#if PANEL_HAS_TAB_BAR
+    if (!s_grey_found) {
+        /* No tank screen here, but the header still warns about them. */
+        s_grey_instance = 2;
+        s_black_instance = 1;
+    }
+#endif
+    if (PANEL_HAS_TAB_BAR || (s_grey_found && s_black_found)) {
         s_tank_status_label = lv_label_create(bar);
         lv_label_set_text(s_tank_status_label, "Grey-Black --");
         lv_obj_set_style_text_color(s_tank_status_label, UI_COLOR_TEXT_DIM, 0);
         lv_obj_align(s_tank_status_label, LV_ALIGN_RIGHT_MID, 0, 0);
+#if PANEL_HAS_NEW_SCREENS
+        s_tank_dot = card(bar, C_DIM);
+        lv_obj_set_style_radius(s_tank_dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_size(s_tank_dot, 10, 10);
+#endif
     }
 
     s_screen2_is_battery = panel_has_button_type(PANEL_BTN_BATTERY_SUMMARY);
@@ -1578,6 +1916,10 @@ static void build_screen(void)
             s_master_btn = s_buttons[i];
         }
     }
+#elif PANEL_HAS_TAB_BAR
+    (void)build_button_grid;
+    ui_tabs_lights_build(grid1, PANEL_BUTTONS, PANEL_BUTTON_COUNT, s_buttons, panel_send_cb,
+                         PANEL_NIGHT_LIGHTS);
 #else
     build_button_grid(grid1, PANEL_BUTTONS, PANEL_BUTTON_COUNT, s_buttons);
 #endif
@@ -1637,6 +1979,16 @@ static void build_screen(void)
 #endif
 #endif
 
+#if PANEL_HAS_TAB_BAR
+    ui_tab_t kinds[SCREEN_DEFS_COUNT] = { UI_TAB_LIGHTS };
+    for (uint32_t s = 1; s < SCREEN_DEFS_COUNT; s++) {
+        const panel_btn_type_t t = k_screen_defs[s].defs[0].type;
+        kinds[s] = t == PANEL_BTN_TANK_LEVEL ? UI_TAB_TANKS
+                   : t == PANEL_BTN_THERMOSTAT ? UI_TAB_CLIMATE : UI_TAB_POWER;
+    }
+    ui_tabs_bar_build(scr, kinds, SCREEN_DEFS_COUNT, tab_tapped);
+#endif
+
     /* --- idle-dim overlay (top layer, above everything) --- */
     s_dim_overlay = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_dim_overlay, LV_PCT(100), LV_PCT(100));
@@ -1665,7 +2017,8 @@ static void build_screen(void)
     if (panel_has_button_type(PANEL_BTN_SOLAR)) {
         lv_timer_create(solar_timer_cb, SOLAR_TIMER_MS, NULL);
     }
-    if (panel_has_button_type(PANEL_BTN_VALVE)) {
+    if (panel_has_button_type(PANEL_BTN_VALVE) ||
+        (PANEL_HAS_NEW_SCREENS && PANEL_HAS_VALVE_CONTROL)) {
         lv_timer_create(valve_status_timer_cb, VALVE_TIMER_MS, NULL);
     }
 #endif
@@ -1706,6 +2059,9 @@ static void build_screen(void)
 #if PANEL_HAS_HOME_DASHBOARD
     lv_timer_create(dashboard_timer_cb, 1000, NULL);
     dashboard_timer_cb(NULL);
+#elif PANEL_HAS_TAB_BAR
+    lv_timer_create(tabs_timer_cb, 1000, NULL);
+    tabs_timer_cb(NULL);
 #endif
 
     /* Land on this panel's home section rather than assuming screen 0. */
@@ -1732,6 +2088,9 @@ void ui_init(void)
 
 void ui_on_status(uint8_t instance, uint8_t level, bool on)
 {
+#if PANEL_HAS_TAB_BAR
+    coach_lights_note(instance, on);   /* even before the screen is up */
+#endif
     if (!s_ui_ready) {
         return;
     }
@@ -1750,6 +2109,9 @@ void ui_on_status(uint8_t instance, uint8_t level, bool on)
             ui_dimmer_button_update(s_buttons[i], instance, level, on);
         }
     }
+#endif
+#if PANEL_HAS_TAB_BAR
+    ui_tabs_lights_count(coach_lights_heard(), coach_lights_on());
 #endif
     lvgl_port_unlock();
 }
@@ -1877,6 +2239,13 @@ void ui_on_tank_status(uint8_t instance, uint8_t percent, bool valid)
         if (s_buttons[i] != NULL) {
             ui_dimmer_button_update_tank(s_buttons[i], instance, percent, valid);
         }
+    }
+#endif
+#if PANEL_HAS_TAB_BAR && !PANEL_HAS_CAN
+    if (instance < TANK_SLOTS) {
+        s_tank_rx[instance].pct = percent;
+        s_tank_rx[instance].valid = valid;
+        s_tank_rx[instance].ms = lv_tick_get();
     }
 #endif
     lvgl_port_unlock();

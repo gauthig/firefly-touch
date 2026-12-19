@@ -18,27 +18,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ui_kit.h"
 #include "ui_theme.h"
+#include "ui_valve_card.h"
 
-/* Section colours, shared by the dashboard cards and the tiles. */
-#define C_LIGHTS   0xf59e0b
-#define C_OUTSIDE  0x6366f1
-#define C_CLIMATE  0xa855f7
-#define C_POWER    0x22c55e
-#define C_SOLAR    0xfacc15
-#define C_TANKS    0x06b6d4
-#define C_FRESH    0x38bdf8
-#define C_GREY     0x94a3b8
-#define C_BLACK    0xa0673f
-#define C_WARN     0xf97316
-#define C_ERR      0xef4444
-#define C_CARD     0x18213d
-#define C_CARD2    0x1f2a4d
-#define C_DIM      0x8b95b8
-#define C_TRACK    0x25304f
-
-#define TANK_WARN_PCT 80
-#define TANK_FULL_PCT 89
+#define FRESH_LOW_PCT 20
 
 typedef struct {
     lv_obj_t *fill, *pct;
@@ -54,43 +38,9 @@ static lv_obj_t   *s_bank_val, *s_bank_sub, *s_shore_val, *s_solar_val;
 static zone_row_t  s_zone[3];
 static lv_obj_t   *s_zone_name[3];
 
+static lv_obj_t     *s_fresh_word;
+
 /* ------------------------------------------------------------ helpers --- */
-
-static lv_obj_t *card(lv_obj_t *parent, uint32_t color)
-{
-    lv_obj_t *c = lv_obj_create(parent);
-    lv_obj_remove_style_all(c);
-    lv_obj_set_style_bg_color(c, lv_color_hex(color), 0);
-    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(c, 16, 0);
-    lv_obj_set_style_pad_all(c, 12, 0);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
-    return c;
-}
-
-static lv_obj_t *text(lv_obj_t *parent, const char *t, const lv_font_t *f, uint32_t color)
-{
-    lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, t);
-    lv_obj_set_style_text_font(l, f, 0);
-    lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
-    return l;
-}
-
-static uint32_t tank_color(uint8_t which, uint8_t pct)
-{
-    if (which == 0) {
-        return C_FRESH;
-    }
-    if (pct >= TANK_FULL_PCT) {
-        return C_ERR;
-    }
-    if (pct >= TANK_WARN_PCT) {
-        return C_WARN;
-    }
-    return which == 1 ? C_GREY : C_BLACK;
-}
 
 static uint32_t tile_color(const char *label, uint32_t *fg)
 {
@@ -110,6 +60,17 @@ static uint32_t tile_color(const char *label, uint32_t *fg)
     }
     *fg = 0xffffff;
     return C_CARD2;
+}
+
+uint32_t ui_dashboard_title_color(const char *label)
+{
+    uint32_t fg;
+    const uint32_t c = tile_color(label, &fg);
+    /* These two are too dark as text on the status bar. */
+    if (c == C_OUTSIDE) {
+        return 0xa5b4fc;
+    }
+    return c == C_CLIMATE ? 0xc084fc : c;
 }
 
 static const char *mode_name(uint8_t mode, uint32_t *color)
@@ -291,9 +252,14 @@ void ui_dashboard_update(const ui_dash_data_t *d)
         }
         lv_label_set_text(s_tank[i].pct, buf);
     }
+    if (s_fresh_word != NULL) {
+        const bool low = d->tank_valid[0] && d->tank_pct[0] <= FRESH_LOW_PCT;
+        lv_label_set_text(s_fresh_word, !d->tank_valid[0] ? "--" : (low ? "LOW" : "OK"));
+        lv_obj_set_style_text_color(s_fresh_word, lv_color_hex(low ? C_WARN : 0xffffff), 0);
+    }
 
     if (d->bank_valid) {
-        const uint32_t c = d->soc >= 50 ? C_POWER : (d->soc >= 20 ? 0xf59e0b : C_ERR);
+        const uint32_t c = d->soc >= 50 ? C_POWER : (d->soc >= 20 ? C_WARN : C_ERR);
         lv_arc_set_value(s_arc, d->soc);
         lv_obj_set_style_arc_color(s_arc, lv_color_hex(c), LV_PART_INDICATOR);
         snprintf(buf, sizeof(buf), "%u%%", (unsigned)d->soc);
@@ -367,40 +333,21 @@ void ui_dashboard_update(const ui_dash_data_t *d)
 
 /* ------------------------------------------------------------- tanks ---- */
 
-static void valve_card(lv_obj_t *col, const char *name)
+static lv_obj_t *bottom_card(lv_obj_t *col, const char *title)
 {
     lv_obj_t *c = card(col, C_CARD2);
     lv_obj_set_width(c, LV_PCT(100));
     lv_obj_set_flex_grow(c, 1);
     lv_obj_set_style_radius(c, 14, 0);
     lv_obj_set_style_pad_all(c, 10, 0);
-    lv_obj_set_style_opa(c, LV_OPA_60, 0);
-
-    char buf[24];
-    snprintf(buf, sizeof(buf), "%s VALVE", name);
-    text(c, buf, &lv_font_montserrat_16, 0xffffff);
-    lv_obj_t *st = text(c, "--", &lv_font_montserrat_14, C_DIM);
-    lv_obj_align(st, LV_ALIGN_TOP_RIGHT, 0, 0);
-
-    static const char *const lbl[2] = { "OPEN", "CLOSE" };
-    static const uint32_t bg[2] = { 0x7f1d1d, 0x14532d };
-    static const uint32_t fg[2] = { 0xfecaca, 0xbbf7d0 };
-    for (int i = 0; i < 2; i++) {
-        lv_obj_t *b = card(c, bg[i]);
-        lv_obj_set_style_radius(b, 22, 0);
-        lv_obj_set_size(b, LV_PCT(47), 46);
-        lv_obj_align(b, i == 0 ? LV_ALIGN_BOTTOM_LEFT : LV_ALIGN_BOTTOM_RIGHT, 0, -18);
-        lv_obj_t *l = text(b, lbl[i], &lv_font_montserrat_16, fg[i]);
-        lv_obj_center(l);
-    }
-    /* Says why nothing happens. Removed when step E makes these real. */
-    lv_obj_t *n = text(c, "NOT CONNECTED YET", &lv_font_montserrat_14, 0xfde68a);
-    lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, 6);
+    text(c, title, &lv_font_montserrat_16, 0xffffff);
+    return c;
 }
 
 void ui_tanks_build(lv_obj_t *pane, const panel_btn_def_t *defs, uint32_t count,
-                    lv_obj_t **out, ui_dimmer_send_cb_t send_cb)
+                    lv_obj_t **out, ui_dimmer_send_cb_t send_cb, ui_valve_cb_t valve_cb)
 {
+    char buf[24];
     lv_obj_remove_flag(pane, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_flex_flow(pane, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_all(pane, 14, 0);
@@ -426,19 +373,17 @@ void ui_tanks_build(lv_obj_t *pane, const panel_btn_def_t *defs, uint32_t count,
         lv_obj_t *b = ui_dimmer_button_create(col, &defs[i], send_cb, NULL);
         lv_obj_set_size(b, LV_PCT(100), LV_SIZE_CONTENT);
         lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
-        ui_dimmer_button_tank_color(b, lv_color_hex(base), grey || black);
+        ui_dimmer_button_tank_color(b, lv_color_hex(base), grey || black,
+                                    lv_color_hex(black ? 0xc98a5b : base));
         out[i] = b;
 
         if (grey || black) {
-            valve_card(col, defs[i].label);
+            snprintf(buf, sizeof(buf), "%s VALVE", defs[i].label);
+            ui_valve_card(bottom_card(col, buf), black ? 1u : 0u, valve_cb, 60);
         } else {
-            lv_obj_t *c = card(col, C_CARD2);
-            lv_obj_set_width(c, LV_PCT(100));
-            lv_obj_set_flex_grow(c, 1);
-            lv_obj_set_style_radius(c, 14, 0);
-            text(c, "FRESH WATER", &lv_font_montserrat_14, C_DIM);
-            lv_obj_t *l = text(c, "SeeLevel sensor", &lv_font_montserrat_16, 0xffffff);
-            lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 6);
+            lv_obj_t *c = bottom_card(col, "FRESH WATER");
+            s_fresh_word = text(c, "--", &lv_font_montserrat_32, 0xffffff);
+            lv_obj_align(s_fresh_word, LV_ALIGN_BOTTOM_LEFT, 0, -8);
         }
     }
 }
