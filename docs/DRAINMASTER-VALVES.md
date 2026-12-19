@@ -406,7 +406,13 @@ energise the new pair. Never transition directly between OPEN and CLOSE.
 ⚠️ Drive 1.0 s nominal, backed by an **independent 2.0 s hardware-timer
 watchdog** that calls `relays_apply(0x00)` regardless of what the state
 machine believes. It must **not** be a `vTaskDelay` inside the drive routine —
-if that task blocks, the motor stays energised.
+if that task blocks, the motor stays energised. The timer is armed **before** the
+relays are switched on, and it keeps firing until the relay chip reads back "all off".
+
+⚠️ **Count time in 64 bits here.** The lockout once compared 32-bit ticks, which wrap
+after 49.7 days of uptime and could then refuse every command until a power cycle
+([#131](https://github.com/gauthig/firefly-touch/issues/131)). `valve_lockout_t` uses
+64-bit milliseconds and needs no periodic reboot.
 
 ### Timing
 
@@ -416,7 +422,8 @@ if that task blocks, the motor stays energised.
 | Hard ceiling (watchdog) | 2000 ms | DM73 published limit |
 | Break-before-make dead time | 50 ms | Relay pickup/dropout margin |
 | Sense debounce | 50 ms | C1 gives ~5 ms; the rest in software |
-| Re-drive lockout after a cycle | 3000 ms | Stops command spam stalling the motor |
+| Re-drive lockout after a cycle | 3000 ms | Stops command spam stalling the motor. **A CLOSE after an OPEN is never held back** |
+| Release retry | 100 ms | If the relay chip does not confirm "all off", the timer tries again until it does |
 
 ### Close is verified, open is not
 
@@ -429,7 +436,8 @@ if that task blocks, the motor stays energised.
   (the reed flips early in the stroke). Drive the full nominal time and report
   `OPEN (timed)`, never `OPEN (confirmed)`.
 - **Startup** — read both inputs before any drive and adopt that as the
-  initial state: closed seeds CLOSED, not-closed seeds OPEN.
+  initial state: closed seeds CLOSED, not-closed seeds OPEN. The node sends that
+  state at once, then repeats it every 15 s.
 - **The reported position follows the sensor at all times**, not only after a
   drive, so a valve moved with the wall rocker shows on the panel too. It is
   skipped while a drive is in flight and for 400 ms after it.

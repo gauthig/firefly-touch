@@ -185,7 +185,7 @@ idf.py -C valves -B valves/build -p COM20 flash monitor
 > ⚠️ Keys, device addresses and passwords live in each build's own `sdkconfig`, which
 > isn't in git. Always pass `-DSDKCONFIG=`, and never regenerate that file.
 
-The status bar shows the panel's name and version, such as `MID COACH v2.04`. Full
+The status bar shows the panel's name and version, such as `MID COACH v2.05`. Full
 steps for every device: [docs/FLASHING.md](docs/FLASHING.md).
 
 Updates are by USB cable only. There is no over-the-air update, by the owner's

@@ -17,6 +17,7 @@
 #include "sdkconfig.h"
 
 #include "bus_survey.h"
+#include "can_recovery.h"
 
 static const char *TAG = "gw_can";
 
@@ -26,6 +27,8 @@ static const char *TAG = "gw_can";
 #define TX_QUEUE_LEN    32
 #define SURVEY_CAP      256u
 #define TANK_SLOTS      32u
+#define TANK_STALE_MS   60000u   /* the SeeLevel repeats every couple of seconds */
+#define G6_STALE_MS     5000u
 
 #ifdef CONFIG_FIREFLY_GW_CAN_PUBLISH
 #define CAN_TRANSMITS 1
@@ -49,6 +52,7 @@ typedef struct {
     uint8_t percent;
     bool    valid;
     bool    known;
+    uint32_t ms;
 } tank_state_t;
 
 static QueueHandle_t   s_tx_queue;
@@ -60,6 +64,8 @@ static survey_entry_t *s_tab;
  * of one 3-byte entry at worst re-sends a stale value once, so no lock. */
 static dimmer_state_t  s_dimmers[256];
 static tank_state_t    s_tanks[TANK_SLOTS];
+static volatile uint32_t s_g6_ms;
+static volatile bool   s_g6_heard;
 
 static gw_can_status_cb_t   s_status_cb;
 static void                *s_status_ctx;
@@ -102,6 +108,7 @@ static void on_tank_status(const twai_message_t *m)
     }
     s_tanks[st.instance].percent = st.percent;
     s_tanks[st.instance].valid = st.valid;
+    s_tanks[st.instance].ms = now_ms();
     s_tanks[st.instance].known = true;
 }
 
@@ -130,6 +137,13 @@ static void can_rx_task(void *arg)
             continue;   /* RV-C uses 29-bit data frames exclusively */
         }
         const rvc_id_t id = rvc_id_unpack(m.identifier);
+        if (id.source_addr == RVC_SA_G6) {
+            s_g6_ms = now_ms();
+            if (!s_g6_heard) {
+                s_g6_heard = true;
+                ESP_LOGI(TAG, "G6 heard -- sending enabled");
+            }
+        }
         survey_note(&s_sv, now_ms(), id.dgn, id.source_addr, m.data_length_code, m.data);
 
         if (id.dgn == RVC_DGN_DC_DIMMER_STATUS_3) {
@@ -144,14 +158,41 @@ static void can_rx_task(void *arg)
 
 /* ------------------------------------------------------------------ TX -- */
 
-static void recover_if_bus_off(void)
+/* Runs every second whether or not anything is being sent, so a gateway with
+ * nothing to send recovers too. The schedule is can_recovery.c's. */
+static void check_controller(void)
 {
+    static can_recovery_t s_rec;
+    static bool s_was_down;
     twai_status_info_t info;
-    if (twai_get_status_info(&info) == ESP_OK && info.state == TWAI_STATE_BUS_OFF) {
-        ESP_LOGE(TAG, "bus-off -- initiating recovery");
+    if (twai_get_status_info(&info) != ESP_OK) {
+        return;
+    }
+    can_link_state_t st = CAN_LINK_RUNNING;
+    switch (info.state) {
+    case TWAI_STATE_BUS_OFF:    st = CAN_LINK_BUS_OFF; break;
+    case TWAI_STATE_RECOVERING: st = CAN_LINK_RECOVERING; break;
+    case TWAI_STATE_STOPPED:    st = CAN_LINK_STOPPED; break;
+    default: break;
+    }
+    if ((st != CAN_LINK_RUNNING) != s_was_down) {
+        s_was_down = st != CAN_LINK_RUNNING;
+        if (s_was_down) {
+            ESP_LOGE(TAG, "CAN controller is off the bus");
+        } else {
+            ESP_LOGI(TAG, "CAN controller is back on the bus");
+        }
+    }
+    switch (can_recovery_step(&s_rec, st, (uint32_t)(esp_timer_get_time() / 1000))) {
+    case CAN_DO_RECOVER:
+        ESP_LOGW(TAG, "bus-off -- recovery try");
         twai_initiate_recovery();
-        vTaskDelay(pdMS_TO_TICKS(100));
+        break;
+    case CAN_DO_START:
         twai_start();
+        break;
+    default:
+        break;
     }
 }
 
@@ -160,7 +201,9 @@ static void can_tx_task(void *arg)
     (void)arg;
     tx_item_t it;
     for (;;) {
-        if (xQueueReceive(s_tx_queue, &it, portMAX_DELAY) != pdTRUE) {
+        const bool have = xQueueReceive(s_tx_queue, &it, pdMS_TO_TICKS(1000)) == pdTRUE;
+        check_controller();
+        if (!have) {
             continue;
         }
         twai_message_t m = {
@@ -175,7 +218,6 @@ static void can_tx_task(void *arg)
         } else {
             s_tx_fail++;
             ESP_LOGW(TAG, "TX failed (%s) id=0x%08" PRIX32, esp_err_to_name(err), it.id);
-            recover_if_bus_off();
         }
     }
 }
@@ -183,6 +225,11 @@ static void can_tx_task(void *arg)
 static bool enqueue(uint32_t dgn, const uint8_t data[8])
 {
     if (!CAN_TRANSMITS || !s_up || s_tx_queue == NULL) {
+        return false;
+    }
+    /* Quiet start (#134): the main switch powers the whole coach at once, and
+     * nothing here speaks before the G6 has. */
+    if (!s_g6_heard) {
         return false;
     }
     tx_item_t it = {
@@ -234,9 +281,16 @@ void gw_can_set_hvac_cmd_cb(gw_can_hvac_cmd_cb_t cb, void *ctx)
     s_hvac_cb = cb;
 }
 
+bool gw_can_g6_alive(void)
+{
+    return s_g6_heard && now_ms() - s_g6_ms < G6_STALE_MS;
+}
+
 void gw_can_for_each_status(gw_can_status_cb_t cb, void *ctx)
 {
-    if (cb == NULL) {
+    /* With the G6 silent these are memories, not states: say nothing, and the
+     * wireless panel shows its lights as unknown. */
+    if (cb == NULL || !gw_can_g6_alive()) {
         return;
     }
     for (uint32_t i = 0; i < 256; i++) {
@@ -255,7 +309,7 @@ void gw_can_for_each_tank(gw_can_tank_cb_t cb, void *ctx)
     for (uint32_t i = 0; i < TANK_SLOTS; i++) {
         const tank_state_t t = s_tanks[i];
         if (t.known) {
-            cb((uint8_t)i, t.percent, t.valid, ctx);
+            cb((uint8_t)i, t.percent, t.valid && now_ms() - t.ms < TANK_STALE_MS, ctx);
         }
     }
 }
@@ -320,6 +374,10 @@ void gw_can_report(void)
     uint32_t dimmers = 0;
     for (uint32_t i = 0; i < 256; i++) {
         dimmers += s_dimmers[i].known ? 1u : 0u;
+    }
+    if (!gw_can_g6_alive()) {
+        ESP_LOGW(TAG, "CAN: G6 %s", s_g6_heard ? "has gone silent"
+                                                : "not heard yet -- sending nothing");
     }
     ESP_LOGI(TAG, "CAN: state=%d rx=%" PRIu32 " keys=%u missed=%" PRIu32 " overrun=%" PRIu32
                   " buserr=%" PRIu32 " rxerr=%" PRIu32 " txerr=%" PRIu32 " | tx ok %" PRIu32

@@ -9,7 +9,7 @@
 /* The gateway's own firmware version, carried in the 0FFCF heartbeat. The
  * major follows main/firefly_version.h's global FIREFLY_VERSION_MAJOR. */
 #define GW_FW_MAJOR 2u
-#define GW_FW_MINOR 2u
+#define GW_FW_MINOR 3u
 
 /* Starts the 1 s publishing task. Needs gw_can_start() in normal mode. */
 esp_err_t gw_publish_start(void);

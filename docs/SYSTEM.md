@@ -201,16 +201,16 @@ Flash is comfortable everywhere. **RAM is the limit that has caused failures.**
 
 ### Flash: image size against a 4 MiB partition
 
-From the v2 builds of 2026-12-19. There is one app partition and no OTA slot.
+From the builds of 2026-12-19. There is one app partition and no OTA slot.
 
 | Device | App image | Free |
 |---|---|---|
-| `main_cabinet` v2.03 | 963,408 B (0.92 MiB) | 77 % |
-| `mid_coach` v2.04 | 1,456,224 B (1.39 MiB) | 65 % |
-| `bedroom_remote` v2.03 | 1,466,816 B (1.40 MiB) | 65 % |
-| `gateway` v2.02 | 1,148,576 B (1.10 MiB) | 73 % |
-| valve node | 760,624 B (0.73 MiB) | 76 % of 3 MiB |
-| `hvac_panel` v2.00 (retired) | 1,555,056 B (1.48 MiB) | 63 % |
+| `main_cabinet` v2.04 | 964,160 B (0.92 MiB) | 77 % |
+| `mid_coach` v2.05 | 1,456,928 B (1.39 MiB) | 65 % |
+| `bedroom_remote` v2.04 | 1,467,472 B (1.40 MiB) | 65 % |
+| `gateway` v2.03 | 1,150,176 B (1.10 MiB) | 73 % |
+| valve node | 761,104 B (0.73 MiB) | 76 % of 3 MiB |
+| `hvac_panel` v2.01 (retired) | 1,554,752 B (1.48 MiB) | 63 % |
 
 `main_cabinet` is the smallest panel because it has no Wi-Fi code at all.
 
@@ -267,9 +267,26 @@ Regenerating the file wipes the network key.
 - **The dump valves have no full-open sensor.** The reed senses *fully closed* only,
   so closing is confirmed and opening is a timed run under a hard 2 s limit. "Open"
   on a panel means "not closed".
-- **Two different all-lights controls exist.** MASTER on `main_cabinet` repeats the
-  coach's own LIGHT MASTER rocker: off remembers each light's level, on restores it,
-  and on without an earlier off restores whatever the G6 last remembered. The *N on*
-  button on the 4.3-inch panels and ALL LIGHTS on `main_cabinet` switch each light in
-  turn instead. The rocker's frames are in [instance_map.yaml](instance_map.yaml)
-  under `light_master`.
+- **All lights means inside lights.** MASTER, ALL LIGHTS and the *N on* button all send
+  each inside light its own on or off, 100 ms apart, and leave the outside lights alone.
+  On means full brightness. The coach's own LIGHT MASTER rocker is separate: it works on
+  groups and restores remembered levels. Its frames are in
+  [instance_map.yaml](instance_map.yaml) under `light_master`.
+
+## After a power cut, and when something goes quiet
+
+The main switch powers the G6, the panels and the gateway together, so they start in no
+fixed order.
+
+- **The gateway sends nothing on the bus until it has heard the G6**, which announces
+  itself every second. Panels only listen at start-up; they send when someone taps.
+- **A quiet bus is not a fault.** Only a controller that has dropped off the bus is
+  restarted: after 1, 2, 5, 10 and 30 seconds, then every minute for as long as it
+  takes (`components/can_recovery`).
+- **Lights correct themselves.** The G6 repeats the lights that are on, and reports any
+  change at once.
+- **Silence is shown.** A wired panel says NO CONNECTION after 5 seconds without the G6,
+  the wireless one after 60 seconds without the gateway. Tanks blank after 60 seconds,
+  and the valve controller is called offline after 60.
+- **A Bluetooth device that answers and then stalls** is dropped after 20 seconds and
+  tried again, so one battery can't hold up the others.

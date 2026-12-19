@@ -40,7 +40,8 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 3   /* 1.03: live dump-valve buttons on CAN (#121) */
+#define PANEL_VERSION_MINOR 4   /* 1.03: live dump-valve buttons on CAN (#121)
+                                 * 2.04: inside-only all lights, NO CONNECTION, CAN recovery (#132-#134) */
 
 /* Hardwired to the RV-C bus (source address 0x83 = 0x80 + 3). */
 
@@ -71,8 +72,8 @@
 /* ALL COOL / ALL AQUA / ALL OFF row under the zone cards (#106). */
 #define PANEL_THERMOSTAT_ALL_ZONES 1
 
-/* Carries the MASTER and ALL LIGHTS buttons, so panel_config.h can check
- * both against PANEL_HAS_CAN. */
+/* Carries the MASTER and ALL LIGHTS buttons, both of which switch every
+ * inside light. */
 #define PANEL_HAS_LIGHT_MASTER 1
 #define PANEL_HAS_LIGHT_SWEEP  1
 #define PANEL_DEFAULT_SCREEN 0   /* boot into (and idle back to) the dashboard */
@@ -85,10 +86,9 @@
 
 /*
  * Screen 0 -- HOME. The dashboard's readouts are drawn by main/ui/
- * ui_dashboard.c; these are the tiles along its bottom. MASTER replays the
- * coach's factory LIGHT MASTER rocker (six group frames, restoring each
- * load's remembered level); the rest are nav tiles, instances[0] = target
- * screen. ui_dashboard.c colours them by label.
+ * ui_dashboard.c; these are the tiles along its bottom. MASTER turns
+ * every inside light off, or on if none is (main/ui/coach_lights.c); the rest
+ * are nav tiles, instances[0] = target screen. ui_dashboard.c colours them by label.
  */
 static const panel_btn_def_t PANEL_BUTTONS[] = {
     { .label = "MASTER", .type = PANEL_BTN_LIGHT_MASTER, .instances = {0}, .instance_count = 0 },
@@ -101,15 +101,6 @@ static const panel_btn_def_t PANEL_BUTTONS[] = {
 };
 
 #define PANEL_BUTTON_COUNT (sizeof(PANEL_BUTTONS) / sizeof(PANEL_BUTTONS[0]))
-
-/*
- * MASTER needs no scene list any more. It used to declare one because the
- * factory rocker's frames were unknown; they were captured 2026-08-28, so
- * ui.c now replays exactly what the rocker sends — six group-addressed
- * frames, MEMORY_OFF for off and "restore remembered level" for on. The
- * groups live in main/panel_config.h (PANEL_MASTER_GROUPS) because they are
- * a property of the coach, not of this panel.
- */
 
 /*
  * Screen 1 — POWER. The battery bank (combined across the three parallel

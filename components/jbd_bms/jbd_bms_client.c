@@ -61,6 +61,11 @@ static const char *TAG = "jbd_bms_client";
  * which silently became shorter than the poll interval when the default
  * moved to 30 s -- see the Kconfig help text.) */
 #define JBD_HEALTHY_WINDOW_MS (3 * CONFIG_FIREFLY_BATTERY_POLL_INTERVAL_MS)
+/* Time limits on getting a pack connected (#135). Waiting for a turn can take
+ * ble_host's 35 s limit for each client ahead; once linked, setup takes a few
+ * seconds. Without these a pack that stalled kept every other pack waiting. */
+#define JBD_CONNECT_LIMIT_MS  180000
+#define JBD_SETUP_LIMIT_MS    20000
 #define JBD_ATTR_RESULT_MAX    2   /* JBD peripherals expose exactly one of each -- small margin */
 
 typedef enum {
@@ -75,6 +80,8 @@ typedef struct {
     esp_bd_addr_t    bda;
     esp_gatt_if_t    gattc_if;
     slot_state_t     state;
+    bool             linked;       /* CONNECTING: the peer answered, setup is running */
+    TickType_t       deadline;     /* CONNECTING: give up then */
     uint16_t         conn_id;
     uint16_t         svc_start_handle;
     uint16_t         svc_end_handle;
@@ -127,6 +134,7 @@ static bool parse_mac(const char *str, uint8_t mac[6])
 static void reset_slot_for_retry(jbd_slot_t *slot)
 {
     slot->state = SLOT_IDLE;
+    slot->linked = false;
     jbd_bms_reasm_reset(&slot->reasm);
     slot->next_action_tick = xTaskGetTickCount() + pdMS_TO_TICKS(JBD_RECONNECT_MS);
 }
@@ -208,6 +216,8 @@ static void on_gattc_event(jbd_slot_t *slot, esp_gattc_cb_event_t event,
         slot->notify_char_handle = 0;
         slot->write_char_handle = 0;
         jbd_bms_reasm_reset(&slot->reasm);
+        slot->linked = true;
+        slot->deadline = xTaskGetTickCount() + pdMS_TO_TICKS(JBD_SETUP_LIMIT_MS);
         slot->state = SLOT_CONNECTING;
         esp_ble_gattc_send_mtu_req(slot->gattc_if, slot->conn_id);
         break;
@@ -215,6 +225,7 @@ static void on_gattc_event(jbd_slot_t *slot, esp_gattc_cb_event_t event,
     case ESP_GATTC_DIS_SRVC_CMPL_EVT:
         if (p->dis_srvc_cmpl.status != ESP_GATT_OK) {
             ESP_LOGW(TAG, "service discovery failed, status %d", p->dis_srvc_cmpl.status);
+            esp_ble_gattc_close(slot->gattc_if, slot->conn_id);
             break;
         }
         esp_ble_gattc_search_service(slot->gattc_if, slot->conn_id, (esp_bt_uuid_t *)&k_svc_uuid);
@@ -264,6 +275,7 @@ static void on_gattc_event(jbd_slot_t *slot, esp_gattc_cb_event_t event,
     case ESP_GATTC_REG_FOR_NOTIFY_EVT: {
         if (p->reg_for_notify.status != ESP_GATT_OK) {
             ESP_LOGW(TAG, "notify registration failed, status %d", p->reg_for_notify.status);
+            esp_ble_gattc_close(slot->gattc_if, slot->conn_id);
             break;
         }
         esp_gattc_descr_elem_t descrs[JBD_ATTR_RESULT_MAX];
@@ -348,14 +360,28 @@ static void try_connect(jbd_slot_t *slot)
     /* Through ble_host's connect arbiter: one LE connection attempt per node,
      * shared with the Watchdog, solar and EasyTouch clients. It also owns the
      * BLE 4.2/5.0 open-API choice that used to be made here. */
+    /* State first: the answer arrives on another task. */
+    slot->linked = false;
+    slot->deadline = xTaskGetTickCount() + pdMS_TO_TICKS(JBD_CONNECT_LIMIT_MS);
+    slot->state = SLOT_CONNECTING;
     esp_err_t err = ble_host_open(slot->gattc_if, slot->bda, JBD_BMS_ADDR_TYPE);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "gattc open failed, err=%s", esp_err_to_name(err));
         reset_slot_for_retry(slot);
         return;
     }
-    slot->state = SLOT_CONNECTING;
-    slot->next_action_tick = xTaskGetTickCount() + pdMS_TO_TICKS(JBD_RECONNECT_MS);
+}
+
+static void give_up(jbd_slot_t *slot)
+{
+    ESP_LOGW(TAG, "battery %u: %s took too long -- starting over", slot_index(slot) + 1,
+             slot->linked ? "setup" : "connecting");
+    if (slot->linked) {
+        esp_ble_gattc_close(slot->gattc_if, slot->conn_id);
+    } else {
+        ble_host_open_cancel(slot->gattc_if, slot->bda);
+    }
+    reset_slot_for_retry(slot);
 }
 
 static void try_poll(jbd_slot_t *slot)
@@ -390,6 +416,10 @@ static void jbd_bms_task(void *arg)
         bool connect_in_flight = false;
         for (uint8_t i = 0; i < JBD_BMS_MAX_BATTERIES; i++) {
             if (s_slots[i].enabled && s_slots[i].state == SLOT_CONNECTING) {
+                if ((int32_t)(now - s_slots[i].deadline) >= 0) {
+                    give_up(&s_slots[i]);
+                    continue;
+                }
                 connect_in_flight = true;
                 break;
             }

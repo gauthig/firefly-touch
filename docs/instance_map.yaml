@@ -384,7 +384,9 @@ light_master:
     2026-08-28 (coach-verified). It previously synthesised the action -- a
     fixed 100% scene for on, a state-manager sweep for off -- which lit
     loads that had been off and could not reach a load quiet since boot.
-    Groups live in PANEL_MASTER_GROUPS (main/panel_config.h).
+    NO LONGER SENT BY ANY PANEL since 2026-12-19 (#132): the owner wants "all
+    lights" to mean inside lights only, and these groups may reach outside
+    ones. MASTER now sends each inside light its own ON / OFF.
     WATCH OUT: level 251 is a sentinel, and the encoder's brightness clamp
     ate it on the first attempt, turning master-on into "set everything to
     100%" -- indistinguishable from the old scene behaviour. Guarded now by

@@ -3,6 +3,26 @@
  */
 #include "valve_tap.h"
 
+void valve_seen_note(valve_seen_t *s, uint8_t wire_pos, uint32_t now_ms)
+{
+    s->seen = true;
+    s->pos = wire_pos;
+    s->ms = now_ms;
+    s->not_closed = wire_pos != VALVE_TAP_POS_CLOSED;
+}
+
+uint8_t valve_seen_pos(const valve_seen_t *s, uint32_t now_ms, uint32_t stale_ms, bool expected)
+{
+    if (!s->seen) {
+        return expected && now_ms > stale_ms ? VALVE_TAP_POS_OFFLINE : VALVE_TAP_POS_UNKNOWN;
+    }
+    if (now_ms - s->ms > stale_ms) {
+        return VALVE_TAP_POS_OFFLINE;
+    }
+    return s->pos == VALVE_TAP_POS_CLOSED || s->pos == VALVE_TAP_POS_OPEN ? s->pos
+                                                                          : VALVE_TAP_POS_FAULT;
+}
+
 static uint8_t target(valve_tap_send_t s)
 {
     return s == VALVE_TAP_SEND_OPEN ? VALVE_TAP_POS_OPEN : VALVE_TAP_POS_CLOSED;
@@ -69,7 +89,7 @@ void valve_tap_sent(valve_tap_t *v, valve_tap_send_t what, bool queued, uint32_t
 
 void valve_tap_update(valve_tap_t *v, uint8_t pos, uint32_t now_ms)
 {
-    if (pos > VALVE_TAP_POS_OPEN) {
+    if (pos > VALVE_TAP_POS_OFFLINE) {
         pos = VALVE_TAP_POS_UNKNOWN;
     }
     if (pos != v->pos) {
@@ -107,6 +127,8 @@ valve_view_t valve_tap_view(const valve_tap_t *v)
     switch (v->pos) {
     case VALVE_TAP_POS_CLOSED: return VALVE_VIEW_CLOSED;
     case VALVE_TAP_POS_OPEN:   return VALVE_VIEW_OPEN;
+    case VALVE_TAP_POS_FAULT:  return VALVE_VIEW_FAULT;
+    case VALVE_TAP_POS_OFFLINE: return VALVE_VIEW_OFFLINE;
     default:                   return VALVE_VIEW_UNKNOWN;
     }
 }

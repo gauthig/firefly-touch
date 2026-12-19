@@ -53,7 +53,8 @@ Priority 6 (as the existing panels), DLC always 8.
 - **Freshness.** A producer sends periodically even when nothing changed. A consumer keeps feeding the
   same `ui_on_*()` entry points the ESP-NOW telemetry uses today, so the existing per-widget staleness
   rules (shore 20 s, batteries 3× poll, HVAC 3×) are unchanged. Silence means the producer is gone; a
-  producer that is alive but cannot reach its source sends `online = 0` instead.
+  producer that is alive but cannot reach its source sends `online = 0` instead. The gateway sends
+  nothing at all until it has heard the G6 (#134).
 - **No repeats or de-duplication.** CAN frames are acknowledged and retransmitted by hardware, which
   is what the ESP-NOW broadcast design had to emulate in software.
 

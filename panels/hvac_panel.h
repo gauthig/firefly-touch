@@ -50,7 +50,7 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 0
+#define PANEL_VERSION_MINOR 1
 
 #define PANEL_HAS_CAN 0
 #define PANEL_HAS_EASYTOUCH 1   /* implies PANEL_HAS_THERMOSTAT */

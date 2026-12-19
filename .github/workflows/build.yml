@@ -134,7 +134,7 @@ jobs:
             components/hughes_watchdog components/jbd_bms \
             components/renogy_solar components/ws_io_expander \
             components/bus_survey components/firefly_dgn \
-            components/espnow_auth
+            components/espnow_auth components/can_recovery
 
   # The coach's real hardware identity -- device MACs, ESP-NOW PMK/LMK, BLE
   # peer addresses, the EasyTouch account password -- lives only in the
@@ -299,6 +299,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../include ../valve_control.c test_valve_control.c -o test_valve_control
           ./test_valve_control
+      - name: Compile and run can_recovery tests
+        working-directory: components/can_recovery/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../include ../can_recovery.c test_can_recovery.c -o test_can_recovery
+          ./test_can_recovery
       - name: Compile and run easytouch tests
         working-directory: components/easytouch/host_test
         run: |

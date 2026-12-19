@@ -94,6 +94,8 @@ typedef struct {
     /* 4.3" light tile (#122); NULL state label = not one. */
     bool       night;
     lv_obj_t  *sub, *state;
+    /* A light whose state nobody is reporting any more (#133). */
+    bool       stale;
 } btn_ctx_t;
 
 /* Fixture palette: lit = warm amber, dark = the plan's navy. */
@@ -194,7 +196,7 @@ static void refresh_light_tile(btn_ctx_t *ctx)
     /* A switched light outside, so it is not mistaken for one in the room. */
     static const light_look_t outside = { 0x1e1b4b, 0x818cf8, 0xc7d2fe, 0xc7d2fe, 0 };
 
-    const bool on = any_on(ctx);
+    const bool on = any_on(ctx) && !ctx->stale;
     const bool dims = ctx->def->type == PANEL_BTN_DIMMER;
     const light_look_t *k = !on ? &off : (!ctx->night ? &day : (dims ? &night : &outside));
 
@@ -212,7 +214,7 @@ static void refresh_light_tile(btn_ctx_t *ctx)
         lv_obj_set_style_bg_color(ctx->bar, lv_color_hex(k->bar), LV_PART_INDICATOR);
         lv_obj_set_style_bg_color(ctx->bar, lv_color_hex(k->bar), LV_PART_MAIN);
     } else {
-        lv_label_set_text(ctx->state, on ? "On" : "Off");
+        lv_label_set_text(ctx->state, ctx->stale ? "--" : (on ? "On" : "Off"));
     }
     if (ctx->bar != NULL) {
         lv_obj_set_flag(ctx->bar, LV_OBJ_FLAG_HIDDEN, !on);
@@ -230,14 +232,15 @@ static void refresh_visuals(btn_ctx_t *ctx)
         return;
     }
 
-    const bool on = visual_on(ctx);
+    const bool on = visual_on(ctx) && !ctx->stale;
 
     if (ctx->fixture != 0) {
         /* A diamond draws itself (fixture_draw_cb) from these same style
          * values, so setting them is enough for every shape. */
         lv_obj_set_style_bg_color(ctx->btn, on ? FIX_ON_BG : FIX_OFF_BG, LV_PART_MAIN);
         lv_obj_set_style_border_color(ctx->btn, on ? FIX_ON_BORDER : FIX_OFF_BORDER, LV_PART_MAIN);
-        lv_obj_set_style_text_color(ctx->name, on ? FIX_ON_TEXT : FIX_OFF_TEXT, 0);
+        lv_obj_set_style_text_color(ctx->name, on ? FIX_ON_TEXT
+                                    : (ctx->stale ? FIX_OFF_BORDER : FIX_OFF_TEXT), 0);
         if (ctx->fixture != 1 + PLAN_SHAPE_DIAMOND) {
             lv_obj_set_style_shadow_width(ctx->btn, on ? 14 : 0, LV_PART_MAIN);
         }
@@ -942,6 +945,16 @@ void ui_dimmer_button_set_fixture(lv_obj_t *btn, uint8_t shape)
         lv_obj_set_style_border_width(btn, 3, LV_PART_MAIN);
     }
     refresh_visuals(ctx);
+}
+
+void ui_dimmer_button_set_stale(lv_obj_t *btn, bool stale)
+{
+    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
+    if (ctx != NULL && ctx->stale != stale &&
+        (ctx->def->type == PANEL_BTN_DIMMER || ctx->def->type == PANEL_BTN_SWITCH)) {
+        ctx->stale = stale;
+        refresh_visuals(ctx);
+    }
 }
 
 void ui_dimmer_button_set_light_tile(lv_obj_t *btn, bool night)

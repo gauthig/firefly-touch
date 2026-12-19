@@ -7,6 +7,7 @@
 
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include "espnow_link.h"
 #include "valve_control.h"
@@ -29,12 +30,20 @@ static const char *TAG = "valve_drive";
 
 static QueueHandle_t s_cmd_queue;
 static uint8_t s_position[VALVE_COUNT];          /* espnow_valve_position_t */
-static TickType_t s_lockout_until[VALVE_COUNT];  /* 0 = not locked out */
+static valve_lockout_t s_lockout[VALVE_COUNT];
 static volatile bool s_driving;                  /* a drive is in progress */
-static TickType_t s_settle_until;                /* sensor ignored until then */
+/* Sensor ignored until then. Written by the drive task before it clears
+ * s_driving, read by the sensor task only after that. */
+static int64_t s_settle_until_ms;
 static bool s_close_fault[VALVE_COUNT];          /* a CLOSE failed to reach the sensor */
 
 static void send_status(valve_id_t valve);
+
+/* Milliseconds since boot, 64-bit: ticks wrap after 49.7 days (#131). */
+static int64_t now_ms(void)
+{
+    return esp_timer_get_time() / 1000;
+}
 
 static void valve_cmd_rx(const espnow_valve_cmd_msg_t *msg, void *ctx)
 {
@@ -89,14 +98,14 @@ static void run_drive(valve_id_t valve, valve_action_t action)
      * pair, even if the previous drive already released cleanly -- this is
      * the one choke point's other half, not just an optimization. */
     s_driving = true;   /* the sensor task must not second-guess a drive in flight */
-    valve_control_release_all();
+    const esp_err_t released = valve_control_release_all();
     vTaskDelay(pdMS_TO_TICKS(VALVE_BREAK_BEFORE_MAKE_MS));
 
     const uint8_t mask = valve_drive_mask(valve, action);
-    if (valve_control_apply(mask) != ESP_OK) {
+    if (released != ESP_OK || valve_control_apply(mask) != ESP_OK) {
         ESP_LOGE(TAG, "valve %u: relay apply failed, aborting drive", (unsigned)valve);
         s_position[valve] = ESPNOW_VALVE_POS_UNKNOWN;
-        s_settle_until = xTaskGetTickCount() + pdMS_TO_TICKS(SENSE_SETTLE_MS);
+        s_settle_until_ms = now_ms() + SENSE_SETTLE_MS;
         s_driving = false;
         send_status(valve);
         return;
@@ -139,13 +148,13 @@ static void run_drive(valve_id_t valve, valve_action_t action)
     case VALVE_STEP_RELEASE_OPEN:    s_position[valve] = ESPNOW_VALVE_POS_OPEN; break;
     default:                         s_position[valve] = ESPNOW_VALVE_POS_UNKNOWN; break;
     }
-    s_lockout_until[valve] = xTaskGetTickCount() + pdMS_TO_TICKS(VALVE_REDRIVE_LOCKOUT_MS);
+    valve_lockout_note(&s_lockout[valve], action, now_ms());
     /* A CLOSE that never reached the sensor is a latched fault, not just
      * "not closed": the sensor task keeps reporting UNKNOWN until the valve
      * is seen closed, so the failure is not silently relabelled OPEN. */
     s_close_fault[valve] = (action == VALVE_ACTION_CLOSE) &&
                            (s_position[valve] == ESPNOW_VALVE_POS_UNKNOWN);
-    s_settle_until = xTaskGetTickCount() + pdMS_TO_TICKS(SENSE_SETTLE_MS);
+    s_settle_until_ms = now_ms() + SENSE_SETTLE_MS;
     s_driving = false;
 
     ESP_LOGI(TAG, "valve %u: %s done -> %s", (unsigned)valve,
@@ -169,18 +178,18 @@ static void valve_drive_task(void *arg)
         }
 
         const valve_id_t valve = (valve_id_t)cmd.valve;
-        if (xTaskGetTickCount() < s_lockout_until[valve]) {
+        const valve_action_t action = (cmd.action == ESPNOW_VALVE_ACTION_OPEN)
+            ? VALVE_ACTION_OPEN : VALVE_ACTION_CLOSE;
+        if (!valve_lockout_allows(&s_lockout[valve], action, now_ms())) {
             /* Rule: "stops command spam stalling the motor" -- dropped, not
              * queued for later. A command that arrives during lockout is
              * gone, not deferred; the user (or panel) is expected to tap
-             * again once it clears. */
+             * again once it clears. A CLOSE after an OPEN is never dropped. */
             ESP_LOGW(TAG, "valve %u: command dropped, still in re-drive lockout",
                      (unsigned)valve);
             continue;
         }
 
-        const valve_action_t action = (cmd.action == ESPNOW_VALVE_ACTION_OPEN)
-            ? VALVE_ACTION_OPEN : VALVE_ACTION_CLOSE;
         run_drive(valve, action);
     }
 }
@@ -284,7 +293,7 @@ static void valve_sense_task(void *arg)
             }
 
 #if VALVE_SENSE_LIVE
-            if (!s_driving && now >= s_settle_until) {
+            if (!s_driving && now_ms() >= s_settle_until_ms) {
                 if (stable_closed[v]) {
                     s_close_fault[v] = false;
                 }
@@ -362,6 +371,10 @@ esp_err_t valve_drive_init(void)
     } else {
         xTimerStart(resync, 0);
     }
+
+    /* Say where the valves are now, not at the first resync: a panel may have
+     * been showing this node as offline. */
+    resync_timer_cb(NULL);
 
     return ESP_OK;
 }

@@ -45,7 +45,7 @@ Each panel builds in its own directory, `build_<PANEL>`.
 ## Firmware version
 
 Every display panel shows its firmware version in the **status bar**, between
-the panel name and the tank readout — e.g. `MID COACH v2.04`.
+the panel name and the tank readout — e.g. `MID COACH v2.05`.
 It is also on the first line of the boot log. Scheme (`main/firefly_version.h`):
 
 - **MAJOR** is global — bump it for anything that must, or should, reach
@@ -66,11 +66,11 @@ machine setup* below.
 
 | Device | Board | Last validated | Recommended | Notes |
 |---|---|---|---|---|
-| `mid_coach` ("MID COACH") | 4.3B | **v1.03** (2026-12-18) | **v2.04** | ⬆️ Due: new screens, single valve button, first-hold dimming fix. Keeps the direct link to the valve node until [#124](https://github.com/gauthig/firefly-touch/issues/124) |
-| `bedroom_remote` ("BEDROOM") | 4.3B | **v1.02** (2026-12-18) | **v2.03** | ⬆️ Due: new screens, all-lights button, power screen. Needs the coach's network key in its sdkconfig |
-| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v1.02** (2026-12-18) | **v2.03** | ⬆️ Due: new climate, power and solar screens, valve buttons. Flash through the **UART** port |
-| Stool-room gateway | S3-RS485-CAN | **v1.2** (2026-12-18) | **v2.02** | Optional: only the version number changed. Own version in `gateway/main/gw_publish.h` |
-| Dump-valve node | S3-ETH-8DI-8RO | 2026-10-16 | *unversioned* | Up to date |
+| `mid_coach` ("MID COACH") | 4.3B | **v1.03** (2026-12-18) | **v2.05** | ⬆️ Due: new screens, single valve button, first-hold dimming fix, offline states (#133), network recovery (#134). Keeps the direct link to the valve node until [#124](https://github.com/gauthig/firefly-touch/issues/124) |
+| `bedroom_remote` ("BEDROOM") | 4.3B | **v1.02** (2026-12-18) | **v2.04** | ⬆️ Due: new screens, all-lights button, power screen, NO CONNECTION (#133). Needs the coach's network key in its sdkconfig |
+| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v1.02** (2026-12-18) | **v2.04** | ⬆️ Due: new climate, power and solar screens, valve buttons. Flash through the **UART** port |
+| Stool-room gateway | S3-RS485-CAN | **v1.2** (2026-12-18) | **v2.03** | ⬆️ Due: quiet start-up and network recovery (#134), battery Bluetooth time limit (#135). Own version in `gateway/main/gw_publish.h` |
+| Dump-valve node | S3-ETH-8DI-8RO | 2026-10-16 | *unversioned* | ⬆️ Due, **first**: the 50-day clock fault (#131). Until then, power-cycle it about once a month |
 | `hvac_panel` ("HVAC") | 4.3B | **v1.00** (2026-09-07) | *retired* | Unplugged; the gateway has the thermostat link |
 | Basement Bluetooth proxy | classic ESP32 | *unversioned* | *retired* | Unplugged; its links are on the gateway |
 
@@ -264,7 +264,7 @@ Watch the boot log (`idf.py monitor`, exit with `Ctrl+]`). The panel announces
 its identity in the first lines:
 
 ```
-main: firefly-touch panel 'MID COACH' (index 0) v2.04
+main: firefly-touch panel 'MID COACH' (index 0) v2.05
 board_4_3b: display up: 800x480 RGB565, GT911 touch, LVGL on core 1
 main: RV-C source addr 0x80
 twai_tasks: RX/TX tasks running on core 0, source addr 0x80

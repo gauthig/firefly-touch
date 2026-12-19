@@ -14,10 +14,10 @@
  */
 esp_err_t state_manager_start(QueueHandle_t status_queue);
 
-/* Called by the RX task on every received frame (any DGN): bus liveness. */
+/* Called by the RX task on every frame from the G6: is the coach up. */
 void state_manager_note_rx(void);
 
-/* True if any frame was seen on the bus within the last 5 seconds. */
+/* True if the G6 was heard within the last 5 seconds (it sends every second). */
 bool state_manager_bus_healthy(void);
 
 /* Last known state for an instance; returns false if never reported. */

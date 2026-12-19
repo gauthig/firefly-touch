@@ -90,7 +90,7 @@ see `panels/REGISTRY.md`. Never reuse an index.
 ## Firmware version + the device-connect checklist
 
 Every display panel shows its version in the status bar between the panel
-name and the tank readout (`MID COACH v2.04`) and on
+name and the tank readout (`MID COACH v2.05`) and on
 the first line of the boot log. `main/firefly_version.h`:
 **MAJOR** is global (bump ⇒ every device is stale); **MINOR** is per panel
 (`PANEL_VERSION_MINOR` in `panels/<name>.h`) — devices are *expected* to sit
@@ -175,7 +175,7 @@ buttons and the feature flags; every flag and its default is documented in
 | Task           | Core | Prio | Role |
 |----------------|------|------|------|
 | `twai_rx`      | 0    | 12   | blocks on `twai_receive`, stamps bus liveness, sniffer logging, decodes `DC_DIMMER_STATUS_3`, posts to status queue |
-| `twai_tx`      | 0    | 11   | drains TX queue → `twai_transmit`; bus-off recovery. Nothing else ever blocks on the bus |
+| `twai_tx`      | 0    | 11   | drains TX queue → `twai_transmit`; checks the controller every second (`can_recovery`). Nothing else ever blocks on the bus |
 | `dgn_rx`       | 0    | 8    | (`PANEL_DGN_RX`) converts the gateway's custom DGNs (`main/dgn_rx.c`, host-tested `main/dgn_convert.c`) and calls `ui_on_battery_status()` / `_shore_power()` / `_solar_status()` / `_hvac_status()` / `_valve_status()` |
 | `espnow_rx`    | 0    | 10   | (panels with ESP-NOW) checks signatures, calls the registered callbacks |
 | `state_mgr`    | 0    | 9    | owns instance→{level,on} table; on change calls `ui_on_status()` under the LVGL lock, and the registered ESP-NOW status sink if any |
@@ -208,6 +208,7 @@ through the gateway as signed ESP-NOW frames.
   with `NAN` = not available; rounds to the nearest step and saturates, never
   wraps. Command decoders reject anything not exact. Host-tested (`host_test/`,
   `-lm`). Produced by `gateway/main/gw_publish.c`, read by `main/dgn_rx.c`.
+- `components/can_recovery` — pure C schedule for restarting a CAN controller that went bus-off.
 - `components/espnow_auth` — pure C signing, checking and replay protection for
   ESP-NOW frames (own SHA-256/HMAC, checked against the published vectors).
 - `components/board` — board bring-up: RGB timings, GT911, esp_lvgl_port
@@ -704,7 +705,7 @@ full comparison and reasoning.
 ## Instance map
 
 [docs/instance_map.yaml](docs/instance_map.yaml) is the full table, with what is confirmed on the
-bus. `main/ui/coach_lights.c` lists every light for the *N on* count and the all-lights button,
+bus. `main/ui/coach_lights.c` lists every light, inside first; the *N on* count and the all-lights buttons use the inside part,
 and a host test checks it against `PANEL_PLAN_LIGHTS` in `panels/main_cabinet.h`. ⚠️ A button must
 drive every instance of its fixture: the bathroom is 13 **and** 14 (#93). Unconfirmed instances
 and the unassigned stool-room accent (23): #125.
@@ -761,7 +762,7 @@ paint and never parse frames.
 | `ui_dashboard.c`, `ui_plan.c`, `ui_sections.c` | `main_cabinet`: home, floor plans, climate / power / solar. `ui_sections.c` also holds rules shared with the 4.3" panels |
 | `ui_tabs.c` | the 4.3" panels (`PANEL_HAS_TAB_BAR`): lights, tanks, climate, power, and the live tab bar |
 | `ui_valve_card.c` + `valve_tap.c` | dump-valve button; rules in pure C |
-| `climate_logic.c`, `coach_lights.c` | thermostat taps; every light in the coach. Pure C |
+| `climate_logic.c`, `coach_lights.c` | thermostat taps; the coach's lights, inside and outside. Pure C |
 | `ui_kit.h` | colours and small building blocks. Use these for anything new |
 
 Approved mockups: `docs/mockups/` (they predate the single valve button). The owner approves a
@@ -779,7 +780,7 @@ mockup before a redesign is coded.
 - **Backlight:** 120 s idle dims to 20 % (a tap still works); 300 s turns it off, and the first
   touch only wakes it. After that the panel is back on `PANEL_DEFAULT_SCREEN`. Not yet confirmed
   on the 7B, where the backlight line also controls the panel's DISP pin (#126).
-- **Lights tab** (`PANEL_HAS_LIGHT_SWEEP`): counts every light in the coach. Off/on goes out one
+- **Lights tab** (`PANEL_HAS_LIGHT_SWEEP`): counts every inside light. Off/on goes out one
   load at a time, 100 ms apart. Never send a burst to the G6.
 - **Buttons** show label text only. Lit background is the on-state; `PANEL_NIGHT_LIGHTS`
   (bedroom) uses an amber outline instead.
@@ -835,8 +836,7 @@ coaches and the 44W floor plan — keep its colour language if extending it).
   card). Every fixture is a normal `ui_dimmer_button`
   (`ui_dimmer_button_set_fixture()` restyles it), so tap, hold-to-ramp, the
   confirm/resend timer and the status-driven display are unchanged. Plan
-  screens are appended to `s_screens[]`, so status sweeps reach them, and the
-  ALL LIGHTS sweep list includes `PANEL_PLAN_LIGHTS`. Coordinates were
+  screens are appended to `s_screens[]`, so status sweeps reach them. Coordinates were
   converted from the mockup's SVG by a throwaway script; edit the header
   directly now.
 - **Tanks screen** is `ui_tanks_build()`: per-tank colours, warn levels on GREY/BLACK, and
@@ -854,62 +854,33 @@ coaches and the 44W floor plan — keep its colour language if extending it).
 - The simulator's `section:` tap only matches **clickable** parents now —
   the dashboard has card titles ("TANKS", "CLIMATE") identical to its tiles.
 
-## Light master (main_cabinet's MASTER)
+## All lights (#132)
 
-**The panel sends exactly what the coach's own rocker sends** (bus-confirmed
-2026-08-28, implemented and coach-verified the same day). The factory
-"ON / LIGHT MASTER / OFF" rocker (source `0x9F`) sends **six ordinary
-`DC_DIMMER_COMMAND_2` frames**, one per group `0x84`–`0x89`, each addressed to
-**instance `0xFF`** (all):
+**All lights = INSIDE lights, on every panel** (owner's decision 2026-12-19): MASTER and ALL LIGHTS on
+`main_cabinet`, the lights tab on the 4.3" panels, and the *N on* count. The list is
+`main/ui/coach_lights.c`; awnings, porch, under-slide, cargo, hitch/patio and motion are left out.
 
-- **off** — `FF <grp> 00 06 FF 00 FF FF`, command `0x06` =
-  `RVC_DIMMER_CMD_MEMORY_OFF`: off, *remembering* each load's level.
-- **on** — `FF <grp> FB 00 FF 00 FF FF`, command `0x00` = SET_LEVEL with
-  level `0xFB` (251), the RV-C "restore remembered level" value — not a
-  brightness, the normal range is 0–200.
+- `light_sweep_start()` in `ui.c` sends one explicit ON (100 %) or OFF every 100 ms, then one recheck
+  pass. The direction comes from a fresh read; with no light heard yet it is OFF.
+- **The factory LIGHT MASTER rocker's group frames are no longer sent.** They are documented in
+  [docs/instance_map.yaml](docs/instance_map.yaml) → `light_master`. The encoder still passes
+  `RVC_LEVEL_RESTORE` (251) unclamped, and `host_test/test_rvc.c` still checks both frames.
 
-The G6 ACKs each one on `0x0E8FF`, which is **J1939 PGN 59392, the standard
-Acknowledgment PGN** — not the "unidentified proprietary DGN" the docs used to
-call it. Full capture and byte decode:
-[docs/instance_map.yaml](docs/instance_map.yaml) → `light_master`.
+## Missing data (#133)
 
-`master_apply()` in `main/ui/ui.c` replays those six frames per press. The
-groups live in `PANEL_MASTER_GROUPS` (`main/panel_config.h`) because they are
-a property of the **coach**, not of any one panel.
+- `link_ok()` in `ui.c`: a wired panel needs the G6's frames (`0x8F`, 5 s); `bedroom_remote` needs anything
+  from the gateway in 60 s. Lights then read "--" (`ui_dimmer_button_set_stale()`), never their last state.
+- Header order: valve not closed, NO CONNECTION, tank ≥ 89 %, VALVE CTRL OFFLINE, tanks.
+- `valve_seen_t` in `valve_tap.c`: `not_closed` latches until the valve is seen closed, through any silence.
+  OFFLINE when never heard applies only to `mid_coach`, which has its own link to the node.
 
-- **`RVC_LEVEL_RESTORE` (251) is a SENTINEL, not a brightness.** ⚠️ The
-  encoder clamps levels to `RVC_LEVEL_MAX` (200), and that clamp silently ate
-  251 the first time this shipped — master-on went out as `SET_LEVEL 200`,
-  i.e. "set every light in these groups to 100 %", which lit loads that had
-  been off and looked exactly like the old scene behaviour it replaced.
-  `rvc_encode_dc_dimmer_command_2()` now exempts the sentinels, and
-  `host_test/test_rvc.c` asserts both master frames byte-for-byte against the
-  captured ones. Any future sentinel above 200 needs adding to that exemption.
-- **Group addressing is plumbed separately from instance addressing.**
-  `bridge_enqueue_dimmer_group_cmd()` / `twai_enqueue_dimmer_group_cmd()` set
-  instance `0xFF` plus the group byte; `dimmer_cmd_msg_t` carries `group`.
-  ⚠️ That struct is **main-local** — `espnow_link` mirrors it with its own,
-  whose size is pinned by a `_Static_assert` — so this did not touch the
-  ESP-NOW wire format, and must not.
-- Displayed state is still "is any light on", refreshed at 1 Hz and **primed
-  at build time** — without priming, a tap in the first second after boot saw
-  a stale `false` and turned everything on while lights were already on.
-- The direction is decided in `panel_send_cb()` from a **fresh** read, not
-  from the widget's cached copy, for the same reason.
-- `PANEL_HAS_LIGHT_MASTER` (panel header) is checked against `PANEL_HAS_CAN`
-  in `panel_config.h`. The preprocessor cannot see inside `PANEL_BUTTONS[]`,
-  so the panel declares it. This replaced an older trick of testing for
-  `PANEL_MASTER_ON_COUNT`, which only worked while a scene list existed.
+## Bus recovery and quiet start (#134)
 
-⚠️ **Deliberately NOT belt-and-braces with the old state sweep on top.** The
-rocker is the reference behaviour, so replaying it is correct by
-construction; also sweeping would switch off loads *outside* these groups,
-which the factory master does not do.
-
-⚠️ **Pressing ON without a preceding OFF restores whatever the G6 last
-remembered**, which may be stale. That is inherent to the MEMORY_OFF/restore
-pair and the factory rocker behaves the same way — not a defect to "fix"
-without deciding what the alternative should be.
+- `components/can_recovery` (pure C, host-tested): bus-off retries at 1, 2, 5, 10, 30 s, then every 60 s
+  without end. Called at least once a second by both TX tasks. ⚠️ A quiet bus is never a fault.
+- The gateway transmits nothing until it has heard the G6 (`gw_can.c` `enqueue()`), because the main
+  switch powers everything at once.
+- ⚠️ 32-bit milliseconds wrap after 49.7 days: compare `now - start < window`, never `now < deadline`.
 
 ## Panels & source-address allocation
 
@@ -999,7 +970,7 @@ disagreement. Their advice is not approval: nothing changes until the owner says
 
 - **Fast lane, always runs** (~20 s total): `lint` (ruff + cppcheck over
   **every** component), `panels` (`check_panels.py`, and it emits the build
-  matrix), `host-tests` (13 pure-C suites under `-Werror`), and `secrets`.
+  matrix), `host-tests` (14 pure-C suites under `-Werror`), and `secrets`.
 - **Heavy lane, ~3–5 min per job**: the four panel builds, `gateway`, `proxy`
   and `valves`. Gated on the `changes` job, which skips them for a push that is
   **docs-only** (`*.md` / `docs/`) or a **merge commit** (its PR already

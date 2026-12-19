@@ -62,6 +62,10 @@ lv_obj_t *ui_dimmer_button_create(lv_obj_t *parent,
 void ui_dimmer_button_update(lv_obj_t *btn, uint8_t instance,
                              uint8_t level, bool on);
 
+/* A light with no news: drawn as off, and "--" where the tile has words. The
+ * last state is kept and comes back with stale = false. Lights only. */
+void ui_dimmer_button_set_stale(lv_obj_t *btn, bool stale);
+
 /*
  * Feed a tank-level update for one TANK_STATUS instance. No-op unless this
  * widget is a PANEL_BTN_TANK_LEVEL watching that instance. valid=false shows

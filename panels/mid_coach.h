@@ -22,10 +22,11 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 4   /* 1.01: GREY/BLACK valve controls driven by the valve node's sensors (#64)
+#define PANEL_VERSION_MINOR 5   /* 1.01: GREY/BLACK valve controls driven by the valve node's sensors (#64)
                                  * 1.02: valve tap is a strict toggle on the sensed state
                                  * 1.03: battery/shore/solar from the gateway's DGNs on CAN (#115)
-                                 * 1.04: tab bar, all-coach light master, new tanks and power screens (#122) */
+                                 * 1.04: tab bar, all-coach light master, new tanks and power screens (#122)
+                                 * 2.05: inside-only all lights, offline states, CAN recovery (#131-#134) */
 
 /* Was the ESP-NOW bridge between the bus and the remote panels. Since #98
  * step B/C the GATEWAY bridges lights and thermostat with signed frames, and

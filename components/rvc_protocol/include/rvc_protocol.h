@@ -46,6 +46,11 @@ extern "C" {
  * value as RVC_FIELD_NA; spelled separately because it means "all", not
  * "unused". */
 #define RVC_INSTANCE_ALL 0xFFu
+
+/* The Firefly G6's own address on this coach. It sends a J1939 DM1 heartbeat
+ * every second (docs/BUS-SURVEY.md), so hearing it is how a node knows the
+ * coach is up. */
+#define RVC_SA_G6 0x8Fu
 /* 0xFF in a level/duration/group field means "no change / not used". */
 #define RVC_FIELD_NA    0xFFu
 

@@ -37,6 +37,10 @@ bool gw_can_send_dimmer(uint8_t instance, rvc_dimmer_cmd_t cmd, uint8_t level, u
 typedef void (*gw_can_status_cb_t)(uint8_t instance, uint8_t level, bool on, void *ctx);
 void gw_can_set_status_cb(gw_can_status_cb_t cb, void *ctx);
 
+/* True while the G6's heartbeat is arriving. Until it has been heard once,
+ * every send is refused (#134). */
+bool gw_can_g6_alive(void);
+
 /* Calls cb for every dimmer instance seen so far (the 30 s resync). */
 void gw_can_for_each_status(gw_can_status_cb_t cb, void *ctx);
 

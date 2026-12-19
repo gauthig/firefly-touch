@@ -46,14 +46,14 @@
 #include "ui_dashboard.h"
 #endif
 #if PANEL_HAS_TAB_BAR
-#include "coach_lights.h"
 #include "ui_tabs.h"
 #endif
 #if PANEL_HAS_NEW_SCREENS
+#include "coach_lights.h"
 #include "ui_kit.h"
 #include "ui_sections.h"
-#include "valve_tap.h"
 #endif
+#include "valve_tap.h"
 #if PANEL_PLAN_SCREEN_COUNT > 0
 #include "ui_plan.h"
 #endif
@@ -188,11 +188,9 @@ static uint32_t          s_solar_last_ms;
  * battery cache is on a panel with no battery section.
  */
 #define VALVE_COUNT 2
-#define VALVE_STALE_MS (3 * CONFIG_FIREFLY_VALVE_RESYNC_INTERVAL_MS)
+#define VALVE_STALE_MS (4 * CONFIG_FIREFLY_VALVE_RESYNC_INTERVAL_MS)
 #define VALVE_TIMER_MS 1000
-static uint8_t  s_valve_position[VALVE_COUNT];
-static bool     s_valve_seen[VALVE_COUNT];
-static uint32_t s_valve_last_ms[VALVE_COUNT];
+static valve_seen_t s_valve[VALVE_COUNT];
 
 #if PANEL_HAS_THERMOSTAT
 /* Thermostat cache. ui_on_hvac_status() only stores; hvac_status_timer_cb
@@ -270,6 +268,49 @@ static ui_screen_t s_screens[UI_SCREEN_COUNT];
 static uint8_t     s_active_screen;
 
 static void show_screen(uint8_t index);
+#endif
+
+/* ------------------------------------------------- is anything there ---- */
+
+#if PANEL_HAS_SCREEN_2
+/* Only the bridge talks to the valve node itself, so only there is never
+ * having heard from it worth reporting. */
+static uint8_t valve_pos(uint8_t v)
+{
+    return valve_seen_pos(&s_valve[v], lv_tick_get(), VALVE_STALE_MS,
+                          PANEL_HAS_VALVE_CONTROL && PANEL_IS_BRIDGE);
+}
+#endif
+
+/*
+ * A wired panel is connected while the G6 is heard on the bus. A wireless one
+ * has no bus: any status or reading from the gateway in the last minute counts
+ * (the gateway repeats the lights every 30 s). Written from several tasks;
+ * each is one aligned word.
+ */
+#if PANEL_HAS_NEW_SCREENS && !PANEL_HAS_CAN
+#define REMOTE_STALE_MS 60000
+static volatile bool     s_news_seen, s_light_seen;
+static volatile uint32_t s_news_ms, s_light_ms;
+#endif
+
+static void note_news(void)
+{
+#if PANEL_HAS_NEW_SCREENS && !PANEL_HAS_CAN
+    s_news_ms = lv_tick_get();
+    s_news_seen = true;
+#endif
+}
+
+#if PANEL_HAS_NEW_SCREENS
+static bool link_ok(void)
+{
+#if PANEL_HAS_CAN
+    return state_manager_bus_healthy();
+#else
+    return s_news_seen && (lv_tick_get() - s_news_ms) <= REMOTE_STALE_MS;
+#endif
+}
 #endif
 
 /* ------------------------------------------------------- backlight ------ */
@@ -396,16 +437,12 @@ static bool tank_level(uint8_t instance, uint8_t *pct)
 #endif
 
 #if PANEL_HAS_NEW_SCREENS
-static bool valve_seen_open(uint8_t v)
-{
-    return s_valve_seen[v] && s_valve_position[v] == VALVE_TAP_POS_OPEN &&
-           (lv_tick_get() - s_valve_last_ms[v]) <= VALVE_STALE_MS;
-}
-
 /*
- * The status bar's one-line alert: an open dump valve first, then whichever of
- * grey / black is fuller, by name and percentage. Either tank alone is enough;
- * one silent sensor must not hide a full tank.
+ * The status bar's one-line alert. First a dump valve last known not closed,
+ * which stays until the valve is seen closed, whatever goes silent. Then no
+ * connection, a full tank, a silent valve controller, and otherwise the fuller
+ * of grey and black, by name and percentage. Either tank alone is enough; one
+ * silent sensor must not hide a full tank.
  */
 static void tank_status_timer_cb(lv_timer_t *t)
 {
@@ -419,7 +456,8 @@ static void tank_status_timer_cb(lv_timer_t *t)
     const bool use_black = black_ok && (!grey_ok || black > grey);
     const uint8_t pct = use_black ? black : grey;
     const bool any = grey_ok || black_ok;
-    const bool open[VALVE_COUNT] = { valve_seen_open(0), valve_seen_open(1) };
+    const bool open[VALVE_COUNT] = { s_valve[0].not_closed, s_valve[1].not_closed };
+    const uint8_t pos[VALVE_COUNT] = { valve_pos(0), valve_pos(1) };
     const bool full = any && pct >= TANK_FULL_PCT;
 
     char buf[40];
@@ -430,8 +468,18 @@ static void tank_status_timer_cb(lv_timer_t *t)
     s_tank_blink_on = !s_tank_blink_on;
     if (open[0] || open[1]) {
         const char *which = open[0] ? "GREY VALVE" : "BLACK VALVE";
-        snprintf(buf, sizeof(buf), "%s OPEN", open[0] && open[1] ? "BOTH VALVES" : which);
+        const bool fault = pos[0] == VALVE_TAP_POS_FAULT || pos[1] == VALVE_TAP_POS_FAULT;
+        snprintf(buf, sizeof(buf), "%s %s", open[0] && open[1] ? "BOTH VALVES" : which,
+                 fault ? "NOT CLOSED" : "OPEN");
         color = dot = C_ERR;
+    } else if (!link_ok()) {
+        snprintf(buf, sizeof(buf), "NO CONNECTION");
+        color = C_WARN_TXT;
+        dot = C_WARN;
+    } else if (!full && (pos[0] == VALVE_TAP_POS_OFFLINE || pos[1] == VALVE_TAP_POS_OFFLINE)) {
+        snprintf(buf, sizeof(buf), "VALVE CTRL OFFLINE");
+        color = C_WARN_TXT;
+        dot = C_WARN;
     } else if (!any) {
         snprintf(buf, sizeof(buf), "Tanks --");
         color = dot = C_DIM;
@@ -767,6 +815,35 @@ static ui_power_data_t power_data(void)
 }
 #endif
 
+#if PANEL_HAS_NEW_SCREENS
+/* A light's last state is worth showing only while something still reports it.
+ * One light alone may go quiet: the G6 repeats only the ones that are on. */
+static bool lights_known(void)
+{
+#if !PANEL_HAS_CAN
+    if (s_light_seen && (lv_tick_get() - s_light_ms) > REMOTE_STALE_MS) {
+        return false;
+    }
+#endif
+    return link_ok();
+}
+
+static void lights_refresh(void)
+{
+    const bool known = lights_known();
+    for (uint8_t sc = 0; sc < UI_SCREEN_COUNT; sc++) {
+        for (uint32_t i = 0; i < s_screens[sc].count; i++) {
+            if (s_screens[sc].buttons[i] != NULL) {
+                ui_dimmer_button_set_stale(s_screens[sc].buttons[i], !known);
+            }
+        }
+    }
+#if PANEL_HAS_TAB_BAR
+    ui_tabs_lights_count(known && coach_lights_heard(), coach_lights_on());
+#endif
+}
+#endif
+
 #if PANEL_HAS_TAB_BAR
 static void tabs_timer_cb(lv_timer_t *t)
 {
@@ -777,10 +854,10 @@ static void tabs_timer_cb(lv_timer_t *t)
         d.tank_valid[i] = tank_level(tank_instance[i], &d.tank_pct[i]);
     }
     for (uint8_t v = 0; v < VALVE_COUNT; v++) {
-        d.valve_open[v] = valve_seen_open(v);
+        d.valve_open[v] = s_valve[v].not_closed;
     }
     ui_tabs_update(&d);
-    ui_tabs_lights_count(coach_lights_heard(), coach_lights_on());
+    lights_refresh();
 }
 #endif
 
@@ -799,6 +876,8 @@ static void dashboard_timer_cb(lv_timer_t *t)
         CONFIG_FIREFLY_EASYTOUCH_ZONE2_NAME,
     };
     static const uint8_t tank_instance[3] = { 0, 2, 1 };   /* fresh, grey, black */
+
+    lights_refresh();
 
     ui_dash_data_t d;
     memset(&d, 0, sizeof(d));
@@ -859,19 +938,19 @@ static void valve_status_timer_cb(lv_timer_t *t)
     (void)t;
 
     for (uint8_t v = 0; v < VALVE_COUNT; v++) {
-        const bool stale = !s_valve_seen[v] ||
-                           (lv_tick_get() - s_valve_last_ms[v]) > VALVE_STALE_MS;
+        const uint8_t pos = valve_pos(v);
+        const bool stale = pos == VALVE_TAP_POS_OFFLINE || pos == VALVE_TAP_POS_UNKNOWN;
 
         for (uint8_t sc = 0; sc < UI_SCREEN_COUNT; sc++) {
             for (uint32_t i = 0; i < s_screens[sc].count; i++) {
                 if (s_screens[sc].buttons[i] != NULL) {
                     ui_dimmer_button_update_valve(s_screens[sc].buttons[i], v,
-                                                  s_valve_position[v], stale);
+                                                  s_valve[v].pos, stale);
                 }
             }
         }
 #if PANEL_HAS_NEW_SCREENS
-        ui_valve_card_update(v, stale ? 0u : s_valve_position[v]);
+        ui_valve_card_update(v, pos);
 #endif
     }
 }
@@ -948,106 +1027,31 @@ static void show_screen(uint8_t index)
 }
 #endif
 
-/* --------------------------------------------------- light master ------- */
-
-/*
- * RV-C has no single all-lights command, but the coach's factory LIGHT
- * MASTER rocker does have a real mechanism, captured on the bus 2026-08-28:
- * group addressing. It sends one DC_DIMMER_COMMAND_2 per group to instance
- * 0xFF, across the groups in PANEL_MASTER_GROUPS. master_apply() below
- * replays exactly that, so the panel's MASTER and the coach's own rocker are
- * the same action.
- *
- * The button's DISPLAYED state is still derived locally — "is any light on",
- * from the state manager — which is why the guard below stays even though
- * actuation no longer reads that table.
- */
-
-/* The PANEL_HAS_LIGHT_MASTER / PANEL_HAS_CAN consistency check lives in
- * main/panel_config.h with the other panel-shape guards. */
-
-static void master_any_on_cb(uint8_t instance, uint8_t level, bool on, void *ctx)
-{
-    (void)instance;
-    (void)level;
-    if (on) {
-        *(bool *)ctx = true;
-    }
-}
-
-static bool master_any_light_on(void)
-{
-#if PANEL_HAS_TAB_BAR
-    /* Until a light has reported, off is the answer that can do no harm. */
-    (void)master_any_on_cb;
-    return !coach_lights_heard() || coach_lights_on() > 0;
-#else
-    bool any = false;
-    state_manager_for_each_known(master_any_on_cb, &any);
-    return any;
-#endif
-}
-
-/*
- * Drive every light exactly the way the coach's own LIGHT MASTER rocker
- * does: one DC_DIMMER_COMMAND_2 per group, addressed to instance 0xFF.
- *
- * OFF is MEMORY_OFF (command 0x06) at level 0 — off, but each load REMEMBERS
- * its level. ON is SET_LEVEL with RVC_LEVEL_RESTORE (251), which brings back
- * whatever each load remembered. That pairing is why a master-on restores the
- * lights that were lit at the brightness they had, and leaves the rest off.
- *
- * ⚠️ This replaced a synthesised master (state-manager sweep for off, a fixed
- * 100 % PANEL_MASTER_ON[] scene for on) once the rocker was finally sniffed —
- * see docs/instance_map.yaml -> light_master. The old version was NOT
- * equivalent: its ON lit loads that had been off and overrode remembered
- * brightness, and its OFF could only reach instances the panel had seen
- * report on, so a load quiet since boot stayed lit.
- *
- * Deliberately NOT belt-and-braces with the old sweep on top: the rocker is
- * the reference behaviour, so replaying it is correct by construction, while
- * also sweeping would switch off loads outside these groups — something the
- * factory master does not do.
- */
-static void master_apply(bool turn_on)
-{
-    static const uint8_t k_groups[] = PANEL_MASTER_GROUPS;
-
-    const rvc_dimmer_cmd_t cmd = turn_on ? RVC_DIMMER_CMD_SET_LEVEL
-                                         : RVC_DIMMER_CMD_MEMORY_OFF;
-    const uint8_t level = turn_on ? RVC_LEVEL_RESTORE : 0u;
-
-    for (uint32_t i = 0; i < sizeof(k_groups) / sizeof(k_groups[0]); i++) {
-        ESP_LOGI(TAG, "master %s: group 0x%02X", turn_on ? "on" : "off",
-                 (unsigned)k_groups[i]);
-        bridge_enqueue_dimmer_group_cmd(k_groups[i], cmd, level);
-    }
-}
+/* --------------------------------------------------- all lights --------- */
 
 #if PANEL_HAS_LIGHT_SWEEP
+/* Until a light has reported, off is the answer that can do no harm. */
+static bool any_light_on(void)
+{
+    return !lights_known() || !coach_lights_heard() || coach_lights_on() > 0;
+}
+
 /*
- * Sequential all-lights sweep (PANEL_BTN_LIGHT_SWEEP). Where master_apply()
- * replays the factory rocker's group frames in one shot, this walks every
- * DIMMER/SWITCH instance on the main grid and sends each an explicit ON or
- * OFF, one every SWEEP_STEP_MS, so the G6's dimmer engine is never asked to
- * act on a dozen loads in the same tick. A fresh tap while a sweep is
- * running restarts it in whatever direction the state now calls for.
+ * All lights on / off: the lights tab, MASTER and ALL LIGHTS all do this. It
+ * covers the INSIDE lights only (coach_lights.c, #132) and sends each an
+ * explicit ON or OFF, one every SWEEP_STEP_MS, so the G6's dimmer engine is
+ * never asked to act on a dozen loads in the same tick. A fresh tap while a
+ * sweep is running restarts it in whatever direction the state now calls for.
+ *
+ * MASTER used to replay the factory LIGHT MASTER rocker's group frames, which
+ * may reach outside lights. Those frames are in docs/instance_map.yaml ->
+ * light_master; the rocker itself works as it always did.
  */
 #define SWEEP_STEP_MS 100
 
-#if PANEL_PLAN_SCREEN_COUNT > 0
-#define SWEEP_DEFS_MAX (PANEL_BUTTON_COUNT + \
-                        sizeof(PANEL_PLAN_LIGHTS) / sizeof(PANEL_PLAN_LIGHTS[0]))
-#else
-#define SWEEP_DEFS_MAX PANEL_BUTTON_COUNT
-#endif
-#if PANEL_HAS_TAB_BAR
 #define SWEEP_RECHECK_MS 1500
 static uint8_t   s_sweep_list[COACH_LIGHTS_MAX_INSTANCES];
 static bool      s_sweep_again;   /* a second pass is still owed */
-#else
-static uint8_t   s_sweep_list[SWEEP_DEFS_MAX * PANEL_BTN_MAX_INSTANCES];
-#endif
 static uint16_t  s_sweep_len;
 static uint16_t  s_sweep_idx;
 static bool      s_sweep_on;
@@ -1056,7 +1060,6 @@ static lv_timer_t *s_sweep_timer;
 static void light_sweep_step_cb(lv_timer_t *t)
 {
     (void)t;
-#if PANEL_HAS_TAB_BAR
     /* 0 = a light someone has worked by hand since; see sweep_release(). */
     while (s_sweep_idx < s_sweep_len &&
            (s_sweep_list[s_sweep_idx] == 0u ||
@@ -1072,7 +1075,6 @@ static void light_sweep_step_cb(lv_timer_t *t)
         return;
     }
     lv_timer_set_period(s_sweep_timer, SWEEP_STEP_MS);
-#endif
     if (s_sweep_idx >= s_sweep_len) {
         lv_timer_delete(s_sweep_timer);
         s_sweep_timer = NULL;
@@ -1084,7 +1086,6 @@ static void light_sweep_step_cb(lv_timer_t *t)
                               RVC_LEVEL_MAX, RVC_FIELD_NA);
 }
 
-#if PANEL_HAS_TAB_BAR
 /* A light switched by hand during the sweep keeps what the hand chose. */
 static void sweep_release(const panel_btn_def_t *def)
 {
@@ -1096,43 +1097,11 @@ static void sweep_release(const panel_btn_def_t *def)
         }
     }
 }
-#endif
 
 static void light_sweep_start(bool turn_on)
 {
-    /* Rebuild the instance list every time: it is tiny and this keeps the
-     * grid layout the single source of truth for what "all lights" means. */
-#if PANEL_HAS_TAB_BAR
-    /* Every light in the coach, not just the ones on this panel. */
     s_sweep_len = coach_lights_list(s_sweep_list);
     s_sweep_again = true;
-#else
-    s_sweep_len = 0;
-    for (uint32_t i = 0; i < PANEL_BUTTON_COUNT; i++) {
-        const panel_btn_def_t *d = &PANEL_BUTTONS[i];
-        if (d->type != PANEL_BTN_DIMMER && d->type != PANEL_BTN_SWITCH) {
-            continue;
-        }
-        for (uint8_t j = 0; j < d->instance_count &&
-                            s_sweep_len < sizeof(s_sweep_list); j++) {
-            s_sweep_list[s_sweep_len++] = d->instances[j];
-        }
-    }
-#if PANEL_PLAN_SCREEN_COUNT > 0
-    /* The plan screens' lights are this panel's lights too (#119). */
-    for (uint32_t i = 0; i < sizeof(PANEL_PLAN_LIGHTS) / sizeof(PANEL_PLAN_LIGHTS[0]); i++) {
-        const panel_btn_def_t *d = &PANEL_PLAN_LIGHTS[i];
-        if (d->type != PANEL_BTN_DIMMER && d->type != PANEL_BTN_SWITCH) {
-            continue;
-        }
-        for (uint8_t j = 0; j < d->instance_count &&
-                            s_sweep_len < sizeof(s_sweep_list); j++) {
-            s_sweep_list[s_sweep_len++] = d->instances[j];
-        }
-    }
-#endif
-#endif /* PANEL_HAS_TAB_BAR */
-
     s_sweep_on = turn_on;
     s_sweep_idx = 0;
     if (s_sweep_timer != NULL) {
@@ -1142,12 +1111,11 @@ static void light_sweep_start(bool turn_on)
              turn_on ? "on" : "off", (unsigned)s_sweep_len, SWEEP_STEP_MS);
     s_sweep_timer = lv_timer_create(light_sweep_step_cb, SWEEP_STEP_MS, NULL);
 }
-#endif /* PANEL_HAS_LIGHT_SWEEP */
 
 static void master_timer_cb(lv_timer_t *t)
 {
     (void)t;
-    const bool any_on = master_any_light_on();
+    const bool any_on = lights_known() && coach_lights_on() > 0;
     if (s_master_btn != NULL) {
         ui_dimmer_button_update_master(s_master_btn, any_on);
     }
@@ -1155,6 +1123,7 @@ static void master_timer_cb(lv_timer_t *t)
         ui_dimmer_button_update_master(s_lightsweep_btn, any_on);
     }
 }
+#endif /* PANEL_HAS_LIGHT_SWEEP */
 
 /* ------------------------------------------------------- commands ------- */
 
@@ -1176,20 +1145,11 @@ static void panel_send_cb(const panel_btn_def_t *def, rvc_dimmer_cmd_t cmd,
 #endif
         return;
     }
-    if (def->type == PANEL_BTN_LIGHT_MASTER) {
-        /* Direction is decided HERE, from a fresh read of the state manager
-         * -- not from the widget's cached state, which the 1 Hz timer only
-         * refreshes after the fact. Without this, a tap in the first second
-         * after boot (before that timer has ever run) saw master_on == false
-         * and turned everything ON while lights were already on. */
-        master_apply(!master_any_light_on());
-        return;
-    }
 #if PANEL_HAS_LIGHT_SWEEP
-    if (def->type == PANEL_BTN_LIGHT_SWEEP) {
-        /* Same fresh-read rationale as MASTER above; the sweep itself is
-         * spaced out over the following second-ish. */
-        light_sweep_start(!master_any_light_on());
+    if (def->type == PANEL_BTN_LIGHT_MASTER || def->type == PANEL_BTN_LIGHT_SWEEP) {
+        /* Direction is decided here, from a fresh read -- not from the
+         * widget's copy, which the 1 Hz timer only refreshes afterwards. */
+        light_sweep_start(!any_light_on());
         return;
     }
 #endif
@@ -1225,7 +1185,7 @@ static void panel_send_cb(const panel_btn_def_t *def, rvc_dimmer_cmd_t cmd,
         level = RVC_LEVEL_MAX;
     }
 
-#if PANEL_HAS_TAB_BAR
+#if PANEL_HAS_LIGHT_SWEEP
     sweep_release(def);
 #endif
     for (uint8_t i = 0; i < def->instance_count; i++) {
@@ -1316,7 +1276,7 @@ static void tab_tapped(uint8_t screen)
         return;
     }
     s_tab_ms = lv_tick_get();
-    light_sweep_start(!master_any_light_on());
+    light_sweep_start(!any_light_on());
 }
 #endif
 
@@ -2022,10 +1982,12 @@ static void build_screen(void)
         lv_timer_create(valve_status_timer_cb, VALVE_TIMER_MS, NULL);
     }
 #endif
+#if PANEL_HAS_LIGHT_SWEEP
     if (s_master_btn != NULL || s_lightsweep_btn != NULL) {
         lv_timer_create(master_timer_cb, MASTER_TIMER_MS, NULL);
         master_timer_cb(NULL);   /* prime it; don't show "off" for a second */
     }
+#endif
 #if PANEL_HAS_SCREEN_2
     if (s_tank_status_label != NULL) {
         lv_timer_create(tank_status_timer_cb, TANK_STATUS_TIMER_MS, NULL);
@@ -2088,8 +2050,13 @@ void ui_init(void)
 
 void ui_on_status(uint8_t instance, uint8_t level, bool on)
 {
-#if PANEL_HAS_TAB_BAR
+    note_news();
+#if PANEL_HAS_NEW_SCREENS
     coach_lights_note(instance, on);   /* even before the screen is up */
+#if !PANEL_HAS_CAN
+    s_light_ms = lv_tick_get();
+    s_light_seen = true;
+#endif
 #endif
     if (!s_ui_ready) {
         return;
@@ -2111,7 +2078,7 @@ void ui_on_status(uint8_t instance, uint8_t level, bool on)
     }
 #endif
 #if PANEL_HAS_TAB_BAR
-    ui_tabs_lights_count(coach_lights_heard(), coach_lights_on());
+    ui_tabs_lights_count(lights_known() && coach_lights_heard(), coach_lights_on());
 #endif
     lvgl_port_unlock();
 }
@@ -2127,6 +2094,7 @@ void ui_on_shore_power(const ui_shore_power_t *sp)
     lvgl_port_lock(0);
     s_shore = *sp;
     s_shore_seen = true;
+    note_news();
     s_shore_last_ms = lv_tick_get();
     lvgl_port_unlock();
 }
@@ -2156,6 +2124,7 @@ void ui_on_battery_status(const ui_battery_pack_t *pack)
     };
     s_battery_online[i] = pack->online;
     s_battery_seen[i] = true;
+    note_news();
     s_battery_last_ms[i] = lv_tick_get();
     lvgl_port_unlock();
 #else
@@ -2174,6 +2143,7 @@ void ui_on_solar_status(const ui_solar_status_t *solar)
     lvgl_port_lock(0);
     s_solar = *solar;
     s_solar_seen = true;
+    note_news();
     s_solar_last_ms = lv_tick_get();
     lvgl_port_unlock();
 }
@@ -2188,9 +2158,8 @@ void ui_on_valve_status(const ui_valve_status_t *vs)
      * every dimmer button, the widget's visual state moves ONLY here, never
      * from the tap that requested it. */
     lvgl_port_lock(0);
-    s_valve_position[vs->valve] = vs->position;
-    s_valve_seen[vs->valve] = true;
-    s_valve_last_ms[vs->valve] = lv_tick_get();
+    valve_seen_note(&s_valve[vs->valve], vs->position, lv_tick_get());
+    note_news();
     lvgl_port_unlock();
 }
 
@@ -2208,6 +2177,7 @@ void ui_on_hvac_status(const easytouch_status_t *st, bool valid)
         s_hvac = *st;
         s_hvac_valid = true;
         s_hvac_seen = true;
+        note_news();
         s_hvac_last_ms = lv_tick_get();
     } else {
         s_hvac_valid = false;
@@ -2241,6 +2211,7 @@ void ui_on_tank_status(uint8_t instance, uint8_t percent, bool valid)
         }
     }
 #endif
+    note_news();
 #if PANEL_HAS_TAB_BAR && !PANEL_HAS_CAN
     if (instance < TANK_SLOTS) {
         s_tank_rx[instance].pct = percent;

@@ -574,7 +574,7 @@ static void broadcast_solar(void)
 static void broadcast_hvac(void)
 {
     static easytouch_status_t st;   /* large: keep it off the task stack */
-    if (!easytouch_client_get_status(&st)) {
+    if (!easytouch_client_get_status(&st) || !easytouch_client_healthy()) {
         return;
     }
     for (uint8_t z = 0; z < EASYTOUCH_MAX_ZONES; z++) {

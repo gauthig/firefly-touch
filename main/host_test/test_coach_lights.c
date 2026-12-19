@@ -1,6 +1,6 @@
 /*
- * Host test for main/ui/coach_lights.c: the count and the master cover every
- * light in the coach, once each.
+ * Host test for main/ui/coach_lights.c: the count and the all-lights buttons
+ * cover every inside light once, and no outside light.
  *
  *   gcc -Wall -Wextra -Werror -Istubs -I../ui -I../../panels \
  *       -I../../components/ui_common/include ../ui/coach_lights.c \
@@ -17,28 +17,54 @@
 #pragma GCC diagnostic ignored "-Wunused-const-variable"
 #include "main_cabinet.h"
 
+static bool listed(const uint8_t *list, uint8_t n, uint8_t inst)
+{
+    for (uint8_t k = 0; k < n; k++) {
+        if (list[k] == inst) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* main_cabinet's plan screen 0 is inside, screen 1 outside. */
+static bool inside_on_plan(unsigned light)
+{
+    for (unsigned i = 0; i < sizeof(PANEL_PLAN_ITEMS) / sizeof(PANEL_PLAN_ITEMS[0]); i++) {
+        if (PANEL_PLAN_ITEMS[i].light == light) {
+            return PANEL_PLAN_ITEMS[i].screen == 0;
+        }
+    }
+    assert(!"a light that is on no plan");
+    return false;
+}
+
 static void test_matches_main_cabinet(void)
 {
     uint8_t list[COACH_LIGHTS_MAX_INSTANCES];
     const uint8_t n = coach_lights_list(list);
-    unsigned instances = 0, lights = 0;
+    unsigned instances = 0, lights = 0, outside = 0;
 
     for (unsigned i = 0; i < sizeof(PANEL_PLAN_LIGHTS) / sizeof(PANEL_PLAN_LIGHTS[0]); i++) {
         const panel_btn_def_t *d = &PANEL_PLAN_LIGHTS[i];
         if (d->type != PANEL_BTN_DIMMER && d->type != PANEL_BTN_SWITCH) {
             continue;
         }
-        lights++;
+        const bool inside = inside_on_plan(i);
+        lights += inside ? 1u : 0u;
         for (uint8_t j = 0; j < d->instance_count; j++) {
-            bool found = false;
-            for (uint8_t k = 0; k < n; k++) {
-                found = found || list[k] == d->instances[j];
-            }
-            assert(found);
-            instances++;
+            assert(listed(list, n, d->instances[j]) == inside);
+            instances += inside ? 1u : 0u;
+            outside += inside ? 0u : 1u;
+            /* Known either way, but an outside light never counts. */
+            const uint8_t before = coach_lights_on();
+            coach_lights_note(d->instances[j], true);
+            assert(coach_lights_is_on(d->instances[j]));
+            assert(inside || coach_lights_on() == before);
+            coach_lights_note(d->instances[j], false);
         }
     }
-    assert(instances == n);
+    assert(instances == n && outside == 8);
 
     /* All on counts main_cabinet's lights, not instances. */
     for (uint8_t k = 0; k < n; k++) {

@@ -35,19 +35,51 @@ static esp_err_t tca9554_read_reg(uint8_t reg, uint8_t *value_out)
     return i2c_master_transmit_receive(s_tca9554, &reg, 1, value_out, 1, 100);
 }
 
+/* Writes "everything off" and reads the chip's output register back. */
+static esp_err_t write_off_verified(void)
+{
+    esp_err_t err = tca9554_write_reg(TCA9554_REG_OUTPUT, VALVE_MASK_ALL_OFF);
+    uint8_t readback = 0xFFu;
+    if (err == ESP_OK) {
+        err = tca9554_read_reg(TCA9554_REG_OUTPUT, &readback);
+    }
+    if (err == ESP_OK && readback != VALVE_MASK_ALL_OFF) {
+        err = ESP_ERR_INVALID_RESPONSE;
+    }
+    return err;
+}
+
+/*
+ * Independent of whatever the driving task believes it's doing --
+ * DRAINMASTER-VALVES.md §7 Rule 3. Re-arms itself until the chip confirms the
+ * relays are off: a single failed write must not leave a motor powered.
+ */
 static void watchdog_cb(void *arg)
 {
     (void)arg;
-    /* Independent of whatever the driving task believes it's doing —
-     * DRAINMASTER-VALVES.md §7 Rule 3. Errors here are logged, not
-     * propagated: there is no caller to return them to from a timer
-     * callback, and the log line itself is the important part. */
-    ESP_LOGW(TAG, "watchdog: %u ms ceiling reached, releasing relays",
-             (unsigned)VALVE_DRIVE_CEILING_MS);
-    esp_err_t err = tca9554_write_reg(TCA9554_REG_OUTPUT, VALVE_MASK_ALL_OFF);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "watchdog: relay release write failed: %s", esp_err_to_name(err));
+    static uint32_t s_failures;
+    const esp_err_t err = write_off_verified();
+    if (err == ESP_OK) {
+        ESP_LOGW(TAG, "watchdog: relays released (after %u failed tries)", (unsigned)s_failures);
+        s_failures = 0;
+        return;
     }
+    if (s_failures++ % 50u == 0u) {
+        ESP_LOGE(TAG, "watchdog: relay release failed: %s -- retrying", esp_err_to_name(err));
+    }
+    esp_timer_start_once(s_watchdog, (uint64_t)VALVE_RELEASE_RETRY_MS * 1000u);
+}
+
+/* All relays off. If the chip does not confirm it, the timer keeps trying. */
+static esp_err_t force_off(void)
+{
+    const esp_err_t err = write_off_verified();
+    esp_timer_stop(s_watchdog);   /* idempotent if already stopped */
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "relay release failed: %s -- retrying", esp_err_to_name(err));
+        esp_timer_start_once(s_watchdog, (uint64_t)VALVE_RELEASE_RETRY_MS * 1000u);
+    }
+    return err;
 }
 
 esp_err_t valve_control_driver_init(i2c_master_bus_handle_t bus)
@@ -105,23 +137,32 @@ esp_err_t valve_control_apply(uint8_t mask)
 {
     if (!valve_mask_is_safe(mask)) {
         ESP_LOGE(TAG, "interlock: refused mask 0x%02x", mask);
-        tca9554_write_reg(TCA9554_REG_OUTPUT, VALVE_MASK_ALL_OFF);
-        esp_timer_stop(s_watchdog); /* idempotent if already stopped */
+        force_off();
         return ESP_ERR_INVALID_ARG;
     }
+    if (mask == VALVE_MASK_ALL_OFF) {
+        return force_off();
+    }
 
-    esp_err_t err = tca9554_write_reg(TCA9554_REG_OUTPUT, mask);
+    /* The cut-off is armed BEFORE the relays are energized: the chip can take
+     * a write and still report an error, and the motor must never run without
+     * the timer (#131). */
+    esp_timer_stop(s_watchdog);
+    esp_err_t err = esp_timer_start_once(s_watchdog, (uint64_t)VALVE_DRIVE_CEILING_MS * 1000u);
     if (err != ESP_OK) {
+        force_off();
         return err;
     }
-
-    /* Rearm cleanly on every apply rather than assuming the previous timer
-     * ran to completion or was never started. */
-    esp_timer_stop(s_watchdog);
-    if (mask != VALVE_MASK_ALL_OFF) {
-        return esp_timer_start_once(s_watchdog, (uint64_t)VALVE_DRIVE_CEILING_MS * 1000u);
+    err = tca9554_write_reg(TCA9554_REG_OUTPUT, mask);
+    if (err == ESP_OK) {
+        /* After the output, never before: a chip that reset by itself has every
+         * pin an input and its output register at 0xFF. */
+        err = tca9554_write_reg(TCA9554_REG_CONFIG, 0x00u);
     }
-    return ESP_OK;
+    if (err != ESP_OK) {
+        force_off();
+    }
+    return err;
 }
 
 esp_err_t valve_control_release_all(void)

@@ -168,7 +168,6 @@ async function start(name) {
     js_backlight: p => canvas.parentElement.classList.toggle('off', p === 0),
     /* Answer after the call returns, as a bus would. */
     js_dimmer: (i, c, l) => later(30, () => dimmer(i, c, l)),
-    js_group: (g, c, l) => { if (g === 0x84) later(60, () => { for (const i of lights.keys()) dimmer(i, c, l); }); },
     js_valve: (v, a) => moveValve(v, a === 1),
     js_hvac: hvac,
     js_sin: Math.sin,
@@ -200,7 +199,7 @@ try {
   panels.push(...await Promise.all(NAMES.map(start)));
   labels();
   for (const [i, l] of lights) sendLight(i, l);
-  const readings = () => { sendTanks(); sendValves(); sendPower(); };
+  const readings = () => { for (const [i, l] of lights) sendLight(i, l); sendTanks(); sendValves(); sendPower(); };
   readings();
   sendZones();
   for (const el of document.querySelectorAll('.coach input, .coach select'))

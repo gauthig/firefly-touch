@@ -36,7 +36,7 @@ static bool    s_tank_valid[256];
 
 bool state_manager_bus_healthy(void)
 {
-    return true;
+    return getenv("SIM_LOST") == NULL;
 }
 
 bool espnow_link_healthy(void)
@@ -132,49 +132,6 @@ bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
                                uint8_t level, uint8_t duration)
 {
     return twai_enqueue_dimmer_cmd(instance, cmd, level, duration);
-}
-
-/*
- * Group-addressed command, as the LIGHT MASTER button sends. The real G6
- * expands one of these into a status frame per load in the group; there are
- * no real groups here, so the fake bus applies it to every instance it has
- * ever seen — which is what makes the master button's own state readout
- * behave in the simulator.
- *
- * MEMORY_OFF / RVC_LEVEL_RESTORE are honoured rather than flattened to
- * off/100 %, because remembering the level is the whole point of the pair
- * and a sim that ignored it would hide a regression in exactly the thing
- * this feature exists for.
- */
-bool bridge_enqueue_dimmer_group_cmd(uint8_t group, rvc_dimmer_cmd_t cmd,
-                                     uint8_t level)
-{
-    printf("[sim] group 0x%02X cmd=%u level=%u\n", group, cmd, level);
-    for (unsigned inst = 0; inst < 256; inst++) {
-        /* "Known" has to include a load that MEMORY_OFF just zeroed, or the
-         * restore half of the cycle would never find it again — note this is
-         * deliberately a looser test than the one for_each_known() uses. */
-        if (s_level[inst] == 0 && !s_on[inst] && s_memory[inst] == 0) {
-            continue;
-        }
-        if (cmd == RVC_DIMMER_CMD_MEMORY_OFF) {
-            if (s_on[inst]) {
-                s_memory[inst] = s_level[inst];   /* remember for the restore */
-            }
-            s_level[inst] = 0;
-            s_on[inst] = false;
-        } else if (level == RVC_LEVEL_RESTORE) {
-            if (s_memory[inst] > 0) {
-                s_level[inst] = s_memory[inst];
-                s_on[inst] = true;
-            }
-        } else {
-            s_level[inst] = level;
-            s_on[inst] = level > 0;
-        }
-        ui_on_status((uint8_t)inst, s_level[inst], s_on[inst]);
-    }
-    return true;
 }
 
 /* Sweeps fake TANK_STATUS readings so the wave gauges and the header's
@@ -488,6 +445,17 @@ static bool valve_silent(void)
     return e != NULL && e[0] == '1';
 }
 
+static uint8_t s_valve_pos[2];
+
+static void valve_resync_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    for (uint8_t v = 0; v < 2; v++) {
+        const ui_valve_status_t vs = { .valve = v, .position = s_valve_pos[v] };
+        ui_on_valve_status(&vs);
+    }
+}
+
 bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
 {
     if (valve >= 2) {
@@ -502,15 +470,29 @@ bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
         .position = (action == 1u /* BRIDGE_VALVE_ACTION_OPEN */) ? 2u /* OPEN */
                                                                   : 1u /* CLOSED */,
     };
+    s_valve_pos[valve] = vs.position;
     printf("[valve] %s valve %u\n", vs.position == 2u ? "OPEN" : "CLOSE", valve);
     ui_on_valve_status(&vs);
     return true;
 }
 #endif /* PANEL_HAS_VALVE_CONTROL */
 
+/* The gateway repeats the lights every 30 s; the wireless panel relies on it. */
+static void light_resync_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    for (unsigned i = 13; i <= 46; i++) {   /* the coach's light instances */
+        ui_on_status((uint8_t)i, s_level[i], s_on[i]);
+    }
+}
+
 /* Called from main_sim to make the screen look alive at startup. */
 void sim_seed_demo_state(void)
 {
+    /* SIM_LOST=1: nothing is heard, so every readout must say so. */
+    if (getenv("SIM_LOST") != NULL) {
+        return;
+    }
     const struct { uint8_t inst, lvl; } seed[] = {
         { 25, 150 }, { 33, 200 }, { 30, 120 }, { 31, 120 },
     };
@@ -521,11 +503,7 @@ void sim_seed_demo_state(void)
         ui_on_status(seed[i].inst, seed[i].lvl, true);
     }
 
-    /* SIM_LOST=1: nothing is heard, so every readout must say so. */
-    if (getenv("SIM_LOST") != NULL) {
-        return;
-    }
-
+    lv_timer_create(light_resync_timer_cb, 30000, NULL);
     lv_timer_create(tank_sweep_timer_cb, 500, NULL);
     lv_timer_create(battery_sweep_timer_cb, 500, NULL);
     lv_timer_create(shore_power_timer_cb, 500, NULL);
@@ -539,8 +517,15 @@ void sim_seed_demo_state(void)
      * instead of stale/unknown, matching the valve node's assume-closed
      * boot default. */
     for (uint8_t v = 0; v < 2 && !valve_silent(); v++) {
-        const ui_valve_status_t vs = { .valve = v, .position = 1u /* CLOSED */ };
+        /* SIM_VALVE_POS=<0|1|2> pins the grey one: 0 is a close that failed. */
+        const char *pin = getenv("SIM_VALVE_POS");
+        s_valve_pos[v] = pin != NULL && v == 0 ? (uint8_t)atoi(pin) : 1u /* CLOSED */;
+        const ui_valve_status_t vs = { .valve = v, .position = s_valve_pos[v] };
         ui_on_valve_status(&vs);
+    }
+    /* The node repeats its status every 15 s; SIM_VALVE_DIES=1 stops that. */
+    if (!valve_silent() && getenv("SIM_VALVE_DIES") == NULL) {
+        lv_timer_create(valve_resync_timer_cb, 15000, NULL);
     }
 #endif
 }
