@@ -49,6 +49,7 @@ file plus:
 | [CHANGELOG.md](CHANGELOG.md) | one section per release, newest first |
 | [SECURITY.md](SECURITY.md) | how each link is protected, known weaknesses, upstream advisories |
 | [docs/RVC-CUSTOM-DGNS.md](docs/RVC-CUSTOM-DGNS.md) | the gateway's own messages on the bus |
+| [docs/AGENTS.md](docs/AGENTS.md) | the specialist agents: what to type and when |
 
 ⚠️ A change that **adds a node, moves a subsystem between nodes, or changes
 what a screen shows** is not done until that sweep is done — including the

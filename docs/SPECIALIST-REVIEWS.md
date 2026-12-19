@@ -11,16 +11,9 @@ Both only read and propose. Neither outranks the other, and the owner decides.
 
 ## Asking for a review
 
-In a Claude Code session in this repository, ask in plain words:
+What to type, when to use which agent, and examples: **[AGENTS.md](AGENTS.md)**.
 
-> Have the gui-ux-expert review the bedroom climate screen.
-
-> Ask the software-systems-architect whether the gateway can also log to flash.
-
-> Run a specialist review of the dump-valve controls.
-
-"A specialist review" means both agents and the procedure below. You can also pick one with
-`@agent-gui-ux-expert` or `@agent-software-systems-architect`.
+"A specialist review" means both agents and the procedure below.
 
 ## Procedure for the lead
 

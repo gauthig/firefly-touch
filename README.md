@@ -118,6 +118,7 @@ firefly-touch/
 │   └── ui_common/         # theme and shared widgets
 ├── sim/                   # PC simulator; sim/web/ is the browser version
 ├── tools/                 # registry check, survey capture, digit font
+├── .claude/agents/        # two AI reviewers, see docs/AGENTS.md
 ├── docs/                  # see below
 └── CLAUDE.md              # working notes: design rules, pinout, hard-won lessons
 ```
@@ -133,6 +134,7 @@ firefly-touch/
 | [docs/EASYTOUCH-THERMOSTAT.md](docs/EASYTOUCH-THERMOSTAT.md) | thermostat Bluetooth protocol |
 | [docs/BUS-SURVEY.md](docs/BUS-SURVEY.md) | what is on this coach's bus, and the test that the G6 ignores our messages |
 | [docs/instance_map.yaml](docs/instance_map.yaml) | every light and its RV-C instance |
+| [docs/AGENTS.md](docs/AGENTS.md) | the two AI reviewers: what to type and when |
 
 ## Toolchain setup
 
@@ -227,6 +229,20 @@ There is a `host_test/` in `bus_survey`, `easytouch`, `espnow_auth`, `firefly_dg
 `main`. The exact command for each is in
 [the CI workflow](.github/workflows/build.yml), which runs them all on every push.
 Messages captured from the real devices are part of the tests.
+
+## Ask the specialist agents
+
+Two AI reviewers come with this repository: a **screen design expert** and a **software and systems
+architect**. They read and advise; they can't change anything. Open the folder in
+[Claude Code](https://code.claude.com/docs) and type, for example:
+
+| Type this | When |
+|---|---|
+| Run a specialist review of the dump-valve controls | new features, redesigns, anything about safety, before a release |
+| Have the gui-ux-expert review the bedroom climate screen | a screen is confusing, or before approving a design |
+| Ask the software-systems-architect whether this idea fits in memory | before building something, or after a strange fault |
+
+📖 All the commands, more examples and what you get back: **[docs/AGENTS.md](docs/AGENTS.md)**
 
 ## Releases
 
