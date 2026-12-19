@@ -446,9 +446,8 @@ after 49.7 days of uptime and could then refuse every command until a power cycl
 
 ## 8. Panel side
 
-`mid_coach` controls the valves. `main_cabinet` has the same buttons and sends its commands on the RV-C
-bus (`0FFCE`), but **nothing acts on those until the valves move to the gateway**
-([#124](https://github.com/gauthig/firefly-touch/issues/124)). Screens:
+`mid_coach` and `main_cabinet` control the valves. They send a command on the RV-C bus (`0FFCE`) and the
+gateway passes it to the valve node ([#124](https://github.com/gauthig/firefly-touch/issues/124)). Screens:
 [SCREENS.md](SCREENS.md#dump-valves).
 
 Each valve has **one button, which offers the opposite of what the sensor reads** (v2; before that it was
@@ -471,9 +470,14 @@ how a part-open valve finishes opening.
 
 ### The radio link
 
-`mid_coach` and the valve node share an older, paired ESP-NOW link with its own 3-byte message. It also
-accepts unsigned commands, a known weakness described in [SECURITY.md](../SECURITY.md). #124 moves it to
-signed messages through the gateway.
+The gateway and the valve node exchange signed ESP-NOW messages, and the node ignores anything unsigned.
+Radio messages get lost, so (`components/valve_relay`, host-tested):
+
+- Each command has a number. The gateway repeats it every 150 ms until a status with that number comes
+  back, for 1.5 s at most. After that the command is dropped, so a valve never moves long after the tap.
+- The node **acts on a number once** and answers every copy.
+- A newer command replaces the older one at once, so a late OPEN can't undo a CLOSE.
+- After 45 s without a report the gateway tells the panels the node is offline.
 
 ---
 
@@ -552,11 +556,10 @@ the real valve. The v1.02 toggle was then confirmed on **both** valves.
 - [ ] Per-channel screw order (`NO`/`COM`/`NC`) — confirm with a meter on
       arrival, then annotate this doc
 - [ ] Buzzer GPIO — not in the wiki pin table, pull from the vendor demo
-- [x] ~~ESP-NOW valve command frame~~ — own 3-byte frame, types 5/6
-- [x] ~~Second unicast peer support in `espnow_link`~~ — `espnow_link_add_valve_peer()`
+- [x] ~~ESP-NOW valve command frame~~ — signed, types 5/6
 - [ ] **A valve did not open from the panel** (2026-12-13): the cause is not known —
       [#123](https://github.com/gauthig/firefly-touch/issues/123)
-- [ ] Valves through the gateway, so `main_cabinet` can use them —
+- [ ] Valves through the gateway: written, **not yet tried with the valve node** —
       [#124](https://github.com/gauthig/firefly-touch/issues/124)
 - [x] ~~Exercise the v1.02 toggle on both valves from the panel~~ — confirmed 2026-10-16
 

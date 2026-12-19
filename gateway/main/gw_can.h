@@ -52,5 +52,9 @@ void gw_can_for_each_tank(gw_can_tank_cb_t cb, void *ctx);
 typedef void (*gw_can_hvac_cmd_cb_t)(const fdgn_hvac_cmd_t *cmd, uint8_t source_addr, void *ctx);
 void gw_can_set_hvac_cmd_cb(gw_can_hvac_cmd_cb_t cb, void *ctx);
 
+/* Called (from can_rx) for each valid 0FFCE dump-valve command. */
+typedef void (*gw_can_valve_cmd_cb_t)(const fdgn_valve_cmd_t *cmd, uint8_t source_addr, void *ctx);
+void gw_can_set_valve_cmd_cb(gw_can_valve_cmd_cb_t cb, void *ctx);
+
 /* One-shot log of bus state, our TX counters and the survey table. */
 void gw_can_report(void);

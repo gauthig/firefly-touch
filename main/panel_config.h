@@ -350,21 +350,15 @@
 
 /*
  * PANEL_HAS_VALVE_CONTROL 1 = this panel commands the DrainMaster dump
- * valves. A bridge panel (mid_coach) reaches the valve node (valves/) over
- * its own second ESP-NOW peer; a CAN-only panel (main_cabinet, #121) sends
- * the gateway's valve-command DGN 0FFCE and reads 0FFCD. Declared rather than inferred, same reason as PANEL_HAS_LIGHT_MASTER
- * -- the preprocessor cannot look inside PANEL_BUTTONS[] to see whether one
- * is there, and main.c's peer setup needs to know at compile time.
- *
- * The gateway does not act on 0FFCE until epic #98 step E, so on a CAN-only
- * panel the commands go out and nothing answers -- the tanks screen says so.
+ * valves: it sends the gateway's valve-command DGN 0FFCE and reads 0FFCD
+ * (#124). The gateway talks to the valve node (valves/).
  */
 #ifndef PANEL_HAS_VALVE_CONTROL
 #define PANEL_HAS_VALVE_CONTROL 0
 #endif
 
-#if PANEL_HAS_VALVE_CONTROL && !PANEL_IS_BRIDGE && !PANEL_DGN_RX
-#error "PANEL_HAS_VALVE_CONTROL needs PANEL_IS_BRIDGE (ESP-NOW valve peer) or PANEL_DGN_RX (the gateway's valve DGNs)"
+#if PANEL_HAS_VALVE_CONTROL && !PANEL_DGN_RX
+#error "PANEL_HAS_VALVE_CONTROL needs PANEL_DGN_RX (the gateway's valve DGNs)"
 #endif
 
 /*

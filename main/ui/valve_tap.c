@@ -6,15 +6,19 @@
 void valve_seen_note(valve_seen_t *s, uint8_t wire_pos, uint32_t now_ms)
 {
     s->seen = true;
+    s->lost = false;
     s->pos = wire_pos;
     s->ms = now_ms;
     s->not_closed = wire_pos != VALVE_TAP_POS_CLOSED;
 }
 
-uint8_t valve_seen_pos(const valve_seen_t *s, uint32_t now_ms, uint32_t stale_ms, bool expected)
+uint8_t valve_seen_pos(const valve_seen_t *s, uint32_t now_ms, uint32_t stale_ms)
 {
+    if (s->lost) {
+        return VALVE_TAP_POS_OFFLINE;
+    }
     if (!s->seen) {
-        return expected && now_ms > stale_ms ? VALVE_TAP_POS_OFFLINE : VALVE_TAP_POS_UNKNOWN;
+        return VALVE_TAP_POS_UNKNOWN;
     }
     if (now_ms - s->ms > stale_ms) {
         return VALVE_TAP_POS_OFFLINE;

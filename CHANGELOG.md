@@ -5,15 +5,26 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
-⚠️ Built and checked with host tests and the simulator. **Not yet run on any device.**
+⚠️ Built and checked with host tests and the simulator. Only the gateway has run on the coach so far.
 
 | Device | Version |
 |---|---|
-| `mid_coach` | v2.05 |
-| `bedroom_remote` | v2.04 |
-| `main_cabinet` | v2.04 |
-| Gateway | v2.03 |
+| `mid_coach` | v2.06 |
+| `bedroom_remote` | v2.05 |
+| `main_cabinet` | v2.05 |
+| Gateway | v2.04 |
 | Valve node | unversioned, needs reflashing |
+
+### Added
+
+- **Dump valves through the gateway** (#124), from `mid_coach` and `main_cabinet`. Lost radio messages are sent
+  again for up to 1.5 seconds, and the valve acts once.
+- **`bedroom_remote` shows an open dump valve** in its header.
+
+### Security
+
+- **Valve commands exist only as signed messages**, and the gateway no longer sends or accepts the old unsigned
+  ones (#124, #129). The valve node is open to them until it is reflashed.
 
 ### Fixed
 
@@ -26,6 +37,7 @@ Notable changes to firefly-touch. Format follows
 
 ### Changed
 
+- **`mid_coach` runs without Wi-Fi.** It had it only for the valve link.
 - **All lights means inside lights only** (#132), on every panel, for on, off and the *N on* count. MASTER on
   `main_cabinet` no longer repeats the factory rocker, so on is now full brightness, not the remembered level.
 - **Missing data is shown as missing** (#133): NO CONNECTION, VALVE CTRL OFFLINE, "--" on lights and tanks, and

@@ -128,6 +128,9 @@ typedef struct {
  */
 void ui_on_valve_status(const ui_valve_status_t *vs);
 
+/* The gateway no longer hears the valve node: shown as offline at once. */
+void ui_on_valve_lost(uint8_t valve);
+
 /*
  * Push the EasyTouch thermostat reading from the on-panel BLE client
  * (components/easytouch) into the UI. Unlike the shore/battery/solar

@@ -66,11 +66,11 @@ machine setup* below.
 
 | Device | Board | Last validated | Recommended | Notes |
 |---|---|---|---|---|
-| `mid_coach` ("MID COACH") | 4.3B | **v1.03** (2026-12-18) | **v2.05** | ⬆️ Due: new screens, single valve button, first-hold dimming fix, offline states (#133), network recovery (#134). Keeps the direct link to the valve node until [#124](https://github.com/gauthig/firefly-touch/issues/124) |
-| `bedroom_remote` ("BEDROOM") | 4.3B | **v1.02** (2026-12-18) | **v2.04** | ⬆️ Due: new screens, all-lights button, power screen, NO CONNECTION (#133). Needs the coach's network key in its sdkconfig |
-| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v1.02** (2026-12-18) | **v2.04** | ⬆️ Due: new climate, power and solar screens, valve buttons. Flash through the **UART** port |
-| Stool-room gateway | S3-RS485-CAN | **v1.2** (2026-12-18) | **v2.03** | ⬆️ Due: quiet start-up and network recovery (#134), battery Bluetooth time limit (#135). Own version in `gateway/main/gw_publish.h` |
-| Dump-valve node | S3-ETH-8DI-8RO | 2026-10-16 | *unversioned* | ⬆️ Due, **first**: the 50-day clock fault (#131). Until then, power-cycle it about once a month |
+| `mid_coach` ("MID COACH") | 4.3B | **v1.03** (2026-12-18) | **v2.06** | ⬆️ Due, **next**: new screens, single valve button, first-hold dimming fix, offline states (#133), network recovery (#134), valves through the gateway and no Wi-Fi ([#124](https://github.com/gauthig/firefly-touch/issues/124)). After this its valves read NO STATUS until the valve node is flashed |
+| `bedroom_remote` ("BEDROOM") | 4.3B | **v1.02** (2026-12-18) | **v2.05** | ⬆️ Due: new screens, all-lights button, power screen, NO CONNECTION (#133), open-valve warning (#124). Needs the coach's network key in its sdkconfig |
+| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v1.02** (2026-12-18) | **v2.05** | ⬆️ Due: new climate, power and solar screens, valve buttons. Flash through the **UART** port |
+| Stool-room gateway | S3-RS485-CAN | **v2.04** (2026-12-19) | **v2.04** | ✅ Clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors. v2.03 was confirmed from all three panels the same day; v2.04 adds the valve relay, not yet used by a valve node. Own version in `gateway/main/gw_publish.h` |
+| Dump-valve node | S3-ETH-8DI-8RO | 2026-10-16 | *unversioned* | ⬆️ Due, **last**, at the bay: the 50-day clock fault (#131) and signed messages from the gateway (#124). Until then, power-cycle it about once a month |
 | `hvac_panel` ("HVAC") | 4.3B | **v1.00** (2026-09-07) | *retired* | Unplugged; the gateway has the thermostat link |
 | Basement Bluetooth proxy | classic ESP32 | *unversioned* | *retired* | Unplugged; its links are on the gateway |
 
@@ -92,8 +92,7 @@ device holding:
 - **name / on-screen name**, board type, serial port
 - **MAC** — read it off the hardware: `esptool.py --port COMx read_mac`
 - **RV-C source address** (`0x80 + PANEL_INDEX`) and role
-- **radio settings** in that device's `sdkconfig`: channel, network key, and for
-  `mid_coach` and the valve node the peer address and link key
+- **radio settings** in that device's `sdkconfig`: channel and network key
 - **secrets** it needs (the gateway: the Micro-Air account password)
 - **version flashed** and the date it was validated
 - **memory footprint** from the boot log (see the checklist below)
@@ -109,9 +108,8 @@ link stays down instead of talking to a stranger.
 ### The ESP-NOW network key: set your own, never commit it
 
 Signed ESP-NOW frames (epic #98, `components/espnow_auth`) are authorised by
-**one network key shared by the coach's wireless devices**: today the gateway and
-`bedroom_remote`, and the valve node after
-[#124](https://github.com/gauthig/firefly-touch/issues/124). A node acts on any frame whose signature checks
+**one network key shared by the coach's wireless devices**: the gateway,
+`bedroom_remote` and the valve node. A node acts on any frame whose signature checks
 out under that key, from any sender. That is what lets a new panel join
 without the others being told about it, and it is also what keeps a
 neighbouring rig running this same code from switching your lights.
@@ -353,14 +351,10 @@ idf.py -C valves -B valves/build -p COM5 flash monitor
   console. The board runs from its own 12 V in the bay; **unplug the USB
   when you are done** — `mid_coach` is inside the RV and the laptop reaches
   one of them at a time, and the ESP-NOW link between them keeps working.
-- `FIREFLY_ESPNOW_CHANNEL` **must** match `mid_coach`'s (default 1).
-- It still uses the **older, paired link** and has one partner, `mid_coach`. `valves/sdkconfig`
-  holds `mid_coach`'s address (`FIREFLY_ESPNOW_PEER_MAC`) and the link key
-  (`FIREFLY_ESPNOW_LMK`). `build_mid_coach/sdkconfig` holds the node's address
-  (`FIREFLY_ESPNOW_VALVE_PEER_MAC`) and the same key (`FIREFLY_ESPNOW_VALVE_LMK`). Use exactly
-  **16 characters**: longer keys are cut off without a warning. Never regenerate either file.
-- ⚠️ This link still accepts unsigned commands; see [SECURITY.md](../SECURITY.md).
-  [#124](https://github.com/gauthig/firefly-touch/issues/124) replaces it with signed messages.
+- `FIREFLY_ESPNOW_CHANNEL` **must** match the gateway's (default 1).
+- It speaks **signed messages only** and takes commands from the gateway. It needs the coach's
+  network key in `valves/sdkconfig` (`FIREFLY_ESPNOW_NET_KEY`). Never regenerate that file.
+- The gateway's log says `first report from a valve node` when the link works.
 - Sense settings (`valves/sdkconfig`, in place): `FIREFLY_VALVE_SENSE_ENABLED=y`,
   `FIREFLY_VALVE_DI_ACTIVE_LOW=y` (the board's DI reads 0 when a valve is fully
   closed), `FIREFLY_VALVE_SENSE_TEST` off.

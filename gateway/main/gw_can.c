@@ -71,6 +71,8 @@ static gw_can_status_cb_t   s_status_cb;
 static void                *s_status_ctx;
 static gw_can_hvac_cmd_cb_t s_hvac_cb;
 static void                *s_hvac_ctx;
+static gw_can_valve_cmd_cb_t s_valve_cb;
+static void                *s_valve_ctx;
 
 static volatile uint32_t s_tx_ok;
 static volatile uint32_t s_tx_fail;
@@ -125,6 +127,18 @@ static void on_hvac_cmd(const twai_message_t *m, uint8_t sa)
     }
 }
 
+static void on_valve_cmd(const twai_message_t *m, uint8_t sa)
+{
+    fdgn_valve_cmd_t cmd;
+    if (!fdgn_decode_valve_cmd(m->data, m->data_length_code, &cmd)) {
+        ESP_LOGW(TAG, "malformed 0FFCE from 0x%02X ignored", sa);
+        return;
+    }
+    if (s_valve_cb != NULL) {
+        s_valve_cb(&cmd, sa, s_valve_ctx);
+    }
+}
+
 static void can_rx_task(void *arg)
 {
     (void)arg;
@@ -152,6 +166,8 @@ static void can_rx_task(void *arg)
             on_tank_status(&m);
         } else if (id.dgn == FDGN_HVAC_CMD) {
             on_hvac_cmd(&m, id.source_addr);
+        } else if (id.dgn == FDGN_VALVE_CMD) {
+            on_valve_cmd(&m, id.source_addr);
         }
     }
 }
@@ -273,6 +289,12 @@ void gw_can_set_status_cb(gw_can_status_cb_t cb, void *ctx)
 {
     s_status_ctx = ctx;
     s_status_cb = cb;
+}
+
+void gw_can_set_valve_cmd_cb(gw_can_valve_cmd_cb_t cb, void *ctx)
+{
+    s_valve_ctx = ctx;
+    s_valve_cb = cb;
 }
 
 void gw_can_set_hvac_cmd_cb(gw_can_hvac_cmd_cb_t cb, void *ctx)

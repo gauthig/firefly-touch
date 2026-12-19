@@ -430,15 +430,15 @@ static void hvac_sweep_timer_cb(lv_timer_t *t)
 }
 #endif /* PANEL_HAS_THERMOSTAT */
 
-#if PANEL_HAS_VALVE_CONTROL
+#if PANEL_HAS_SCREEN_2
 /* Stands in for bridge_tx.c's bridge_enqueue_valve_cmd() (the sim does not
  * compile bridge_tx.c). No valve node here -- flip the reported position and
  * echo it straight back through ui_on_valve_status(), the same entry point a
  * real espnow_valve_status_msg_t takes. OPEN / CLOSE are instantaneous here;
  * the arm-then-fire dance and the redrive lockout are panel-side
  * (ui_dimmer_button.c) and run for real. */
-/* SIM_VALVE_SILENT=1: commands go out and nobody answers -- what a CAN-only
- * panel sees until the gateway relays valves (epic #98 step E). */
+/* SIM_VALVE_SILENT=1: commands go out and nobody answers -- what a panel
+ * sees before the valve node has ever been heard. */
 static bool valve_silent(void)
 {
     const char *e = getenv("SIM_VALVE_SILENT");
@@ -475,7 +475,7 @@ bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
     ui_on_valve_status(&vs);
     return true;
 }
-#endif /* PANEL_HAS_VALVE_CONTROL */
+#endif /* PANEL_HAS_SCREEN_2 */
 
 /* The gateway repeats the lights every 30 s; the wireless panel relies on it. */
 static void light_resync_timer_cb(lv_timer_t *t)
@@ -512,7 +512,7 @@ void sim_seed_demo_state(void)
     lv_timer_create(hvac_sweep_timer_cb, 500, NULL);
     hvac_sweep_timer_cb(NULL);   /* prime it so a --shot has data at t=0 */
 #endif
-#if PANEL_HAS_VALVE_CONTROL
+#if PANEL_HAS_SCREEN_2
     /* Prime both valves CLOSED so the screen-2 buttons read closed at t=0
      * instead of stale/unknown, matching the valve node's assume-closed
      * boot default. */

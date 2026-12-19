@@ -91,21 +91,7 @@ bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
 #endif
 
 #if PANEL_HAS_VALVE_CONTROL
-#if PANEL_IS_BRIDGE
-/*
- * mid_coach is PANEL_HAS_CAN=1, but until epic #98 step E it still owns the
- * direct link to the valve node: its own second ESP-NOW peer
- * (espnow_link_add_valve_peer(), wired in main/main.c).
- */
-#include "espnow_link.h"
-
-bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
-{
-    const espnow_valve_cmd_msg_t msg = { .valve = valve, .action = action };
-    return espnow_link_send_valve_cmd(&msg);
-}
-#else
-/* CAN-only panel: the gateway relays it to the valve node (#121). */
+/* The gateway passes it to the valve node (#124). */
 #include "firefly_dgn.h"
 
 _Static_assert((int)FDGN_VALVE_ACT_CLOSE == (int)BRIDGE_VALVE_ACTION_CLOSE &&
@@ -122,5 +108,4 @@ bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
     fdgn_encode_valve_cmd(&m, f);
     return twai_enqueue_raw(FDGN_VALVE_CMD, f);
 }
-#endif
 #endif

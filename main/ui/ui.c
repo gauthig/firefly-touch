@@ -182,10 +182,8 @@ static uint32_t          s_solar_last_ms;
 
 /*
  * Valve cache, two slots (0 = grey, 1 = black) -- same shape and reasoning
- * as shore/solar above. Only a panel with PANEL_HAS_VALVE_CONTROL ever calls
- * ui_on_valve_status() (from main/main.c over ESP-NOW, or main/dgn_rx.c from
- * the gateway's 0FFCD), so this is inert dead state anywhere else, same as the
- * battery cache is on a panel with no battery section.
+ * as shore/solar above. Fed by the gateway's 0FFCD (main/dgn_rx.c) on a wired
+ * panel and by signed ESP-NOW (main/main.c) on a wireless one.
  */
 #define VALVE_COUNT 2
 #define VALVE_STALE_MS (4 * CONFIG_FIREFLY_VALVE_RESYNC_INTERVAL_MS)
@@ -273,12 +271,9 @@ static void show_screen(uint8_t index);
 /* ------------------------------------------------- is anything there ---- */
 
 #if PANEL_HAS_SCREEN_2
-/* Only the bridge talks to the valve node itself, so only there is never
- * having heard from it worth reporting. */
 static uint8_t valve_pos(uint8_t v)
 {
-    return valve_seen_pos(&s_valve[v], lv_tick_get(), VALVE_STALE_MS,
-                          PANEL_HAS_VALVE_CONTROL && PANEL_IS_BRIDGE);
+    return valve_seen_pos(&s_valve[v], lv_tick_get(), VALVE_STALE_MS);
 }
 #endif
 
@@ -2160,6 +2155,16 @@ void ui_on_valve_status(const ui_valve_status_t *vs)
     lvgl_port_lock(0);
     valve_seen_note(&s_valve[vs->valve], vs->position, lv_tick_get());
     note_news();
+    lvgl_port_unlock();
+}
+
+void ui_on_valve_lost(uint8_t valve)
+{
+    if (!s_ui_ready || valve >= VALVE_COUNT) {
+        return;
+    }
+    lvgl_port_lock(0);
+    s_valve[valve].lost = true;
     lvgl_port_unlock();
 }
 

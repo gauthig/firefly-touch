@@ -38,7 +38,7 @@
 /*
  * Signed frames (epic #98). A project opts in by declaring
  * FIREFLY_ESPNOW_SIGNED in its Kconfig; the two LEGACY switches depend on it.
- * A project that never declares it (proxy/, valves/ today) keeps exactly the
+ * A project that never declares it (proxy/) keeps exactly the
  * old behaviour: legacy send, legacy accept, nothing signed.
  */
 #ifdef CONFIG_FIREFLY_ESPNOW_SIGNED
@@ -148,23 +148,10 @@ _Static_assert(sizeof(espnow_hvac_msg_t) == 16, "espnow_hvac_msg_t must be 16 by
 _Static_assert(sizeof(espnow_hvac_cmd_msg_t) <= sizeof(espnow_cmd_msg_t),
                "espnow_hvac_cmd_msg_t must fit the existing control-frame union");
 
-/*
- * Valve control frame. Its own struct/assert for the same reason telemetry
- * has one -- mid_coach and the valve node are flashed independently, so a
- * size change here would make an updated one's frames silently invisible
- * to the other until both are reflashed.
- */
-typedef struct {
-    uint8_t type;
-    union {
-        espnow_valve_cmd_msg_t    cmd;
-        espnow_valve_status_msg_t status;
-    };
-} espnow_valve_frame_t;
-
-_Static_assert(sizeof(espnow_valve_frame_t) == 3,
-               "espnow valve frame size changed -- mid_coach and the valve "
-               "node must be reflashed together");
+/* Valve frames exist only signed (#124); the payload size is checked there. */
+_Static_assert(sizeof(espnow_valve_cmd_msg_t) == 4 && sizeof(espnow_valve_status_msg_t) == 4,
+               "valve frame size changed -- the gateway, the valve node and the "
+               "wireless panels must be reflashed together");
 
 /* Big enough for the largest frame; the queue carries raw bytes + length so
  * adding another frame type later doesn't require touching the queue. */
@@ -219,11 +206,6 @@ static bool    s_have_cmd_peer;
 static uint8_t s_hvac_peer[6];
 static bool    s_have_hvac_peer;
 
-/* mid_coach's SECOND peer (the valve node). Every other role leaves this
- * unused -- s_have_valve_peer stays false unless espnow_link_add_valve_peer()
- * is called. */
-static uint8_t s_valve_peer_mac[6];
-static bool    s_have_valve_peer;
 
 static espnow_cmd_rx_cb_t s_cmd_cb;
 static void *s_cmd_cb_ctx;
@@ -311,9 +293,6 @@ static size_t expected_len(uint8_t type)
         return sizeof(espnow_frame_t);
     case ESPNOW_FRAME_TELEMETRY:
         return sizeof(espnow_telem_frame_t);
-    case ESPNOW_FRAME_VALVE_CMD:
-    case ESPNOW_FRAME_VALVE_STATUS:
-        return sizeof(espnow_valve_frame_t);
     default:
         return 0;
     }
@@ -348,9 +327,6 @@ static size_t legacy_payload_offset(uint8_t type)
         return offsetof(espnow_frame_t, cmd);
     case ESPNOW_FRAME_TELEMETRY:
         return offsetof(espnow_telem_frame_t, telem);
-    case ESPNOW_FRAME_VALVE_CMD:
-    case ESPNOW_FRAME_VALVE_STATUS:
-        return offsetof(espnow_valve_frame_t, cmd);
     default:
         return 1;
     }
@@ -710,37 +686,14 @@ bool espnow_link_send_hvac_cmd(const espnow_hvac_cmd_msg_t *msg)
 
 bool espnow_link_send_valve_cmd(const espnow_valve_cmd_msg_t *msg)
 {
-    bool ok = SEND_SIGNED(ESPNOW_FRAME_VALVE_CMD, msg);
-    if (LINK_SEND_LEGACY && s_have_valve_peer) {   /* add_valve_peer() was called */
-        espnow_valve_frame_t frame = { .type = ESPNOW_FRAME_VALVE_CMD };
-        frame.cmd = *msg;
-        const esp_err_t err = esp_now_send(s_valve_peer_mac, (const uint8_t *)&frame,
-                                           sizeof(frame));
-        if (err != ESP_OK) {
-            ESP_LOGW(TAG, "valve cmd send failed: %s", esp_err_to_name(err));
-        } else {
-            ok = true;
-        }
-    }
-    return ok;
+    (void)msg;
+    return SEND_SIGNED(ESPNOW_FRAME_VALVE_CMD, msg);
 }
 
 bool espnow_link_send_valve_status(const espnow_valve_status_msg_t *msg)
 {
-    bool ok = SEND_SIGNED(ESPNOW_FRAME_VALVE_STATUS, msg);
-    /* The valve node's one legacy peer IS mid_coach, so this reuses the
-     * normal primary-peer send path, unlike espnow_link_send_valve_cmd(). */
-    if (LINK_SEND_LEGACY && s_have_cmd_peer) {
-        espnow_valve_frame_t frame = { .type = ESPNOW_FRAME_VALVE_STATUS };
-        frame.status = *msg;
-        const esp_err_t err = esp_now_send(s_cmd_peer, (const uint8_t *)&frame, sizeof(frame));
-        if (err != ESP_OK) {
-            ESP_LOGW(TAG, "valve status send failed: %s", esp_err_to_name(err));
-        } else {
-            ok = true;
-        }
-    }
-    return ok;
+    (void)msg;
+    return SEND_SIGNED(ESPNOW_FRAME_VALVE_STATUS, msg);
 }
 
 void espnow_link_get_auth_stats(espnow_link_auth_stats_t *out)
@@ -798,47 +751,6 @@ void espnow_link_set_valve_status_rx_cb(espnow_valve_status_rx_cb_t cb, void *ct
 {
     s_valve_status_cb = cb;
     s_valve_status_cb_ctx = ctx;
-}
-
-esp_err_t espnow_link_add_valve_peer(void)
-{
-    if (!parse_mac(CONFIG_FIREFLY_ESPNOW_VALVE_PEER_MAC, s_valve_peer_mac)) {
-        ESP_LOGE(TAG, "bad CONFIG_FIREFLY_ESPNOW_VALVE_PEER_MAC '%s' (expected AA:BB:CC:DD:EE:FF)",
-                 CONFIG_FIREFLY_ESPNOW_VALVE_PEER_MAC);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    /* A unicast MAC has bit 0 of the first octet clear. A value with it set
-     * (e.g. a mistyped "3f:..." from a per-machine sdkconfig) is a
-     * multicast address the driver will reject -- catch it here rather than
-     * letting esp_now_add_peer() fail an ESP_ERROR_CHECK and boot-loop an
-     * installed panel over a config typo. */
-    if (s_valve_peer_mac[0] & 0x01u) {
-        ESP_LOGE(TAG, "CONFIG_FIREFLY_ESPNOW_VALVE_PEER_MAC '%s' is not a "
-                      "unicast address (first octet is odd) -- valve control "
-                      "disabled", CONFIG_FIREFLY_ESPNOW_VALVE_PEER_MAC);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    esp_now_peer_info_t peer = {0};
-    memcpy(peer.peer_addr, s_valve_peer_mac, sizeof(s_valve_peer_mac));
-    peer.channel = CONFIG_FIREFLY_ESPNOW_CHANNEL;
-    peer.ifidx = WIFI_IF_STA;
-    peer.encrypt = true;
-    copy_key(peer.lmk, sizeof(peer.lmk), CONFIG_FIREFLY_ESPNOW_VALVE_LMK);
-    const esp_err_t err = esp_now_add_peer(&peer);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "esp_now_add_peer(valve) failed: %s -- valve control disabled",
-                 esp_err_to_name(err));
-        return err;
-    }
-    s_have_valve_peer = true;
-
-    ESP_LOGI(TAG, "valve peer added %02X:%02X:%02X:%02X:%02X:%02X, channel %d",
-             s_valve_peer_mac[0], s_valve_peer_mac[1], s_valve_peer_mac[2],
-             s_valve_peer_mac[3], s_valve_peer_mac[4], s_valve_peer_mac[5],
-             CONFIG_FIREFLY_ESPNOW_CHANNEL);
-    return ESP_OK;
 }
 
 static const char *role_str(espnow_role_t role)

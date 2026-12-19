@@ -230,13 +230,11 @@ dgn_conv_kind_t dgn_conv_feed(dgn_conv_t *c, uint32_t dgn, const uint8_t *data, 
         if (!fdgn_decode_valve_status(data, dlc, &v)) {
             return DGN_CONV_NONE;
         }
-        /* The gateway has lost the valve node. That is no news: the panel's
-         * last reading ages out and it shows the node as offline. */
-        if (!v.node_fresh) {
-            return DGN_CONV_NONE;
-        }
         out->valve.valve = v.valve;
         out->valve.position = v.position;
+        if (!v.node_fresh) {
+            return DGN_CONV_VALVE_LOST;
+        }
         return DGN_CONV_VALVE;
     }
 

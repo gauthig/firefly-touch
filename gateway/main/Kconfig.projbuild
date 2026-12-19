@@ -223,19 +223,19 @@ menu "Firefly gateway"
 
         config FIREFLY_ESPNOW_SEND_LEGACY
             bool "Also send the old unsigned frames (changeover)"
-            default y
+            default n
             depends on FIREFLY_ESPNOW_SIGNED
             help
-                Keeps panels that are not yet reflashed working. Turned off
-                once every node is signed (#98 step E).
+                Off: every node that talks to the gateway is signed. Deleted
+                with the rest of the old format (#124).
 
         config FIREFLY_ESPNOW_ACCEPT_LEGACY
             bool "Still act on old unsigned frames (changeover)"
-            default y
+            default n
             depends on FIREFLY_ESPNOW_SIGNED
             help
-                Same as above for receiving. Unsigned frames carry no proof of
-                who sent them, so this goes off at the end of the changeover.
+                Off, and must stay off: unsigned frames carry no proof of who
+                sent them.
 
         config FIREFLY_ESPNOW_PEER_MAC
             string "Legacy unicast peer MAC (leave the placeholder)"
@@ -263,8 +263,8 @@ menu "Firefly gateway"
             string "Valve node MAC (unused until step E)"
             default "AA:BB:CC:DD:EE:FF"
             help
-                The valve link moves here last (#98 step E). Until then it
-                stays on mid_coach; leave the placeholder.
+                Unused: the valve node's frames are signed. Deleted with the
+                rest of the old format (#124).
 
         config FIREFLY_ESPNOW_VALVE_LMK
             string "Valve node local master key (unused until step E)"

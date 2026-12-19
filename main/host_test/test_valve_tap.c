@@ -155,27 +155,28 @@ static void test_seen(void)
 {
     const uint32_t stale = 60000;
     valve_seen_t s = { 0 };
-    /* Never heard: offline only where there is a link to expect it from. */
-    assert(valve_seen_pos(&s, 1000, stale, true) == VALVE_TAP_POS_UNKNOWN);
-    assert(valve_seen_pos(&s, 60001, stale, true) == VALVE_TAP_POS_OFFLINE);
-    assert(valve_seen_pos(&s, 60001, stale, false) == VALVE_TAP_POS_UNKNOWN);
+    /* Never heard: unknown, until the gateway says there is one and it is gone. */
+    assert(valve_seen_pos(&s, 1000, stale) == VALVE_TAP_POS_UNKNOWN);
+    assert(valve_seen_pos(&s, 60001, stale) == VALVE_TAP_POS_UNKNOWN);
+    s.lost = true;
+    assert(valve_seen_pos(&s, 60001, stale) == VALVE_TAP_POS_OFFLINE);
     assert(!s.not_closed);
 
     valve_seen_note(&s, VALVE_TAP_POS_CLOSED, 100000);
-    assert(valve_seen_pos(&s, 160000, stale, true) == VALVE_TAP_POS_CLOSED && !s.not_closed);
-    assert(valve_seen_pos(&s, 160001, stale, true) == VALVE_TAP_POS_OFFLINE && !s.not_closed);
+    assert(valve_seen_pos(&s, 160000, stale) == VALVE_TAP_POS_CLOSED && !s.not_closed);
+    assert(valve_seen_pos(&s, 160001, stale) == VALVE_TAP_POS_OFFLINE && !s.not_closed);
 
     /* Open, then silent: the alarm stays. A failed close keeps it as well. */
     valve_seen_note(&s, VALVE_TAP_POS_OPEN, 200000);
-    assert(valve_seen_pos(&s, 300000, stale, true) == VALVE_TAP_POS_OFFLINE && s.not_closed);
+    assert(valve_seen_pos(&s, 300000, stale) == VALVE_TAP_POS_OFFLINE && s.not_closed);
     valve_seen_note(&s, VALVE_TAP_POS_UNKNOWN, 300000);
-    assert(valve_seen_pos(&s, 300000, stale, true) == VALVE_TAP_POS_FAULT && s.not_closed);
+    assert(valve_seen_pos(&s, 300000, stale) == VALVE_TAP_POS_FAULT && s.not_closed);
     valve_seen_note(&s, VALVE_TAP_POS_CLOSED, 400000);
     assert(!s.not_closed);
 
     /* Across the 32-bit millisecond wrap. */
     valve_seen_note(&s, VALVE_TAP_POS_CLOSED, 0xFFFFFF00u);
-    assert(valve_seen_pos(&s, 0x100u, stale, true) == VALVE_TAP_POS_CLOSED);
+    assert(valve_seen_pos(&s, 0x100u, stale) == VALVE_TAP_POS_CLOSED);
 
     /* Neither state offers OPEN; one tap closes. */
     for (uint8_t p = VALVE_TAP_POS_FAULT; p <= VALVE_TAP_POS_OFFLINE; p++) {

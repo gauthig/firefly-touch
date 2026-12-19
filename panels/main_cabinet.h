@@ -40,8 +40,9 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 4   /* 1.03: live dump-valve buttons on CAN (#121)
-                                 * 2.04: inside-only all lights, NO CONNECTION, CAN recovery (#132-#134) */
+#define PANEL_VERSION_MINOR 5   /* 1.03: live dump-valve buttons on CAN (#121)
+                                 * 2.04: inside-only all lights, NO CONNECTION, CAN recovery (#132-#134)
+                                 * 2.05: a silent valve controller reads offline at once (#124) */
 
 /* Hardwired to the RV-C bus (source address 0x83 = 0x80 + 3). */
 

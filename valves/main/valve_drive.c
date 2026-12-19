@@ -12,6 +12,7 @@
 #include "espnow_link.h"
 #include "valve_control.h"
 #include "valve_control_driver.h"
+#include "valve_relay.h"
 
 static const char *TAG = "valve_drive";
 
@@ -31,6 +32,8 @@ static const char *TAG = "valve_drive";
 static QueueHandle_t s_cmd_queue;
 static uint8_t s_position[VALVE_COUNT];          /* espnow_valve_position_t */
 static valve_lockout_t s_lockout[VALVE_COUNT];
+static valve_relay_last_t s_last_cmd[VALVE_COUNT];   /* espnow_rx_task only */
+static volatile uint16_t s_cmd_id[VALVE_COUNT];      /* reported back as received */
 static volatile bool s_driving;                  /* a drive is in progress */
 /* Sensor ignored until then. Written by the drive task before it clears
  * s_driving, read by the sensor task only after that. */
@@ -54,14 +57,24 @@ static void valve_cmd_rx(const espnow_valve_cmd_msg_t *msg, void *ctx)
              (unsigned)msg->valve, (unsigned)msg->action);
     return;
 #endif
-    /* Runs in espnow_rx_task context -- never blocks. A full queue means
-     * commands are arriving faster than they can be driven, which the
-     * re-drive lockout below should already be preventing; drop and log
-     * rather than pdMS_TO_TICKS(anything). */
-    if (xQueueSend(s_cmd_queue, msg, 0) != pdTRUE) {
-        ESP_LOGW(TAG, "cmd queue full, dropped valve %u action %u",
-                 (unsigned)msg->valve, (unsigned)msg->action);
+    if (msg->valve >= VALVE_COUNT || msg->action > ESPNOW_VALVE_ACTION_OPEN) {
+        ESP_LOGW(TAG, "ignoring command %u for valve %u", (unsigned)msg->action,
+                 (unsigned)msg->valve);
+        return;
     }
+    /* Runs in espnow_rx_task context -- never blocks. The gateway repeats a
+     * command until it hears it was received: act on the first copy, answer
+     * them all. A full queue gets no answer, so the gateway tries again. */
+    if (!valve_relay_is_repeat(&s_last_cmd[msg->valve], msg->id, now_ms())) {
+        if (xQueueSend(s_cmd_queue, msg, 0) != pdTRUE) {
+            ESP_LOGW(TAG, "cmd queue full, dropped valve %u action %u",
+                     (unsigned)msg->valve, (unsigned)msg->action);
+            return;
+        }
+        valve_relay_note(&s_last_cmd[msg->valve], msg->id, now_ms());
+        s_cmd_id[msg->valve] = msg->id;
+    }
+    send_status((valve_id_t)msg->valve);
 }
 
 static const char *position_str(uint8_t position)
@@ -78,6 +91,7 @@ static void send_status(valve_id_t valve)
     const espnow_valve_status_msg_t status = {
         .valve = (uint8_t)valve,
         .position = s_position[valve],
+        .cmd_id = s_cmd_id[valve],
     };
     espnow_link_send_valve_status(&status);
 }
@@ -172,11 +186,6 @@ static void valve_drive_task(void *arg)
         if (xQueueReceive(s_cmd_queue, &cmd, portMAX_DELAY) != pdTRUE) {
             continue;
         }
-        if (cmd.valve >= VALVE_COUNT) {
-            ESP_LOGW(TAG, "ignoring command for unknown valve %u", (unsigned)cmd.valve);
-            continue;
-        }
-
         const valve_id_t valve = (valve_id_t)cmd.valve;
         const valve_action_t action = (cmd.action == ESPNOW_VALVE_ACTION_OPEN)
             ? VALVE_ACTION_OPEN : VALVE_ACTION_CLOSE;
@@ -194,9 +203,8 @@ static void valve_drive_task(void *arg)
     }
 }
 
-/* Periodic resync, same self-healing reasoning as mid_coach's own
- * bridge_resync_timer_cb (main/main.c): status broadcasts are best-effort
- * with no ack, so a panel that just booted or missed one gets corrected by
+/* Periodic resync: status broadcasts are best-effort with no ack, so a
+ * panel that just booted or missed one gets corrected by
  * the next periodic resend rather than staying stale until the next real
  * state change. */
 static void resync_timer_cb(TimerHandle_t t)

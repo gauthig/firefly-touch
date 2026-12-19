@@ -8,7 +8,7 @@ Three ESP-IDF projects are in use:
 
 | Node | Project | Board | Links |
 |---|---|---|---|
-| `mid_coach`, `main_cabinet` | root, `-DPANEL=` | 4.3B / 7B | RV-C CAN. `mid_coach` also has ESP-NOW to the valve node until #124 |
+| `mid_coach`, `main_cabinet` | root, `-DPANEL=` | 4.3B / 7B | RV-C CAN only, no Wi-Fi |
 | `bedroom_remote` | root, `-DPANEL=` | 4.3B | signed ESP-NOW to the gateway, no CAN |
 | **gateway** (stool room) | `gateway/` | ESP32-S3-RS485-CAN | CAN (`0x85`), all six BLE devices, ESP-NOW |
 | **valve node** (basement) | `valves/` | ESP32-S3-ETH-8DI-8RO | ESP-NOW only |
@@ -209,6 +209,7 @@ through the gateway as signed ESP-NOW frames.
   wraps. Command decoders reject anything not exact. Host-tested (`host_test/`,
   `-lm`). Produced by `gateway/main/gw_publish.c`, read by `main/dgn_rx.c`.
 - `components/can_recovery` — pure C schedule for restarting a CAN controller that went bus-off.
+- `components/valve_relay` — pure C rules for getting a valve command over a lossy radio (see *Dump-valve node*).
 - `components/espnow_auth` — pure C signing, checking and replay protection for
   ESP-NOW frames (own SHA-256/HMAC, checked against the published vectors).
 - `components/board` — board bring-up: RGB timings, GT911, esp_lvgl_port
@@ -302,7 +303,7 @@ through the gateway as signed ESP-NOW frames.
   **Gateway radio budget (#98 step 2c, coach-verified 2026-12-17):** one S3
   held all six links plus ESP-NOW broadcasts, including 20 frames/s of
   synthetic load, for an hour with 0 drops and 0 send failures. WiFi costs
-  ~120 KB of internal RAM there (~131 KB left, minimum ~98 KB), so a
+  ~120 KB of internal RAM there (v2.04: ~109 KB left, minimum ~76 KB), so a
   RAM-hungry addition to `gateway/` should go to PSRAM.
 - `components/renogy_solar` — Renogy MPPT charge controller (issue #52).
   Same pure-C-codec / ESP-client split as `jbd_bms`:
@@ -341,17 +342,9 @@ Frames are signed, **not encrypted**. Commands are accepted only from a sender h
   busy with BLE. Anything that must arrive has to be resent until confirmed (the thermostat
   does, every 5 s). A lost frame is not logged anywhere yet (#128).
 
-**Legacy frames**, still in use between `mid_coach` and the valve node: paired unicast with
-PMK/LMK and peer MACs from Kconfig.
-
-- ⚠️ **The receive path does not check who sent a legacy frame, and the gateway, `mid_coach`
-  and the valve node still act on unsigned ones** (#129). Removed in #124. Don't build anything
-  new on this path.
-- ⚠️ **Frame sizes are part of the wire format.** `espnow_recv_cb` validates length, so growing
-  `espnow_frame_t` (pinned at 16 bytes) or the telemetry frame makes nodes on older firmware
-  drop everything, silently. If a `_Static_assert` there fires, you changed the wire format.
-- **LMKs are 16 bytes; longer strings are silently truncated**, so two ends that differ only
-  after byte 16 still match.
+**Legacy frames** (unsigned, PMK/LMK, peer MACs) are used only by the retired `hvac_panel` and `proxy/`; the
+gateway has them switched off. Valve frames have no legacy form at all. Deleted in the #124 cleanup; don't
+build anything new on this path. `PANEL_IS_BRIDGE` has no user left either.
 
 ⚠️ **All nodes must share one channel** (`FIREFLY_ESPNOW_CHANNEL`, default 1). A mismatch is
 invisible, exactly like a wrong key.
@@ -566,8 +559,8 @@ DrainMaster Premium dump valves. Separate ESP-IDF project, headless. Wiring and 
 | Part | State |
 |---|---|
 | Relay interlock, 2 s watchdog, sense circuits, sensed position | ✅ verified on both valves 2026-10-16 |
-| `mid_coach` control | ✅ verified 2026-10-16; ⚠️ an OPEN that did nothing was seen 2026-12-13, cause unknown (#123) |
-| `main_cabinet` control | buttons send `0FFCE`; nothing acts on it until the gateway relays valves (#124) |
+| Control through the gateway (`0FFCE`, #124) | written and host-tested; ⚠️ **not tried with the valve node yet**, which is flashed last |
+| OPEN did nothing once, 2026-12-13 | #123; the 50-day clock fault (#131) fits but is not proven |
 
 ⚠️ **Check `git branch -a` and `gh pr list` before concluding a feature is
 missing.** An earlier version of this section said "no firmware written and no
@@ -639,10 +632,15 @@ The facts most likely to be re-derived the hard way:
   time. ESP-NOW is the real link between them, so verifying one from the
   other's USB is a genuine range test.
 
-**The ESP-NOW side** is the legacy link: its own 3-byte frame (`ESPNOW_FRAME_VALVE_CMD = 5` /
-`_VALVE_STATUS = 6`), with `mid_coach` holding the node as a second unicast peer
-(`FIREFLY_ESPNOW_VALVE_PEER_MAC` + `_VALVE_LMK`), matched by the node's `PEER_MAC` / `LMK`.
-#124 replaces it with signed frames through the gateway.
+**The radio side** (#124): signed frames with the gateway only, `ESPNOW_FRAME_VALVE_CMD` = 5 / `_STATUS` = 6.
+`gateway/main/gw_valve.c` takes `0FFCE`, publishes `0FFCD`; the rules are `components/valve_relay` (pure C):
+repeat every 150 ms for 1.5 s until a status carries the command's id, the node acts on an id once, a newer
+command replaces an older one.
+
+- ⚠️ **NO STATUS is not OFFLINE.** The gateway publishes a silent node as offline only if it has ever heard one
+  (NVS `gw_valve`/`known`), so panels read NO STATUS until the node is flashed with signed firmware.
+- Wireless panels hear positions from the node or from the gateway's copy. One that gets valve buttons must send
+  `VALVE_CMD` itself and must **not** be relayed: the node would get the command twice, with two ids.
 
 ## RV-C protocol
 
@@ -872,7 +870,7 @@ coaches and the 44W floor plan — keep its colour language if extending it).
   from the gateway in 60 s. Lights then read "--" (`ui_dimmer_button_set_stale()`), never their last state.
 - Header order: valve not closed, NO CONNECTION, tank ≥ 89 %, VALVE CTRL OFFLINE, tanks.
 - `valve_seen_t` in `valve_tap.c`: `not_closed` latches until the valve is seen closed, through any silence.
-  OFFLINE when never heard applies only to `mid_coach`, which has its own link to the node.
+  The gateway's "node lost" shows OFFLINE at once; a node never heard is NO STATUS.
 
 ## Bus recovery and quiet start (#134)
 
@@ -970,7 +968,7 @@ disagreement. Their advice is not approval: nothing changes until the owner says
 
 - **Fast lane, always runs** (~20 s total): `lint` (ruff + cppcheck over
   **every** component), `panels` (`check_panels.py`, and it emits the build
-  matrix), `host-tests` (14 pure-C suites under `-Werror`), and `secrets`.
+  matrix), `host-tests` (15 pure-C suites under `-Werror`), and `secrets`.
 - **Heavy lane, ~3–5 min per job**: the four panel builds, `gateway`, `proxy`
   and `valves`. Gated on the `changes` job, which skips them for a push that is
   **docs-only** (`*.md` / `docs/`) or a **merge commit** (its PR already

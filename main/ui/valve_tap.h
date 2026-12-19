@@ -30,6 +30,7 @@ typedef enum {
 /* What the valve node last said about one valve. Zero-initialise. */
 typedef struct {
     bool     seen;
+    bool     lost;         /* the gateway said it no longer hears the valve node */
     bool     not_closed;   /* the alarm: set by anything but closed, cleared only by closed */
     uint8_t  pos;          /* wire value */
     uint32_t ms;
@@ -37,9 +38,9 @@ typedef struct {
 
 void valve_seen_note(valve_seen_t *s, uint8_t wire_pos, uint32_t now_ms);
 
-/* A valve_tap_pos_t. `expected`: this panel has its own link to the valve
- * node, so never having heard from it is offline too, not just "no status". */
-uint8_t valve_seen_pos(const valve_seen_t *s, uint32_t now_ms, uint32_t stale_ms, bool expected);
+/* A valve_tap_pos_t. Never heard is unknown, not offline: there may be no
+ * valve node in this coach yet. */
+uint8_t valve_seen_pos(const valve_seen_t *s, uint32_t now_ms, uint32_t stale_ms);
 
 typedef enum {
     VALVE_TAP_SEND_NONE = 0,

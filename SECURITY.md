@@ -12,16 +12,15 @@ It is a personal project, provided without warranty.
   short-range radio links: ESP-NOW and Bluetooth Low Energy.
 - **Updates are by USB cable only.** There is no over-the-air update.
 - **An attacker has to be near the coach**, within radio range, or inside it.
-- **One weakness is open:** some devices still accept an older, unsigned kind of radio
-  command. See [Known weaknesses](#known-weaknesses).
+- **One weakness is open:** devices that have not been reflashed still accept an older,
+  unsigned kind of radio command. See [Known weaknesses](#known-weaknesses).
 
 ## How each connection is protected
 
 | Connection | Used for | Protection |
 |---|---|---|
 | RV-C (CAN bus) | Lights, tanks, thermostat and the gateway's readings | Wired. RV-C itself has no passwords or signing, so any device wired to the bus can send commands. The Firefly G6 and the factory switches work the same way. |
-| ESP-NOW, signed | `bedroom_remote` and the gateway | Every message is signed (HMAC-SHA256) with a key that only this coach's devices have. Altered and replayed messages are refused. Messages are signed, not encrypted, so someone nearby could read values such as battery level. |
-| ESP-NOW, older format | `mid_coach` and the dump-valve node | **Weak, being replaced.** See below. |
+| ESP-NOW, signed | `bedroom_remote`, the gateway and the dump-valve node | Every message is signed (HMAC-SHA256) with a key that only this coach's devices have. Altered and replayed messages are refused. Messages are signed, not encrypted, so someone nearby could read values such as battery level. |
 | Bluetooth LE | The gateway reads the batteries, shore-power monitor and solar controller, and reads and controls the thermostat | The gateway only connects out; nothing can connect to it. These products don't use an encrypted link with us. The thermostat's account password is sent over that link each time the gateway connects. |
 | USB | Flashing and logs | Needs physical access. |
 
@@ -39,13 +38,12 @@ professional audit or a radio penetration test.
 
 ### In this project
 
-1. **Unsigned radio commands are still accepted by the gateway, `mid_coach` and the
-   dump-valve node.** They are left over from the move to signed messages, and the older
-   keys are public. Someone in radio range who studied this code could switch lights,
-   change the thermostat or operate a dump valve. `bedroom_remote` accepts signed messages
-   only, and `main_cabinet` has no radio.
-   *Until it is fixed:* cap the sewer outlet when no hose is attached, and unplug the valve
-   node if you don't need panel control. The factory valve switches keep working.
+1. **Firmware from before this change still accepts unsigned radio commands.** The current
+   code of every device in use accepts signed messages only, but a device is fixed only
+   once it has been reflashed. The dump-valve node is the last one. Until then, someone in
+   radio range who studied the older code could operate a dump valve.
+   *Until it is reflashed:* cap the sewer outlet when no hose is attached, and unplug the
+   valve node if you don't need panel control. The factory valve switches keep working.
    Fix: [#129](https://github.com/gauthig/firefly-touch/issues/129) and
    [#124](https://github.com/gauthig/firefly-touch/issues/124).
 2. **The keys in this repository are for testing only.** They are public and protect

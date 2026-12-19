@@ -51,6 +51,7 @@ typedef enum {
     DGN_CONV_SOLAR,     /* out->solar is valid */
     DGN_CONV_HVAC,      /* out->hvac is valid; out->hvac_valid says whether any zone is live */
     DGN_CONV_VALVE,     /* out->valve is valid; position 0 = unknown */
+    DGN_CONV_VALVE_LOST, /* the gateway no longer hears the valve node; out->valve.valve only */
 } dgn_conv_kind_t;
 
 typedef struct {

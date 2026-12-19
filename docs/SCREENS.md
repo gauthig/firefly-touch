@@ -72,7 +72,7 @@ reads:
 |---|---|---|
 | ![No connection](images/mid-coach-no-connection.png) | ![Valve controller offline](images/mid-coach-valve-offline.png) | ![Grey valve not closed](images/mid-coach-valve-not-closed.png) |
 
-The valve controller reports every 15 seconds. After a minute of silence both valves
+The valve controller reports every 15 seconds. After about 45 seconds of silence both valves
 read **OFFLINE** and the corner says **VALVE CTRL OFFLINE**. A close that never reaches
 the sensor reads **NOT CLOSED**.
 
@@ -148,10 +148,9 @@ Tap the solar strip to open the solar screen.
 
 The same one-button valve controls as `mid_coach`.
 
-⚠️ **The valve buttons on this panel don't work yet.** They send the command on the
-bus, but the gateway doesn't pass it to the valves until the next step of epic
-[#98](https://github.com/gauthig/firefly-touch/issues/98). On the real panel the
-position therefore reads unknown. The simulator answers as if the gateway did.
+⚠️ Until the valve controller itself is updated, both valves read **NO STATUS** and the
+buttons get no answer ([#124](https://github.com/gauthig/firefly-touch/issues/124)). The
+simulator answers as if it were.
 
 ![Main cabinet tanks](images/main-cabinet-tanks.png)
 

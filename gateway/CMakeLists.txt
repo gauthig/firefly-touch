@@ -34,6 +34,7 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/jbd_bms"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/renogy_solar"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/rvc_protocol"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/valve_relay"
 )
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

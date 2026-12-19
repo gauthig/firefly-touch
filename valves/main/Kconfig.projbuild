@@ -68,59 +68,48 @@ menu "Firefly Valve Node"
             click every relay before going idle. Still useful to re-enable
             for bench debugging.
 
-    menu "ESP-NOW (mid_coach is this node's one peer)"
+    menu "ESP-NOW (signed frames, commanded by the gateway)"
 
         config FIREFLY_ESPNOW_CHANNEL
             int "ESP-NOW WiFi channel"
             default 1
             range 1 13
             help
-                Must match mid_coach's channel exactly -- there is no AP to
+                Must match the gateway's channel exactly -- there is no AP to
                 negotiate one.
 
+        config FIREFLY_ESPNOW_SIGNED
+            bool "Signed frames on one network key"
+            default y
+            help
+                Must stay on: valve commands exist only as signed frames
+                (#124). The old unsigned ones are not compiled in here.
+
+        config FIREFLY_ESPNOW_NET_KEY
+            string "Network key (SET LOCALLY -- the default is a public TEST key)"
+            default "TEST-ONLY-firefly-touch-public-key-rekey-locally"
+            depends on FIREFLY_ESPNOW_SIGNED
+            help
+                FOR TESTING ONLY. This default is committed to a public
+                repository, so it protects nothing -- and whoever has the key
+                can open a dump valve. Set your own in this device's LOCAL
+                sdkconfig, never in a tracked file; see docs/FLASHING.md ->
+                Local machine setup. Every node of one coach must carry the
+                same key.
+
         config FIREFLY_ESPNOW_PEER_MAC
-            string "mid_coach's ESP-NOW MAC address (AA:BB:CC:DD:EE:FF)"
+            string "Unused (old unsigned format)"
             default "AA:BB:CC:DD:EE:FF"
             help
-                mid_coach's MAC. Must equal mid_coach's own
-                CONFIG_FIREFLY_ESPNOW_VALVE_PEER_MAC -- that symbol, not
-                CONFIG_FIREFLY_ESPNOW_PEER_MAC, since this node is
-                mid_coach's SECOND peer (bedroom_remote is the first).
+                Only so that espnow_link.c compiles. Leave the placeholder.
 
         config FIREFLY_ESPNOW_PMK
-            string "ESP-NOW primary master key (16 ASCII chars)"
+            string "Unused (old unsigned format)"
             default "firefly-pmk-0001"
-            help
-                Shared network-wide. Must equal every panel's
-                CONFIG_FIREFLY_ESPNOW_PMK. CHANGE THIS before deploying --
-                these frames actuate real loads.
 
         config FIREFLY_ESPNOW_LMK
-            string "ESP-NOW peer local master key (16 ASCII chars)"
-            default "firefly-valve-lmk-01"
-            help
-                Must equal mid_coach's CONFIG_FIREFLY_ESPNOW_VALVE_LMK
-                specifically (a different key from the bedroom_remote
-                pair's). CHANGE THIS before deploying.
-
-        config FIREFLY_ESPNOW_VALVE_PEER_MAC
-            string "unused by this node"
-            default "AA:BB:CC:DD:EE:FF"
-            help
-                Not used. This node has exactly one peer (mid_coach, above)
-                added the normal way via espnow_link_init(). The
-                "valve peer" concept in espnow_link.c is mid_coach's SECOND
-                peer, added by espnow_link_add_valve_peer() -- a function
-                this node never calls. The symbol exists only because
-                espnow_link.c references it unconditionally at compile
-                time. Leave it at the placeholder.
-
-        config FIREFLY_ESPNOW_VALVE_LMK
-            string "unused by this node"
+            string "Unused (old unsigned format)"
             default "firefly-lmk-0001"
-            help
-                Same as FIREFLY_ESPNOW_VALVE_PEER_MAC above -- unused,
-                exists only so espnow_link.c compiles.
 
         config FIREFLY_VALVE_RESYNC_INTERVAL_MS
             int "Valve status resync broadcast interval (ms)"
@@ -129,10 +118,8 @@ menu "Firefly Valve Node"
             help
                 How often this node re-sends its current position for both
                 valves even without a state change, so a panel reboot or a
-                missed frame self-heals (mirrors mid_coach's own
-                ESPNOW_RESYNC_PERIOD_MS for dimmer status). Keep in step
-                with mid_coach's CONFIG_FIREFLY_VALVE_RESYNC_INTERVAL_MS,
-                which derives its staleness window from this value (3x).
+                missed frame self-heals. The gateway calls the node offline
+                after 45 s without one, so keep this at 15000 or less.
 
     endmenu
 
