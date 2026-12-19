@@ -1,7 +1,9 @@
 # RV-C bus survey and custom-DGN probe
 
-Diagnostic build of `mid_coach` (issue #96). It answers two questions before any of the
-climate / battery / shore / solar data is moved onto the RV-C bus:
+Diagnostic build of `mid_coach` (issues #96 and #99). It answered two questions before the climate,
+battery, shore and solar data moved onto the RV-C bus. That data has been there since 2026-12-18 (see
+[RVC-CUSTOM-DGNS.md](RVC-CUSTOM-DGNS.md)), and the build is kept for checking the bus again, for
+example before and after #124:
 
 1. **What is really on this coach's bus?** Which DGNs, instances and source addresses, how
    often, and what changes.
@@ -117,7 +119,7 @@ No TWAI errors. No address claims or requests, so no J1939 address claiming is i
 | `1FFB7` | `AF` | tank status, instances 0/1/2 | about 1.85 s |
 | `1FFDC` | `9C` | unidentified, one key | 5.0 s |
 
-The tank sensor is source `AF` on this coach, not `0x48` as `CLAUDE.md` says.
+The tank sensor is source `AF` on this coach, not `0x48` as public documentation says.
 The G6 only broadcasts status for loads that are ON.
 
 **Probe.** Block `0FFC0`–`0FFC9` checked free; frames actually sent were offsets 0–7 (`0FFC0`–`0FFC7`),

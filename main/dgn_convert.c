@@ -225,7 +225,19 @@ dgn_conv_kind_t dgn_conv_feed(dgn_conv_t *c, uint32_t dgn, const uint8_t *data, 
         return emit_solar(c, out);
     }
 
+    case FDGN_VALVE_STATUS: {
+        fdgn_valve_status_t v;
+        if (!fdgn_decode_valve_status(data, dlc, &v)) {
+            return DGN_CONV_NONE;
+        }
+        /* A position the valve node no longer vouches for is not a position:
+         * "closed" from before its link dropped must not read as closed. */
+        out->valve.valve = v.valve;
+        out->valve.position = v.node_fresh ? v.position : (uint8_t)FDGN_VALVE_UNKNOWN;
+        return DGN_CONV_VALVE;
+    }
+
     default:
-        return DGN_CONV_NONE;   /* bank, valves, heartbeat, commands: not shown here */
+        return DGN_CONV_NONE;   /* bank, heartbeat, commands: not shown here */
     }
 }

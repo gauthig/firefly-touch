@@ -5,6 +5,74 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+## [2.00] — 2026-12-19
+
+One gateway, two kinds of panel, and new screens everywhere.
+
+⚠️ **The new screens (#121, #122) have not run on the real panels.** They were built and checked in the
+simulator while the coach was out of reach. The hardware checklist is issue #126. The gateway, the signed
+radio link and the moves off the old proxy were confirmed on the coach on 2026-12-18.
+
+⚠️ **The panel zips are for a bench look only.** They are built with the public test key, so a released
+`bedroom_remote` can't talk to a gateway that has a real key. The gateway and valve node aren't included.
+Build from source with your own key for a coach.
+
+| Device | Version |
+|---|---|
+| `mid_coach` | v2.04 |
+| `bedroom_remote` | v2.03 |
+| `main_cabinet` | v2.03 |
+| Gateway | v2.02 (only the number changed) |
+| `hvac_panel` (retired) | v2.00 |
+
+**Known open items:** a dump valve that once did not open from the panel (#123), valves through the gateway
+(#124), unsigned commands still accepted on the older radio link (#129, see `SECURITY.md`), and cargo lights
+auto-off (#109).
+
+### Changed — mid_coach and bedroom_remote redesigned (#122)
+
+- **A tab bar along the bottom** replaces the menu buttons and BACK. Each tab shows a live value: lights on,
+  tanks, climate, battery.
+- **The lights tab is also the master.** It counts every light in the coach, not only the ones with a button
+  here. On the lights screen it turns all lights off, or all on when none is lit, one load every 100 ms. From
+  another tab the first tap only goes back to the lights.
+- **One POWER screen** with battery, shore and solar. Packs show as tiles, which replaces the pack-detail popup.
+- **`mid_coach`**: eight light groups, the same as on `main_cabinet`. Ceiling (26) and counter accent (27) are no
+  longer one button.
+- **`bedroom_remote`** (on-screen name now BEDROOM): ten light buttons that stay dark with an amber outline when
+  lit, and a new climate screen.
+
+### Changed — main_cabinet climate, power, solar and valves (#121)
+
+- New CLIMATE, POWER and SOLAR screens in the style of the home dashboard.
+- Dump-valve buttons that send `0FFCE` on CAN. **Nothing acts on them until #124.**
+
+### Changed — on every panel
+
+- **One button per dump valve** that offers the opposite of what the sensor reads. Opening still takes two taps.
+- **The header names the tank and its percentage** ("Grey 85%, empty soon"), and an open valve takes its place.
+- **AUTO is gone** from the thermostat mode choices. A zone set to auto elsewhere still reads correctly.
+- Shore lines warn at 80 % and 90 % of the breaker and below 108 V.
+
+### Fixed — the first hold on a light at full brightness did nothing
+
+The first press-and-hold ramped up. It now dims a light that is already at 100 %.
+
+### Added — browser simulator
+
+All three panels, running the real screen code as WebAssembly, share one pretend coach at
+<https://gauthig.github.io/firefly-touch/>. `python sim/web/build.py` builds the same page locally, for trying
+your own panel layout.
+
+### Added — security policy
+
+`SECURITY.md`: how each connection is protected, known weaknesses, and a review of the published ESP-IDF and
+LVGL advisories.
+
+### Changed — documentation
+
+All guides rewritten for version 2, with new screen images. Open work is now in GitHub issues #109 and #123–#129.
+
 ### Changed — main_cabinet redesign: home dashboard + floor-plan lights (#119)
 
 - **`main_cabinet` v1.02** opens on a colourful **home dashboard** (tanks, battery ring with bank / shore /

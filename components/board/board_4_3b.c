@@ -295,8 +295,7 @@ esp_err_t board_twai_init(void)
 
     ESP_RETURN_ON_ERROR(twai_driver_install(&g_cfg, &t_cfg, &f_cfg), TAG, "twai install");
     ESP_RETURN_ON_ERROR(twai_start(), TAG, "twai start");
-    ESP_LOGI(TAG, "TWAI up at 250 kbps on TX=%d RX=%d "
-                  "(TODO: pins unverified against 4.3B schematic!)",
+    ESP_LOGI(TAG, "TWAI up at 250 kbps on TX=%d RX=%d",
              BOARD_TWAI_TX_GPIO, BOARD_TWAI_RX_GPIO);
     return ESP_OK;
 }

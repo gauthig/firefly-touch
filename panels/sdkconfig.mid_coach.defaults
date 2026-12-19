@@ -1,0 +1,5 @@
+# mid_coach overlay, layered on sdkconfig.defaults when a build dir's
+# sdkconfig is first generated (root CMakeLists.txt). No secrets here.
+#
+# #122: the battery percentage on the POWER screen.
+CONFIG_LV_FONT_MONTSERRAT_48=y

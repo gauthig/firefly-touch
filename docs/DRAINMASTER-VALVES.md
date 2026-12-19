@@ -42,9 +42,8 @@ this diagram ever disagree, trust the diagram and fix the table.
 | **Comms** | ESP-NOW only. No BLE, no CAN, no Ethernet. |
 | **Existing wall rockers** | Stay wired and fully functional |
 
-**Nothing about the basement BLE proxy changes.** It keeps its five BLE links
-and its telemetry broadcasts; this is a separate board on the same ESP-NOW
-channel.
+It is a board of its own so that a fault in another device can never leave a valve
+motor running.
 
 ---
 
@@ -439,37 +438,34 @@ if that task blocks, the motor stays energised.
 
 ## 8. Panel side
 
-Replaces the inert `PANEL_BTN_LOCAL_TOGGLE` placeholders on the tank screens
-(`mid_coach` screen 2, `main_cabinet` TANKS).
+`mid_coach` controls the valves. `main_cabinet` has the same buttons and sends its commands on the RV-C
+bus (`0FFCE`), but **nothing acts on those until the valves move to the gateway**
+([#124](https://github.com/gauthig/firefly-touch/issues/124)). Screens:
+[SCREENS.md](SCREENS.md#dump-valves).
 
-- **Arm-then-fire on OPEN only.** First tap changes the button to
-  `TAP AGAIN TO OPEN` and starts a 5 s window; a second tap inside that window
-  sends the command. CLOSE stays a single tap.
-- **The tap is a toggle on the sensed state and never repeats it** (v1.02,
-  2026-10-16): a valve that reads closed arms the OPEN; one that reads open
-  closes on a single tap; one that reads unknown or stale also closes on a
-  single tap — CLOSE is the safe direction, and otherwise a CLOSE that never
-  reached the sensor (latched unknown) could only be retried by opening the
-  valve first. OPEN is never sent from a state that does not read closed, and
-  the arm is dropped the moment the valve is seen leaving closed. **The node
-  does not filter commands** — keeping a CLOSE away from an already-closed
-  valve is the panel's job, and an OPEN must never be suppressed, because the
-  reed leaves its closed position early in the stroke and a repeat OPEN is how
-  a part-open valve finishes opening.
-- **Red background while open**, driven by *sensed* state, not by what was
-  last commanded.
-- **Three visual states, not two** — closed, open, unknown/fault.
-- **Stale telemetry reads as unknown**, same ageing contract the shore and
-  solar readouts use.
+Each valve has **one button, which offers the opposite of what the sensor reads** (v2; before that it was
+an open and a close control). The rules are plain C in `main/ui/valve_tap.c`, with host tests:
 
-### ⚠️ The real cost is ESP-NOW, not valve logic
+- **Reads closed:** the first tap changes the button to `TAP AGAIN TO OPEN`. A second tap within 5 s sends
+  OPEN. A second tap inside 0.4 s is ignored, so one bouncing touch can't open a valve.
+- **Reads open:** one tap sends CLOSE, after a 1 s pause following an OPEN, so that a stray extra tap
+  doesn't close it again.
+- **Unknown or out of date:** one tap sends CLOSE, the safe direction. Otherwise a close that never
+  reached the sensor could only be retried by opening the valve first.
+- **The waiting second tap is dropped** as soon as the valve is seen anywhere but closed.
+- **The position shown always comes from the sensor**, never from what was sent. After 10 s without a
+  report the button says so.
+- **An open valve shows in the header of every panel that knows its position.**
 
-| Constraint | Consequence |
-|---|---|
-| `espnow_frame_t` is pinned at **16 bytes** by a `_Static_assert` | Growing the command union makes an updated panel's commands invisible to a panel still on the old build, silently. A valve command must be designed inside that. |
-| Link layer v1 allows **one fixed unicast peer per node** | A valve node is a *second* peer — a genuine `espnow_link` change. |
-| `main_cabinet` runs the **TELEMETRY role — no unicast peer at all** | And its TANKS section is where the buttons live. |
-| Broadcast is unencrypted | Not available: these frames actuate real loads. |
+**The node does not filter commands.** Not sending CLOSE to a closed valve is the panel's job. An OPEN must
+never be suppressed, because the reed leaves its closed position early in the stroke, and a second OPEN is
+how a part-open valve finishes opening.
+
+### The radio link
+
+`mid_coach` and the valve node share an older, paired ESP-NOW link with its own 3-byte message. It also
+accepts unsigned commands, a known weakness described in [SECURITY.md](../SECURITY.md). #124 moves it to
+signed messages through the gateway.
 
 ---
 
@@ -550,14 +546,11 @@ the real valve. The v1.02 toggle was then confirmed on **both** valves.
 - [ ] Buzzer GPIO — not in the wiki pin table, pull from the vendor demo
 - [x] ~~ESP-NOW valve command frame~~ — own 3-byte frame, types 5/6
 - [x] ~~Second unicast peer support in `espnow_link`~~ — `espnow_link_add_valve_peer()`
-- [ ] `main_cabinet` role change (TELEMETRY → also a command sender); its TANKS
-      valve controls stay inert until then
+- [ ] **A valve did not open from the panel** (2026-12-13): the cause is not known —
+      [#123](https://github.com/gauthig/firefly-touch/issues/123)
+- [ ] Valves through the gateway, so `main_cabinet` can use them —
+      [#124](https://github.com/gauthig/firefly-touch/issues/124)
 - [x] ~~Exercise the v1.02 toggle on both valves from the panel~~ — confirmed 2026-10-16
-- [x] ~~GitHub issue + branch~~ — [issue #62](https://github.com/gauthig/firefly-touch/issues/62),
-      `feature/62-valve-node-scaffold`. Scaffold covers bring-up steps 1-3
-      only (relay interlock, watchdog, DI reads); ESP-NOW valve commands and
-      the `main_cabinet` UI wiring remain open items below, deliberately
-      deferred to follow-up issues
 
 ## References
 

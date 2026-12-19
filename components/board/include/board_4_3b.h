@@ -11,13 +11,8 @@
  * config). Do NOT re-derive them; when merging updates, diff against the
  * Waveshare demo, not intuition.
  *
- * =====================================================================
- * TODO(critical, before first flash): verify BOARD_TWAI_TX_GPIO /
- * BOARD_TWAI_RX_GPIO against the Waveshare 4.3B *schematic*. The values
- * below (GPIO15/16) are the commonly documented CAN pins for this board
- * family but have NOT been confirmed against the B-variant schematic.
- * A wrong assignment here can disturb the coach's live RV-C bus.
- * =====================================================================
+ * CAN is on GPIO15/16 (BOARD_TWAI_TX_GPIO / _RX_GPIO): confirmed on the
+ * coach, in daily use since 2026-08.
  */
 #pragma once
 
@@ -71,8 +66,6 @@ extern "C" {
  * above are from the 4.3 demo and are believed identical on the B variant. */
 
 /* ---- TWAI / CAN (TJA1051) ---------------------------------------------- */
-/* TODO(critical): VERIFY against Waveshare 4.3B schematic before first
- * flash — see header comment. */
 #define BOARD_TWAI_TX_GPIO     15
 #define BOARD_TWAI_RX_GPIO     16
 #define BOARD_TWAI_BITRATE_KBPS 250

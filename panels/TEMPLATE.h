@@ -50,21 +50,21 @@
 #define PANEL_VERSION_MINOR 0
 
 /*
- * Naming convention: a panel whose <name> ends in `_remote` is an ESP-NOW
- * device (no RV-C CAN wiring) that reports to the Mid Coach bridge. A panel
- * without `_remote` in its name is hardwired to the RV-C CAN bus. mid_coach
- * is the ESP-NOW router/bridge between the RV-C bus and all remotes.
+ * Naming convention: a panel whose <name> ends in `_remote` is wireless (no
+ * RV-C CAN wiring) and reaches the coach through the gateway over signed
+ * ESP-NOW; copy panels/sdkconfig.bedroom_remote.defaults for it, and set the
+ * network key in its local sdkconfig. Any other panel is wired to the bus.
  *
- * Set to 0 for a panel with no CAN wiring at all — it relays
- * commands/status to/from a PANEL_IS_BRIDGE=1 panel over ESP-NOW instead.
- * See main/panel_config.h and components/espnow_link. Leave at 1 (the
- * default in panel_config.h, so this line can be omitted) for a normal
- * CAN-connected panel.
+ * Set to 0 for a wireless panel. Leave at 1 (the default in panel_config.h,
+ * so this line can be omitted) for a CAN panel. The other feature flags, such
+ * as PANEL_HAS_TAB_BAR and PANEL_DGN_RX, are described in
+ * main/panel_config.h; panels/mid_coach.h and panels/bedroom_remote.h show
+ * them in use.
  */
 #define PANEL_HAS_CAN 1
 
 /*
- * Buttons in reading order for the 2-column x 4-row grid:
+ * Buttons in reading order, 2 columns and up to 6 rows:
  *
  *   [0] [1]
  *   [2] [3]
@@ -77,14 +77,12 @@
  *   PANEL_BTN_DIMMER  tap = toggle, press-and-hold = ramp, brightness bar
  *   PANEL_BTN_SWITCH  tap = on/off only, no ramp, no bar
  *
- * Backlight is automatic (dim/off on idle, wake on touch) — there is no
- * manual panel-lights button anymore. A future screen-switch button type
- * (GitHub issue #4) may take the 8th slot below; leave it empty until then
- * unless your panel only needs 7 buttons.
+ * Backlight is automatic (dim/off on idle, wake on touch).
  *
  * Multi-instance buttons drive every listed instance together and show ON if
  * any of them reports on. Instance numbers come from the factory switch
- * legend and MUST be confirmed with a sniffer build — see CLAUDE.md.
+ * legend and MUST be confirmed with a sniffer build -- see
+ * docs/instance_map.yaml. A new light also goes in main/ui/coach_lights.c.
  */
 static const panel_btn_def_t PANEL_BUTTONS[] = {
     { .label = "BUTTON ONE", .type = PANEL_BTN_DIMMER, .instances = {0}, .instance_count = 1 },

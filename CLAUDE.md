@@ -1,26 +1,34 @@
 # firefly-touch
 
-Replacement touchscreen wall panels for a 2019 Entegra Aspire 44W with a
-Firefly Integrations G6A multiplex system. Each panel is an **independent peer
-node** on the coach's RV-C bus (CAN 2.0B, 250 kbps, 29-bit extended IDs).
-There is no hub or gateway — the bus is the shared state mechanism.
+Touchscreen wall panels for a 2019 Entegra Aspire 44W with a Firefly Integrations G6A
+multiplex system, on the coach's RV-C bus (CAN 2.0B, 250 kbps, 29-bit extended IDs).
 
-Hardware: all panels are ESP32-S3-WROOM-1 with 16 MB flash / 8 MB octal
-PSRAM, GT911 touch on I2C, CH422G IO expander, TJA1051 CAN transceiver,
-7-36 V input. Three board configs, two compiled today:
+**Architecture v2 (epic #98, firmware 2.x).** The RV-C bus is the shared state.
+Three ESP-IDF projects are in use:
 
-- Waveshare **ESP32-S3-Touch-LCD-4.3B** — 4.3" 800x480, run rotated to
-  portrait. `mid_coach`, `bedroom_remote`, `hvac_panel`. (`board_4_3b`)
-- Waveshare **ESP32-S3-Touch-LCD-7B** — 7" 1024x600, run landscape.
-  `main_cabinet` (home dashboard + floor-plan lights since v1.02, #119). (`board_lcd7b`, `BOARD_LCD7B`; issue #66)
-- Waveshare **ESP32-S3-Touch-LCD-7** (non-B) — 7" 800x480 EK9716. Was
-  `main_cabinet`'s board until the 7B swap; `board_lcd7` is kept in the tree
-  as an unused reference. The 7B matches it for the CAN pins, GT911 touch
-  and the EXIO pin map; it differs in geometry, pixel clock (16 MHz non-B;
-  the 7B panel is nominally 30 but this firmware runs it at 21 — see the 7B
-  migration notes below), the RGB porches, **and the IO expander chip** —
-  the 7B is not a CH422G, see
-  `components/ws_io_expander` (`board_lcd7b.h` cites the source).
+| Node | Project | Board | Links |
+|---|---|---|---|
+| `mid_coach`, `main_cabinet` | root, `-DPANEL=` | 4.3B / 7B | RV-C CAN. `mid_coach` also has ESP-NOW to the valve node until #124 |
+| `bedroom_remote` | root, `-DPANEL=` | 4.3B | signed ESP-NOW to the gateway, no CAN |
+| **gateway** (stool room) | `gateway/` | ESP32-S3-RS485-CAN | CAN (`0x85`), all six BLE devices, ESP-NOW |
+| **valve node** (basement) | `valves/` | ESP32-S3-ETH-8DI-8RO | ESP-NOW only |
+
+**Retired, code kept as a fallback until #124:** `hvac_panel` (it held the thermostat link)
+and `proxy/` (the basement BLE proxy on a classic ESP32).
+
+**Open work is in the GitHub issues**, each with its plan: #98 (epic), #123 valve does not
+open, #124 step E, #125 light instances, #126 hardware test of v2, #127 publishing, #128 lost
+frames, #129 security, #109 cargo lights.
+
+Panel boards are all ESP32-S3-WROOM-1 with 16 MB flash / 8 MB octal PSRAM, GT911 touch
+on I2C, an IO expander, TJA1051 CAN transceiver and 7-36 V input:
+
+- Waveshare **ESP32-S3-Touch-LCD-4.3B**: 4.3" 800x480, run rotated to portrait. (`board_4_3b`)
+- Waveshare **ESP32-S3-Touch-LCD-7B**: 7" 1024x600, landscape. `main_cabinet`.
+  (`board_lcd7b`, `BOARD_LCD7B`; issue #66)
+- `board_lcd7` (the non-B 7" 800x480) is in the tree as an unused reference. The 7B has the
+  same CAN pins, touch and EXIO map, but a different geometry, pixel clock, porches **and IO
+  expander chip** (not a CH422G; see `components/ws_io_expander`).
 
 ⚠️ **The 4.3B and 7-inch boards put CAN on different pins** (4.3B: GPIO15/16;
 7"/7B: GPIO20/19, where the 4.3B has RS485) and a mismatch fails *silently* —
@@ -39,12 +47,14 @@ file plus:
 | [docs/SYSTEM.md](docs/SYSTEM.md) | architecture diagram, equipment tables, memory budgets |
 | [docs/SCREENS.md](docs/SCREENS.md) | simulator captures of every panel screen |
 | [CHANGELOG.md](CHANGELOG.md) | one section per release, newest first |
+| [SECURITY.md](SECURITY.md) | how each link is protected, known weaknesses, upstream advisories |
+| [docs/RVC-CUSTOM-DGNS.md](docs/RVC-CUSTOM-DGNS.md) | the gateway's own messages on the bus |
 
 ⚠️ A change that **adds a node, moves a subsystem between nodes, or changes
 what a screen shows** is not done until that sweep is done — including the
-`docs/SYSTEM.md` mermaid diagram and equipment table. Ask nobody; it is part
-of the work. `CHANGELOG.md` and `docs/SCREENS.md` were both omitted from an
-earlier version of this list and both drifted as a result.
+`docs/SYSTEM.md` mermaid diagram and equipment table. A screen change also means
+retaking the images in `docs/images/` and republishing the browser simulator
+([sim/web/README.md](sim/web/README.md)). Ask nobody; it is part of the work.
 
 ## Build / flash / monitor
 
@@ -60,20 +70,26 @@ global PATH:
 ```
 
 ```
-idf.py -B build_mid_coach     -DPANEL=mid_coach     build
-idf.py -B build_main_cabinet  -DPANEL=main_cabinet  build
-idf.py -B build_mid_coach -DPANEL=mid_coach -p COM5 flash monitor
+idf.py -B build_mid_coach "-DPANEL=mid_coach" "-DSDKCONFIG=build_mid_coach/sdkconfig" build
+idf.py -B build_mid_coach "-DPANEL=mid_coach" "-DSDKCONFIG=build_mid_coach/sdkconfig" -p COM5 flash monitor
+idf.py -C gateway -B gateway/build build
+idf.py -C valves  -B valves/build  build
 ```
+
+⚠️ **Always pass `-DSDKCONFIG=` for a panel and never regenerate an sdkconfig.** Only
+`PANEL` is cached per build directory. Without the argument all panels share one root
+`sdkconfig`; a regenerated file silently loses the network key, MACs and passwords, and
+the link just goes dead with no error. Edit in place.
 
 Use one build dir per panel (PANEL is cached; switching values in a shared
 build dir requires `fullclean`). Valid PANEL values = basenames of headers in
 `panels/`. Panel identity: `PANEL_INDEX` → RV-C source address `0x80 + index`;
-`mid_coach` = 0/0x80, `main_cabinet` = 3/0x83. Never reuse an index.
+see `panels/REGISTRY.md`. Never reuse an index.
 
 ## Firmware version + the device-connect checklist
 
 Every display panel shows its version in the status bar between the panel
-name and the right-hand readout (`MID COACH  v1.00  Grey-Black OK`) and on
+name and the tank readout (`MID COACH v2.04`) and on
 the first line of the boot log. `main/firefly_version.h`:
 **MAJOR** is global (bump ⇒ every device is stale); **MINOR** is per panel
 (`PANEL_VERSION_MINOR` in `panels/<name>.h`) — devices are *expected* to sit
@@ -91,9 +107,9 @@ confirm a clean boot, capture the memory footprint and feature inventory, and
 update the version table. A flash nobody watched boot is not a flash that
 worked.
 
-⚠️ **Credentials never enter a committed file.** Device MACs, ESP-NOW
-PMK/LMK, BLE peer addresses and the EasyTouch account password live only in
-the gitignored `DEVICES.local.md` and each `build_<panel>/sdkconfig` — see
+⚠️ **Credentials never enter a committed file.** Device MACs, the ESP-NOW
+network key, PMK/LMK, BLE peer addresses and the EasyTouch account password live only in
+the gitignored `DEVICES.local.md` and each project's own `sdkconfig` — see
 *Local machine setup* in the flashing guide. Committed docs name devices by
 role. Run `git grep -nEi "([0-9a-f]{2}:){5}[0-9a-f]{2}"` before a docs commit;
 it should return only `AA:BB:CC:DD:EE:FF` placeholders.
@@ -117,88 +133,41 @@ cd components/rvc_protocol/host_test
 gcc -Wall -Wextra -I../include ../rvc_protocol.c test_rvc.c -o test_rvc && ./test_rvc
 ```
 
-## PC simulator (see what the LCD looks like without hardware)
+## Simulators (see the screens without hardware)
 
-`sim/` builds the **real UI sources** (`main/ui/ui.c`, `ui_common`,
-`rvc_protocol`, the panel headers) into a native Windows exe using the same
-LVGL version as the firmware (from `managed_components/` — run an `idf.py`
-build once first to populate it). ESP-specific headers are shadowed by
-`sim/stubs/`; `sim_stubs.c` fakes the RV-C bus by echoing STATUS_3 back, so
-the status-driven UI path is exercised exactly like on hardware.
+Both build the **real UI sources** (`main/ui/`, `ui_common`, the protocol codecs, the panel
+headers) with the firmware's LVGL version from `managed_components/`, so run one `idf.py
+build` on a fresh clone first.
+
+- **Browser** (`sim/web/`): all three panels in one page sharing a pretend coach, with the
+  real LVGL pool sizes. Live at <https://gauthig.github.io/firefly-touch/>. `python
+  sim/web/build.py`, then commit `sim/build_web/index.html` to `gh-pages` by hand (#127).
+  Scan the page for credentials before publishing.
+- **Desktop** (`sim/`): a native Windows exe. ESP headers are shadowed by `sim/stubs/`;
+  `sim_stubs.c` fakes the bus and the readings through the same `ui_on_*()` entry points.
 
 ```
 cd sim
-.\build.ps1 -Run                    # mid_coach, interactive window
-.\build.ps1 -Panel bedroom_remote -Run
-.\build.ps1 -Shot preview.bmp       # headless screenshot, then exits
-.\build.ps1 -Shot p.bmp -Screen2    # ...of screen 2
-.\build.ps1 -Shot p.bmp -Screen2 -Popup   # ...with the pack-detail popup open
+.\build.ps1 -Panel main_cabinet -Run                       # interactive; -Panel defaults to mid_coach
+.\build.ps1 -Shot p.bmp -Section "TANKS,@1500"              # headless: tap sequence, @ms = wait
 ```
 
-**The sim window matches the firmware's LOGICAL resolution** — 480x800
-portrait for the 4.3B panels (`board_4_3b.c` runs the physically-800x480
-panel rotated 90°), 1024x600 landscape for `main_cabinet` (7B, unrotated).
-All UI layout code sizes itself off
-`lv_display_get_vertical_resolution()` / `_horizontal_`. The size comes from
-`PANEL_LOGICAL_W/H` (`panels/<name>.h`, else a nav-rail vs portrait default
-in `main/panel_config.h`); `sim/main_sim.c` just reads those. The sim used to
-hardcode an 800x480 landscape display for the nav-rail case, which previewed
-a screen the 7B never shows. Don't "fix" it back to the physical dimensions
-or to a constant.
+Environment variables that pick the faked readings are listed in
+[docs/SCREENS.md](docs/SCREENS.md) → *Taking these captures again*. Needs the WinLibs gcc,
+cmake/ninja from ESP-IDF, and SDL2 in `sim/third_party/` (gitignored).
 
-Headless `--shot` renders into a full-size XRGB8888 framebuffer and writes
-that, rather than calling `lv_snapshot_take()` on the active screen — a
-snapshot walks one object tree and so silently misses everything on
-`lv_layer_top()`, which is where the idle-dim overlay and the battery
-pack-detail popup live.
-
-Mouse = touch: click to toggle, click-and-hold to ramp. Requires the WinLibs
-gcc (winget) and cmake/ninja (auto-sourced from ESP-IDF's export.ps1). SDL2
-lives in `sim/third_party/` (gitignored; build.ps1 error tells you the
-download if missing).
-
-`sim_stubs.c` also fakes `TANK_STATUS` on `mid_coach` (a periodic sweep
-through FRESH/GREY/BLACK percentages, `tank_sweep_timer_cb`) so the wave
-gauges and the header's Grey-Black OK/Warn/FULL readout are visible without
-real hardware. `--shot <file> screen2` (`main_sim.c`) taps the TANK LEVELS
-button and runs real time forward briefly before snapshotting so both
-timers get a chance to fire; `SIM_TANK_START_TICK=<n>` (env var) jumps the
-sweep straight to a specific point (e.g. a FULL/blink frame) for a
-one-off capture instead of waiting on it.
-
-`sim_stubs.c` similarly fakes `jbd_bms_get_status()` on `bedroom_remote`
-(`battery_sweep_timer_cb`) — battery 1 slow-charges 0→100→0, battery 2
-slow-discharges the opposite phase, battery 3 sits idle at a fixed low SOC
-**and drops offline for part of the cycle**, which is what exercises the
-shrinking-bank path and the amber "2 of 3" indicator (otherwise only
-reachable by physically powering down a pack on the bench). All three
-report two NTC temperatures so the °F high/low readout is live too.
-`SIM_BATTERY_START_TICK=<n>` jumps the sweep to a chosen point — same trick
-and same reason as `SIM_TANK_START_TICK`, since a `--shot` capture only
-runs ~2 s of real time and would never reach the offline window naturally.
-
-There's no real BLE stack in the sim at all, and no client left to fake:
-the panel is fed by ESP-NOW telemetry, so the sweep pushes through
-`ui_on_battery_status()`, the same entry point the real broadcasts use.
-(Historical note, since the file is gone: `sim/stubs/jbd_bms_client.h`
-shadows the real component header (which pulls in the ESP `bt` component)
-with just the declarations `ui.c` needs, backed by that fake table;
-`jbd_bms_protocol.c` itself is compiled straight into the sim unmodified
-(same host-testable pure-C pattern as `rvc_protocol.c`), so
-`jbd_bms_combine()` runs there for free — the sim exercises the real
-aggregation, not a fake of it. `--shot <file> screen2` taps whichever of
-"TANK LEVELS" or "BATTERY STATUS" exists on the built panel; adding
-`popup` also taps the bank readout to open the pack-detail popup.
+- ⚠️ **The window is the firmware's LOGICAL resolution** (`PANEL_LOGICAL_W/H`): 480x800 for
+  the 4.3B, 1024x600 for the 7B. All layout sizes itself off
+  `lv_display_get_*_resolution()`. Don't "fix" it to the physical size.
+- `--shot` renders the whole display, not `lv_snapshot_take()` of one screen: a snapshot
+  misses everything on `lv_layer_top()` (dim overlay, popups).
+- `section:` taps match **clickable** parents only; card titles repeat tile names.
 
 ## Architecture
 
-One codebase, many panels: `panels/<name>.h` (selected at build time via
-`-DPANEL=`) defines `PANEL_NAME`, `PANEL_INDEX`, and the `PANEL_BUTTONS[]`
-grid layout. RV-C source address = `0x80 + PANEL_INDEX`. A panel additionally
-sets `PANEL_HAS_CAN 0` if it has no CAN wiring at all (relays to a bridge
-panel over ESP-NOW instead — see *ESP-NOW remote-panel bridge* below) or
-`PANEL_IS_BRIDGE 1` if it is that bridge; both default to the normal
-CAN-connected case in `main/panel_config.h`.
+One codebase, many panels: `panels/<name>.h` defines `PANEL_NAME`, `PANEL_INDEX`, the
+buttons and the feature flags; every flag and its default is documented in
+`main/panel_config.h`. RV-C source address = `0x80 + PANEL_INDEX`.
 
 ### Task map
 
@@ -206,31 +175,26 @@ CAN-connected case in `main/panel_config.h`.
 |----------------|------|------|------|
 | `twai_rx`      | 0    | 12   | blocks on `twai_receive`, stamps bus liveness, sniffer logging, decodes `DC_DIMMER_STATUS_3`, posts to status queue |
 | `twai_tx`      | 0    | 11   | drains TX queue → `twai_transmit`; bus-off recovery. Nothing else ever blocks on the bus |
-| `espnow_rx`    | 0    | 10   | (only if `PANEL_IS_BRIDGE` or `!PANEL_HAS_CAN`) drains ESP-NOW recv queue, invokes the registered cmd/status callback |
+| `dgn_rx`       | 0    | 8    | (`PANEL_DGN_RX`) converts the gateway's custom DGNs (`main/dgn_rx.c`, host-tested `main/dgn_convert.c`) and calls `ui_on_battery_status()` / `_shore_power()` / `_solar_status()` / `_hvac_status()` / `_valve_status()` |
+| `espnow_rx`    | 0    | 10   | (panels with ESP-NOW) checks signatures, calls the registered callbacks |
 | `state_mgr`    | 0    | 9    | owns instance→{level,on} table; on change calls `ui_on_status()` under the LVGL lock, and the registered ESP-NOW status sink if any |
-| `jbd_bms`      | -    | 9    | **not on a panel any more** — runs on the basement proxy, which holds the battery BLE links and broadcasts the readings (see *Battery monitor* below) |
-| LVGL (port)    | 1    | 4    | rendering + touch; button callbacks only enqueue via `bridge_enqueue_dimmer_cmd()` |
+| LVGL (port)    | 1    | 4    | rendering + touch; callbacks only enqueue via `main/bridge_tx.c` |
 
-A CAN panel can also set `PANEL_WANTS_TELEMETRY 1` to run `espnow_rx` in the
-receive-only TELEMETRY role (no unicast peer, no keys). No panel does any
-more: since epic #98 a CAN panel sets **`PANEL_DGN_RX 1`** instead and reads
-battery / shore / solar / thermostat from the gateway's custom DGNs on the bus
-(`main/dgn_rx.c` + the host-tested `main/dgn_convert.c`). `mid_coach` (v1.03)
-and `main_cabinet` (v1.01, CAN-only, no Wi-Fi) both do. A CAN panel's
-thermostat changes go out as `0FFCA` via `twai_enqueue_raw()`
-(`main/bridge_tx.c`).
+`main/bridge_tx.c` is the one place the UI sends through. It resolves at build time to CAN
+(`twai_enqueue_*`) or ESP-NOW (`espnow_link_send_*`), so `ui.c` never branches on role. A CAN
+panel sends thermostat changes as `0FFCA` and valve commands as `0FFCE`.
 
 **Invariant:** icon/button visual state is driven ONLY by status frames from
 the bus (or, on a remote panel, status relayed from the bridge's bus) —
 never by locally sent commands. That keeps panels in sync with the factory
-switches and the Firefly app.
+switches and the Firefly app. The one exception is the thermostat, where a pending
+change shows in amber until a status confirms it.
 
 Data flow (CAN-connected panel): touch → `ui_dimmer_button` event →
 `panel_send_cb` → `bridge_enqueue_dimmer_cmd()` → `twai_enqueue_dimmer_cmd()`
 → TX queue → `twai_tx` → bus …then… bus → `twai_rx` → status queue →
-`state_mgr` → `ui_on_status()` → widget. On a `PANEL_HAS_CAN 0` remote panel,
-`bridge_enqueue_dimmer_cmd()` sends an ESP-NOW frame to the bridge instead of
-enqueuing locally, and status arrives the same way in reverse (see below).
+`state_mgr` → `ui_on_status()` → widget. On `bedroom_remote` both directions go
+through the gateway as signed ESP-NOW frames.
 
 ### Components
 
@@ -242,7 +206,9 @@ enqueuing locally, and status arrives the same way in reverse (see below).
   [docs/RVC-CUSTOM-DGNS.md](docs/RVC-CUSTOM-DGNS.md). Floats in engineering units
   with `NAN` = not available; rounds to the nearest step and saturates, never
   wraps. Command decoders reject anything not exact. Host-tested (`host_test/`,
-  `-lm`). Part of architecture v2 (epic #98); no producer or consumer uses it yet.
+  `-lm`). Produced by `gateway/main/gw_publish.c`, read by `main/dgn_rx.c`.
+- `components/espnow_auth` — pure C signing, checking and replay protection for
+  ESP-NOW frames (own SHA-256/HMAC, checked against the published vectors).
 - `components/board` — board bring-up: RGB timings, GT911, esp_lvgl_port
   glue, TWAI init. One component, one board compiled: `board_4_3b.c`,
   `board_lcd7b.c` (the 7B, `BOARD=lcd7b`), or `board_lcd7.c` (the non-B 7",
@@ -281,10 +247,8 @@ enqueuing locally, and status arrives the same way in reverse (see below).
   macro, because `ui_common/*` only ever include `panel_def.h`, never
   `panel_config.h` or a panel header. The `#else` branch reproduces the old
   literals verbatim, so every non-7B build is byte-identical.
-- `components/espnow_link` — ESP-NOW transport for a remote panel with no
-  CAN wiring (see *ESP-NOW remote-panel bridge* below). No dependency on
-  `main/`; mirrors `dimmer_cmd_msg_t`/`dimmer_status_msg_t` as its own
-  ESP-free-of-`main` structs.
+- `components/espnow_link` — ESP-NOW transport, signed and legacy (see *ESP-NOW* below).
+  No dependency on `main/`; mirrors the command/status structs as its own.
 - `components/valve_control` — dump-valve relay logic for the `valves/` node.
   Same pure-C / ESP-client split as `rvc_protocol` and `jbd_bms`:
   `valve_control.c` is ESP-free and host-tested (`host_test/`), while
@@ -299,12 +263,10 @@ enqueuing locally, and status arrives the same way in reverse (see below).
 - `components/jbd_bms` — Xiaoxiang/JBD Smart BMS protocol codec
   (`jbd_bms_protocol.c`, pure C, host-testable like `rvc_protocol`) plus a
   Bluedroid GATT-client (`jbd_bms_client.c`) for up to 3 fixed battery
-  peripherals (see *Battery monitor* below). The **client** runs on the
-  basement proxy, not on a panel; a panel links the component only for
-  `jbd_bms_protocol.h`'s types and `jbd_bms_combine()`.
+  peripherals (see *Battery monitor* below). The **client** runs on the gateway; a
+  panel links the component only for `jbd_bms_protocol.h` and `jbd_bms_combine()`.
 - `components/ble_host` — shared Bluedroid bring-up + GAP/GATTC callback
-  fan-out, so the proxy can run the battery client and the Power Watchdog
-  client at once. Bluedroid is single-tenant in three places and every one
+  fan-out, so one node can run all four BLE clients at once. Bluedroid is single-tenant in three places and every one
   of them fails **silently**: the stack init calls are one-shot, the GAP and
   GATTC callback registrations hold exactly one function pointer each (a
   second registration *replaces* the first rather than erroring), and GATTC
@@ -357,133 +319,55 @@ enqueuing locally, and status arrives the same way in reverse (see below).
   ⚠️ **A wrong Modbus device id produces SILENCE, not an error**, so the
   client probes the known candidates (255 stand-alone, 16/17 daisy-chained,
   96/97 Communication-Hub) and logs whichever answers. Pin it afterwards.
-  Bench-verified on the coach 2026-08-28: the proxy holds **five** BLE links
-  at once (3 packs + Watchdog + solar).
 
-## ESP-NOW remote-panel bridge
+## ESP-NOW
 
-**Naming convention:** a panel whose ID ends in `_remote` is an **ESP-NOW
-device** (no RV-C CAN wiring) that reports to the Mid Coach bridge. A panel
-without `_remote` in its ID is **hardwired to the RV-C CAN bus**. `mid_coach`
-is the **ESP-NOW router/bridge** between the RV-C bus and all remotes
-(`PANEL_IS_BRIDGE 1`).
+**Naming:** a panel whose ID ends in `_remote` is wireless and reaches the coach through the
+gateway. Any other panel is wired to the bus. The headless nodes are not panels and have no
+`PANEL_INDEX`.
 
-⚠️ This convention covers **panels only**. The headless nodes — `proxy/` and
-`valves/` — are not panels: no display, no LVGL, no
-`PANEL_INDEX`, no row in `panels/REGISTRY.md`, and each is its own ESP-IDF
-project. They are ESP-NOW participants without being `_remote` anything.
+**Signed frames, one network key** (`components/espnow_auth`, used by the gateway and
+`bedroom_remote`). Every frame is a broadcast with an HMAC-SHA256 tag over the sender's MAC, a
+counter and the payload. Any sender with the key is accepted, so a new panel needs only the key;
+there is no pairing, no peer list and no station ID (that idea, #95, was replaced by this).
+Frames are signed, **not encrypted**. Commands are accepted only from a sender heard in the last
+30 s, which stops replays; every node sends a HELLO every 10 s for that.
 
-`bedroom_remote` (`panels/bedroom_remote.h`) has no CAN wiring — it
-relays button taps to `mid_coach` (`PANEL_IS_BRIDGE 1`) over ESP-NOW, and
-`mid_coach` relays real `DC_DIMMER_STATUS_3` changes back to it, using the
-same non-blocking, drop-if-full contract `twai_enqueue_dimmer_cmd()` already
-had. v1 scope: exactly one remote per bridge, one fixed ESP-NOW peer (MAC +
-PMK/LMK) configured entirely through Kconfig at build time — no runtime
-pairing, no mesh. See `docs/FLASHING.md` → *ESP-NOW remote panel* for the
-pairing/flashing procedure.
+- `CONFIG_FIREFLY_ESPNOW_NET_KEY` is set only in local sdkconfigs. The committed
+  `TEST-ONLY-…` default is public; CI fails on any other tracked value. Never print the key.
+- ⚠️ Broadcasts get **no radio-level retry**, and the gateway misses frames while its radio is
+  busy with BLE. Anything that must arrive has to be resent until confirmed (the thermostat
+  does, every 5 s). A lost frame is not logged anywhere yet (#128).
 
-- `main/panel_config.h` — `PANEL_HAS_CAN` / `PANEL_IS_BRIDGE` defaults and
-  the `PANEL_IS_BRIDGE` ⇒ `PANEL_HAS_CAN` guard.
-- `main/bridge_tx.c` — the one place `ui.c`'s `panel_send_cb` calls into;
-  resolves to `twai_enqueue_dimmer_cmd()` or `espnow_link_send_cmd()` at
-  build time depending on `PANEL_HAS_CAN`, so `ui.c` never branches on role.
-- `main/state_manager.c` — `state_manager_register_status_sink()` lets the
-  bridge forward every real status change over ESP-NOW alongside the normal
-  `ui_on_status()` call; `state_manager_for_each_known()` backs a 30 s
-  periodic full resync (`main/main.c`, `bridge_resync_timer_cb`) so a
-  remote panel that just booted or missed a broadcast self-heals instead of
-  showing stale state.
-- `main/main.c` wiring: `PANEL_IS_BRIDGE` registers the status sink and the
-  ESP-NOW command-rx callback (which just calls `twai_enqueue_dimmer_cmd()`,
-  exactly like a local button press); `!PANEL_HAS_CAN` registers a
-  status-rx callback that calls `ui_on_status()` directly — no local
-  state_mgr, the remote panel is purely a display of what the bridge
-  reports.
-- Link-health dot (remote panel's status bar, same spot/colors as the
-  CAN-health dot): `espnow_link_healthy()` vs `state_manager_bus_healthy()`,
-  selected by `PANEL_HAS_CAN` in `ui.c`'s `link_health_timer_cb`.
-- Security: `esp_now_set_pmk()` + per-peer LMK from
-  `CONFIG_FIREFLY_ESPNOW_PMK`/`CONFIG_FIREFLY_ESPNOW_LMK` — **change both
-  from their placeholder defaults before deploying**, these frames actuate
-  real loads.
+**Legacy frames**, still in use between `mid_coach` and the valve node: paired unicast with
+PMK/LMK and peer MACs from Kconfig.
 
-**Bench-verified 2026-08-13** on real hardware (`mid_coach` on COM16,
-`bedroom_remote` on COM11): both boards boot, initialize ESP-NOW, log
-the correct peer MAC for each other after pairing, and the full round trip
-works — tap on the remote actuates the real load and confirms via the
-status echo, and the remote's display updates when the load is toggled from
-`mid_coach`'s own button. Known v1 limits, not bugs:
-status broadcasts are best-effort with no delivery ack (mitigated by the 30 s
-resync, same as RV-C's own status frames having no ack); exactly one
-remote/bridge pair; no runtime pairing UI.
+- ⚠️ **The receive path does not check who sent a legacy frame, and the gateway, `mid_coach`
+  and the valve node still act on unsigned ones** (#129). Removed in #124. Don't build anything
+  new on this path.
+- ⚠️ **Frame sizes are part of the wire format.** `espnow_recv_cb` validates length, so growing
+  `espnow_frame_t` (pinned at 16 bytes) or the telemetry frame makes nodes on older firmware
+  drop everything, silently. If a `_Static_assert` there fires, you changed the wire format.
+- **LMKs are 16 bytes; longer strings are silently truncated**, so two ends that differ only
+  after byte 16 still match.
 
-**Rename verified 2026-08-16 (issue #23 / PR #24):** the panels were renamed
-`living_room` → `mid_coach` and `living_room_remote` → `bedroom_remote`
-(filenames, panel IDs, build dirs; on-screen names "MID COACH" / "BED
-REMOTE"). `mid_coach` was flashed and **confirmed working on real hardware**
-by the user. `bedroom_remote` build is verified but **not yet flashed** —
-pending interactive flash + user confirmation.
+⚠️ **All nodes must share one channel** (`FIREFLY_ESPNOW_CHANNEL`, default 1). A mismatch is
+invisible, exactly like a wrong key.
 
-⚠️ **`sdkconfig` is shared at the repo root across every `-B build_<panel>`
-directory** — discovered while pairing the two boards above. Only `PANEL`
-(the C source selection) is a per-build-dir CMake cache var; Kconfig
-settings like the ESP-NOW peer MAC/PMK/LMK are not, and both panels need
-different values. Give each of `mid_coach`/`bedroom_remote` its own
-sdkconfig with `-D SDKCONFIG=build_<panel>/sdkconfig` on every `idf.py`
-invocation (configure, menuconfig, build, flash) — see
-`docs/FLASHING.md` → *ESP-NOW remote panel*. Skipping it on one command
-silently edits the shared root `sdkconfig` and the other panel's next build
-picks up whatever was last written there.
-
-**Remote panel button layout is independent of `mid_coach`'s own buttons.**
-Since `bridge_tx.c`/`state_manager`'s status sink forward whatever instance
-they're given regardless of what's in `mid_coach.h`'s `PANEL_BUTTONS[]`,
-the remote doesn't need to mirror the bridge's local button set — as of
-2026-08-13 `panels/bedroom_remote.h` was reprogrammed to a bedroom/
-bathroom-focused layout (instances 17, 25, 35, 46 left column; 18, 13+14, 21,
-Panel Lights right column) unrelated to `mid_coach`'s living-room-focused
-buttons. See [docs/instance_map.yaml](docs/instance_map.yaml) for the full
-RV-C instance map used to pick these.
+Scaled integers on the wire, not floats. Telemetry receipt does not count towards
+`espnow_link_healthy()`.
 
 ## Battery monitor (JBD-BMS via BLE)
 
-**The BLE links live on the basement proxy, not on a panel** (issues
-#40–#42, moved there 2026-08-22). The proxy runs a Bluedroid GATT-client
-central role (`components/jbd_bms`) against up to 3 Vatrer 300AH batteries'
-Xiaoxiang/JBD-BMS boards, and re-broadcasts each pack's reading over ESP-NOW
-every poll interval; `bedroom_remote` just displays what arrives. v1 scope
-mirrors ESP-NOW's: fixed MAC addresses from Kconfig, no scanning/pairing UI,
-no mesh.
+**The links live on the gateway**: a Bluedroid GATT client (`components/jbd_bms`) for up to 3
+Vatrer 300AH packs with Xiaoxiang/JBD BMS boards, at fixed MACs from Kconfig.
 
-Why it moved: the packs are in the same basement bay as the proxy, so
-running their links from a bedroom wall panel put a steel bay door in the RF
-path and made one panel's radio carry three BLE connections plus ESP-NOW —
-for data that any panel would eventually want anyway. Broadcasting it costs
-a future panel nothing.
+⚠️ **Per-pack frames go on the wire as well as the bank.** Both the gateway and the panels use
+the same `jbd_bms_combine()`, so the rules exist once. A configured pack that doesn't answer is
+published as offline: that is how a panel tells "this pack dropped" from "the gateway is gone".
 
-**Bench-verified 2026-08-23** on real hardware: all 3 packs and the Power
-Watchdog connect from the proxy simultaneously, `bedroom_remote` shows the
-combined bank from broadcasts alone, and both charge and discharge were
-observed (which is what finally settled the current-sign question below).
-Note the original proxy board died during this work — it powered up and
-enumerated its USB bridge but never drove UART TX, not even the boot ROM
-banner, in any boot mode at any baud. A replacement classic ESP32 was a
-straight swap: the telemetry role has no unicast peer, so no node knows or
-cares about the proxy's MAC and nothing needed reconfiguring.
-
-⚠️ **Per-pack frames go on the wire, NOT a pre-combined bank.** The
-combining rules already live in `jbd_bms_combine()` as pure host-tested C
-and the panel links it regardless, so summing on the proxy as well would
-fork that logic across two chip families. Sending packs separately is also
-what keeps the panel's per-pack detail popup fed. A configured-but-
-unreachable pack is broadcast too, flagged offline — that is how a panel
-distinguishes "this pack dropped" from "the whole proxy is gone", which
-silence alone cannot express.
-
-**The three packs are wired in PARALLEL, so the screen shows ONE combined
-bank reading, not three per-pack gauges** (issues #29–#32): one voltage, one
-current, one power figure, one SOC, one time-remaining — the way the coach's
-own Vatrer display presents it.
+**The three packs are wired in PARALLEL, so screens show ONE bank** (one voltage, current, power,
+SOC and time), with the packs listed below it.
 
 ⚠️ **There is no BMS-side aggregation to read instead — don't go looking for
 one.** A JBD BLE module is a UART bridge to a single BMS's serial port;
@@ -491,19 +375,16 @@ register `0x03` returns only that pack's own data and it knows nothing of its
 siblings. Vendor displays that plug into one battery and show the whole bank
 are using the packs' **RS485 inter-pack daisy-chain**, a different physical
 bus nothing in this project is wired into. The three-BLE-connection
-architecture is therefore correct, and the combining happens in
-`jbd_bms_combine()` (see below).
-Bluedroid rather than NimBLE per explicit project decision — each battery
+architecture is therefore correct. Bluedroid rather than NimBLE per explicit
+project decision — each battery
 is its own GATTC "app" (`esp_ble_gattc_app_register()`, app_id == battery
 slot index), connected directly by known address (no scan needed, the MAC
 is already fixed).
 
-- `CONFIG_FIREFLY_BATTERY_1_MAC`/`_2_MAC`/`_3_MAC` (`main/Kconfig.projbuild`)
+- `CONFIG_FIREFLY_BATTERY_1_MAC`/`_2_MAC`/`_3_MAC` (`gateway/sdkconfig`)
   — each battery's BLE MAC. The placeholder `00:00:00:00:00:00` means
   "unconfigured": that slot is never connected to and never counts toward
-  the bank's "N of M" indicator. Same shared-`sdkconfig`-per-build-dir
-  caveat as the ESP-NOW peer MAC above applies — use
-  `-D SDKCONFIG=build_bedroom_remote/sdkconfig`.
+  the bank's "N of M" indicator.
 - `CONFIG_FIREFLY_BATTERY_POLL_INTERVAL_MS` — **default 30000, range floor
   20000**. JBD BMS units are widely reported to misbehave when polled more
   often than ~every 20 s, so the floor enforces that rather than merely
@@ -512,11 +393,6 @@ is already fixed).
   silently became *shorter* than the poll interval when the default moved to
   30 s, making every pack read as permanently offline between polls. Don't
   re-hardcode it.
-  ⚠️ This value is **persisted in each `sdkconfig`**, so changing the Kconfig
-  default alone does nothing for an existing build dir — and a stale value
-  below the new floor is out of range. Edit the line in place in each
-  `sdkconfig`; do **not** regenerate the file (that wipes the real ESP-NOW
-  peer MAC and battery MACs — see the gotcha below).
 - `components/jbd_bms/jbd_bms_protocol.c` — pure C frame codec (request
   builder, `0x03` "basic info" response parser, NTC temperature decode,
   hours-remaining estimator, `jbd_bms_power_w()`, `jbd_bms_c_to_f()`, and
@@ -554,6 +430,8 @@ is already fixed).
   regression frame carries a zero current field and so cannot settle it —
   only a live pack could. Settled now; don't reopen it without a
   contradicting capture.
+- ⚠️ **`0x77` is the end marker and also an ordinary data byte** (#113): a frame is complete by
+  its length byte, never at the first `0x77`. Ending there made a healthy pack read offline.
 - **Watts is not in the protocol** — there is no power field. It is always
   derived. `jbd_bms_combine()` sums per-pack V×I rather than computing
   mean_V × sum_I: identical while the packs agree, but it stays correct if
@@ -585,242 +463,53 @@ is already fixed).
   Bluedroid virtual-connection bug that had to be fixed to get all 3
   connecting instead of just the first.
 
-  Now that it runs on the classic ESP32, `try_connect()` picks its connect
-  API on `CONFIG_BT_BLE_50_FEATURES_SUPPORTED` — `esp_ble_gattc_enh_open()`
-  on the S3, `esp_ble_gattc_open()` on the classic part (the latter is not
-  even linked on the S3's default host stack). Stack bring-up and callback
-  registration go through `components/ble_host`, and the batteries' GATTC
-  app IDs are `BLE_HOST_APP_ID_BATTERY_BASE + slot`, which must stay
-  distinct from the Watchdog's.
-- **BLE/WiFi coexistence** was bench-verified 2026-08-20 on
-  `bedroom_remote` with all 3 BLE connections plus ESP-NOW active, and no
-  degradation was observed — which is worth keeping on record even though
-  the panel no longer holds those links, because the proxy now carries
-  *four* (3 packs + the Watchdog) alongside its ESP-NOW broadcasts. Both
-  chips share one 2.4 GHz radio between WiFi and BLE via IDF's software
-  coexistence manager (`CONFIG_SW_COEXIST_ENABLE`, on by default once both
-  `esp_wifi` and `bt` are enabled).
-- UI: broadcasts arrive at `ui_on_battery_status()` (`main/ui/ui.c`), which
-  only caches them — mirroring `ui_on_shore_power()`, so exactly one place
-  decides what the readout says. `battery_status_timer_cb` then runs once a
-  second over that table, packs the fresh packs, calls `jbd_bms_combine()`,
-  and pushes the single resulting `jbd_bms_bank_t` to one
-  `PANEL_BTN_BATTERY_SUMMARY` widget
-  (`components/ui_common/ui_battery_summary.c`). Layout, mirroring the
-  Vatrer display: SOC arc with the percent at its center (indicator colored
-  by band — green ≥50 %, `UI_COLOR_WARN` 20–49 %, `UI_COLOR_ERR` <20 %), a
-  2×2 caption-over-value grid (Total Voltage / Total Power / Total Current /
-  time-remaining), and a bottom strip with bank high/low temperature in °F
-  and an "N of M" pack indicator that goes amber when a pack is missing.
-  The fourth cell's caption tracks direction — "Fully Charged In" /
-  "Time Remaining" / "Idle", using the same ±0.05 A idle threshold as
-  `jbd_bms_estimate_hours()` so caption and ETA can never disagree — and
-  renders as `13h 20m`, not `13.3h`. Current and power are shown as
-  magnitudes since the caption already carries direction.
-  Tapping the readout toggles a per-pack **detail popup** (MAC, SOC, volts,
-  amps, temp, online/offline per slot) for telling which physical battery is
-  which during bench troubleshooting; tapping the popup dismisses it.
+  GATTC app IDs are `BLE_HOST_APP_ID_BATTERY_BASE + slot` and must stay distinct from the
+  other clients'.
+- UI: `ui_on_battery_status()` only caches; one 1 Hz timer in `ui.c` decides staleness,
+  combines the fresh packs and paints. A value derived from the poll interval (3x) decides when
+  a pack is stale, so keep `FIREFLY_BATTERY_POLL_INTERVAL_MS` equal on panels and gateway.
 
-  **History, so it isn't re-litigated:** this started as three per-pack
-  gauges with an animated wave-fill/battery-silhouette graphic; the
-  animation was dropped 2026-08-19 for a plain box per user feedback, and
-  the three boxes were collapsed into this one combined bank readout
-  2026-08-21 (issues #29–#32) because the packs are wired in parallel and
-  read as one bank. `ui_battery_gauge.c` and `PANEL_BTN_BATTERY_STATUS`
-  were deleted outright rather than left as dead code.
-  See *Dual screens* below for how screen 2 picks this layout vs. the tank
-  one.
+## EasyTouch RV thermostat (issue #72)
 
-## EasyTouch RV thermostat — `hvac_panel` (issue #72)
+Micro-Air EasyTouch RV (a **355**, 3 zones). **The gateway holds its one BLE link**
+(`components/easytouch`: pure-C JSON codec plus a Bluedroid client). Protocol and captures:
+[docs/EASYTOUCH-THERMOSTAT.md](docs/EASYTOUCH-THERMOSTAT.md).
 
-Micro-Air EasyTouch RV thermostat (a **355**, 3 zones). The one BLE link
-lives on **`hvac_panel`** — the ex-`hvac_capture` Waveshare 4.3B, **installed
-in the stool room at the Firefly G6**. ⚠️ Not on the basement proxy: the
-thermostat is on an interior wall, the proxy is behind a steel bay door.
-`hvac_panel` is the coach's **thermostat bridge** (Option B, like `mid_coach`
-is for lights): it controls the thermostat from its own screen, **broadcasts
-each zone** (`ESPNOW_TELEM_HVAC`) so other panels can display it, and
-**accepts `ESPNOW_FRAME_HVAC_CMD`** from `bedroom_remote` / `main_cabinet`,
-feeding them to its local client. It sends no unicast itself. Full protocol +
-captures + the "as built" section:
-[docs/EASYTOUCH-THERMOSTAT.md](docs/EASYTOUCH-THERMOSTAT.md) (§10).
+- **Path:** panel → `bridge_enqueue_hvac_change()` → `0FFCA` on CAN, or a signed `HVAC_CMD` →
+  gateway → `easytouch_client_submit_change()`. Status returns as `0FFC0`/`0FFC1` or signed
+  telemetry. No command ack: the next status is the confirmation.
+- **The client polls and releases** (connect, `Matched` auth, send queued changes, Get Status,
+  disconnect) every 30 s, so the phone app stays usable. `submit_change()` reconnects ~1.2 s
+  later, not at once, to dodge the HCI-0x3e "failed to establish" retry.
+- **Tap rules are `main/ui/climate_logic.c`** (pure C, host-tested): setpoint taps collect for
+  0.65 s, the pending value shows in amber, the change is resent every 5 s and forgotten after
+  25 s. Every command is an absolute "set X to Y", so repeats are harmless.
+- **Zone off is `mode:0`.** Never send a `power` key: that is system-wide.
+- **Mode numbers** (captured): 0 off, 1 fan, 2 cool, **4 Aqua-Hot**, **7 electric heat**, 11
+  auto. `current_mode`: 0 idle, 2 cooling, 4 heating. Panels no longer offer Auto (owner's
+  choice) but still show it.
+- ⚠️ **The real thermostat pretty-prints its JSON** (TAB after `:`, newline between entries).
+  `k_real_status_355` in the host test is the captured frame.
+- ⚠️ **BLE 4.2 host needed.** `ble_host`'s scan uses the legacy GAP API, which is not linked
+  when `BT_BLE_50_FEATURES_SUPPORTED` is on ("undefined reference to
+  esp_ble_gap_set_scan_params"). Set in `gateway/sdkconfig.defaults` and
+  `panels/sdkconfig.hvac_panel.defaults`.
+- ⚠️ **LVGL task stack.** Deep screens overflow the default 8 KiB LVGL stack now and then; it
+  looks like "the screen blinks and jumps to the first screen" (a watchdog reboot).
+  `components/board/CMakeLists.txt` gives 24 KiB to `bedroom_remote` and `hvac_panel` (PSRAM) and
+  `main_cabinet` (internal, which renders faster). A new panel with a thermostat must be added
+  there (#75 was this omission).
+- `CONFIG_FIREFLY_EASYTOUCH_PASSWORD` lives in `gateway/sdkconfig` only.
+- `hvac_panel` still carries the older widget (`ui_common/ui_thermostat.c`) and was the first to
+  run Bluedroid, Wi-Fi and LVGL together. Its RAM settings and their reasons are in
+  `panels/sdkconfig.hvac_panel.defaults`.
 
-### Capability flags (`main/panel_config.h`)
+## Shore power, solar and the retired proxy
 
-| flag | meaning | who |
-|---|---|---|
-| `PANEL_HAS_THERMOSTAT` | carries a `PANEL_BTN_THERMOSTAT` widget + `ui_on_hvac_status()` display path | hvac_panel, bedroom_remote, main_cabinet |
-| `PANEL_HAS_EASYTOUCH` | ...and runs the BLE client locally (`components/easytouch`, `ble_host`). Implies `PANEL_HAS_THERMOSTAT`. | hvac_panel |
-| `PANEL_HVAC_BRIDGE` | ...and accepts `ESPNOW_FRAME_HVAC_CMD` from other panels → local client. Requires `PANEL_HAS_EASYTOUCH`. | hvac_panel |
-| `PANEL_WANTS_HVAC_CONTROL` | display-only thermostat panel that sends changes: as `0FFCA` on CAN from a CAN panel, else as signed ESP-NOW `HVAC_CMD` (the gateway acts on both). Requires `PANEL_HAS_THERMOSTAT` and NOT `PANEL_HAS_EASYTOUCH`. | bedroom_remote, main_cabinet |
-| `PANEL_THERMOSTAT_ALL_ZONES` | ALL COOL / ALL AQUA / ALL OFF row on the thermostat screen (#106); mode only | bedroom_remote, main_cabinet |
-
-`main/bridge_tx.c` `bridge_enqueue_hvac_change()` is the one place `ui_thermostat`'s
-controls call: resolves at build time to `easytouch_client_submit_change()`
-(local) or `espnow_link_send_hvac_cmd()` (to the bridge). `ui.c` never
-branches on role. On a control panel a change with several `set_*` flags
-becomes several tiny frames (mode / cool_sp / heat_sp).
-
-### ESP-NOW additions (wire format UNCHANGED — both `_Static_assert`s stay green)
-
-- `ESPNOW_TELEM_HVAC = 5` + `espnow_hvac_msg_t` — exactly 16 bytes, fits the
-  telemetry union slot. One frame per zone, `hvac_panel` broadcasts every
-  `CONFIG_FIREFLY_HVAC_BROADCAST_INTERVAL_MS` (default 30 s). A viewing panel
-  rebuilds the whole `easytouch_status_t` in `main.c`'s `remote_telem_rx`
-  and ages it out on silence (3x), like battery/shore/solar.
-- `ESPNOW_FRAME_HVAC_CMD = 4` + `espnow_hvac_cmd_msg_t` (4 bytes) — rides the
-  existing 16-byte control frame's union. `op` = SET_MODE / SET_COOL_SP /
-  SET_HEAT_SP; `arg` = the value.
-- **Multi-peer.** `espnow_link` no longer keys peers off `role`. Kconfig MACs
-  (in each project's `main/Kconfig.projbuild`; `#ifndef` fallbacks in
-  `espnow_link.c` for `proxy/` / `valves/`):
-  `FIREFLY_ESPNOW_PEER_MAC` (dimmer bridge, `send_cmd`),
-  `FIREFLY_ESPNOW_HVAC_PEER_MAC` (thermostat bridge, `send_hvac_cmd`),
-  `FIREFLY_ESPNOW_RX_PEER_MAC_1/_2` (extra nodes to *decrypt from*, not send
-  to — hvac_panel lists bedroom_remote + main_cabinet). Any left at the
-  `AA:BB:CC:DD:EE:FF` placeholder are skipped.
-- ⚠️ **Real MACs are NOT recorded here.** Every device's MAC, the ESP-NOW
-  PMK/LMK, the EasyTouch account password and the BLE peer addresses live in
-  **`DEVICES.local.md`** (gitignored) and in each `build_<panel>/sdkconfig`.
-  Committed files name devices by role only. See
-  [docs/FLASHING.md](docs/FLASHING.md) → *Local machine setup*.
-- PMK/LMK stay on the shared placeholder defaults (`firefly-pmk-0001` /
-  `firefly-lmk-0001`) across every panel — encrypted unicast between them
-  works with no key edit.
-
-### hvac_panel screens
-
-**5 screens** (`PANEL_HAS_SCREEN_5`, mirrors `_4` verbatim): screen 0 is a
-launcher menu of `PANEL_BTN_SCREEN_SWITCH` buttons; 1 Thermostat, 2 Power,
-3 Batteries, 4 Tanks, each with BACK. `idle_timer_cb` returns to
-`PANEL_DEFAULT_SCREEN 0` (the menu). `bedroom_remote` gets a Thermostat
-screen 3 (the old spacer slot on the grid is now the nav button);
-`main_cabinet` gets a CLIMATE rail section (screen index 4 =
-`PANEL_BUTTONS_5`; `PANEL_BUTTONS_N` lays out screen N-1).
-- `components/easytouch` — `easytouch_protocol.c` (pure-C JSON codec,
-  host-tested like `rvc_protocol`) + `easytouch_client.c` (Bluedroid GATTC:
-  connect → auth `Matched` → drain per-zone Change queue → Get Status →
-  **disconnect**, every `CONFIG_FIREFLY_EASYTOUCH_POLL_INTERVAL_MS`; MAC
-  pinned after first name-scan; `BLE_HOST_APP_ID_EASYTOUCH 30`;
-  poll-and-release so the phone app stays usable). No command ack — the next
-  status is the confirmation, same as RV-C dimmers.
-- `PANEL_BTN_THERMOSTAT` → `components/ui_common/ui_thermostat.c`: 3 zone
-  cards (inside °F, mode via a **tap-to-open picker popup** Off/Fan/Cool/Heat/
-  Aqua/Auto, the mode's fan, setpoint with −/+). **Per-zone off is `mode:0`** —
-  the widget never sends a `power` key (that is system-wide).
-  - **Optimistic UI:** setpoint −/+ moves the shown value instantly and
-    accumulates; one debounced Change goes out ~0.65 s after the last tap.
-    Pending values show amber, turn white when the next status/broadcast
-    confirms; a `PENDING_STALE_MS` (25 s) fallback drops the override if the
-    command was lost. This is a deliberate departure from the strict
-    status-driven rule (right for dimmers, wrong for a spinner).
-  - The **mode picker is built once** on `lv_layer_top()` and shown/hidden
-    like the idle-dim overlay — NOT rebuilt per tap (that flickered on the
-    RGB panel and, deleting it from a child button's callback, fell through
-    to the BACK button underneath).
-  - `ui_on_hvac_status()` (`main/ui/ui.c`) caches; `hvac_status_timer_cb`
-    repaints and owns staleness. On hvac_panel `main.c`'s `hvac_pump_timer_cb`
-    pumps the client in every second (and broadcasts every 30 s); on a
-    control panel `main.c`'s `remote_telem_rx` feeds broadcasts in.
-  - `easytouch_client.c` `submit_change()` schedules the reconnect ~1.2 s
-    out (not *now*) to dodge the HCI-0x3e "failed to establish" retry.
-- ⚠️ **LVGL task stack.** The thermostat widget is the deepest object tree
-  in the project and overflows the default 8 KiB LVGL render stack —
-  intermittently, presenting as "the screen blinks and jumps to the menu"
-  (task-WDT reboot to `PANEL_DEFAULT_SCREEN`). **Both** `board_4_3b.c` and
-  `board_lcd7b.c` honour `BOARD_LVGL_TASK_STACK` / `BOARD_LVGL_TASK_STACK_PSRAM`,
-  and `components/board/CMakeLists.txt` sets **24 KiB** for `hvac_panel`,
-  `bedroom_remote` (in PSRAM — zero internal-DRAM cost, needs
-  `SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY` + `FREERTOS_TASK_CREATE_ALLOW_EXT_MEM`,
-  both on) and `main_cabinet` (internal — the 7B has ~125 KiB free internal
-  DRAM, no Bluedroid, and internal renders faster). ⚠️ Adding a panel that
-  carries `PANEL_BTN_THERMOSTAT` means adding it to that CMake gate — issue
-  #75 was exactly this omission on the 7B. Measured LVGL heap peak for the
-  5-screen UI + popup: ~80 KiB.
-- Mode enum (bench-confirmed, §8b/§8c): 0 off, 1 fan, 2 cool, **4 Aqua-Hot**,
-  **7 electric heat** (touchscreen labels it Heat Pump *or* Heat Strip per
-  zone — protocol has one value), 11 auto. `current_mode`: 0 idle,
-  2 cooling, 4 heating (either source).
-- ⚠️ **BLE 4.2 required.** `easytouch_client` uses `ble_host`'s GAP scan,
-  whose `esp_ble_gap_*scan*` calls are the legacy 4.2 API and are **not
-  linked** under the S3 default `BT_BLE_50_FEATURES_SUPPORTED` (link:
-  "undefined reference to esp_ble_gap_set_scan_params"). `jbd_bms_client`
-  never hit this because it connects by fixed MAC and `--gc-sections` drops
-  its scan code. **`panels/sdkconfig.hvac_panel.defaults`** (committed; the
-  root `CMakeLists.txt` layers `panels/sdkconfig.<PANEL>.defaults` on top of
-  the shared `sdkconfig.defaults` when a build dir's sdkconfig is first
-  generated) sets `CONFIG_BT_BLE_42_FEATURES_SUPPORTED=y` / `_50_=n` — CI
-  builds every panel from a fresh sdkconfig, so this can't live only as an
-  in-place edit. A real ext-scan branch in `ble_host.c` is deferred
-  shared-component work.
-- ⚠️ **First panel to run Bluedroid + WiFi + LVGL together** — the default
-  config boot-loops on internal-RAM exhaustion (`BTU_StartUp Unable to
-  allocate resources for bt_workqueue`). `build_hvac_panel/sdkconfig` moves
-  Bluedroid + WiFi/LWIP allocations to PSRAM
-  (`BT_ALLOCATION_FROM_SPIRAM_FIRST`, `SPIRAM_TRY_ALLOCATE_WIFI_LWIP`),
-  trims the WiFi RX/TX buffer counts, turns off `BT_GATTS_ENABLE` and
-  `BT_SMP_ENABLE` (client-only, no pairing), right-sizes the BLE connection
-  count, sets `LV_MEM_SIZE_KILOBYTES` 108 with a 24 KiB expansion pool.
-  **All of this is now in the committed `panels/sdkconfig.hvac_panel.defaults`**
-  (a fresh build dir both builds and boots); only the account password and
-  zone names remain as in-place secret edits in `build_hvac_panel/sdkconfig`.
-  ⚠️ The LVGL pool is a **static internal `.bss` array** here
-  (`LV_ATTRIBUTE_LARGE_RAM_ARRAY` empty), so `LV_MEM_SIZE` trades directly
-  against Bluedroid's internal budget — if the UI outgrows it, move the pool
-  to PSRAM rather than shrink Bluedroid.
-- ⚠️ **The real thermostat pretty-prints its JSON** — TAB after every `:`,
-  NEWLINE between entries (`"Z_sts":\t{`, `"0":\t[`). The first parser
-  skipped only `:`/` `, so a real 410-byte status read as "0 zones".
-  `easytouch_parse_status()` now skips `\t`/`\n`; `k_real_status_355` in
-  `host_test/test_easytouch.c` is the captured frame.
-- `CONFIG_FIREFLY_EASYTOUCH_PASSWORD` (the Micro-Air account password) is a
-  per-build-dir secret — `build_hvac_panel/sdkconfig` only, **never**
-  `sdkconfig.defaults`. Same for the zone-name Kconfigs' real values.
-- Sim: `sim_stubs.c` `hvac_sweep_timer_cb` + `bridge_enqueue_hvac_change()`
-  fake the feed and the round trip through `ui_on_hvac_status()` (gated on
-  `PANEL_HAS_THERMOSTAT`, so bedroom_remote / main_cabinet sims exercise it
-  too). `easytouch_protocol.c` compiles straight into the sim. Capture with
-  `.\build.ps1 -Panel <panel> -Shot x.bmp -Section THERMOSTAT` (bedroom_remote)
-  / `-Section CLIMATE` (main_cabinet) / `-Section THERMOSTAT` etc.
-- **Bench-verified 2026-09-06/07** on real hardware: hvac_panel (COM23),
-  bedroom_remote (COM11), main_cabinet (COM21). Thermostat screen shows all
-  3 zones on all three; bedroom_remote's mode/setpoint controls actuate the
-  real thermostat through hvac_panel (`main: hvac cmd from panel: zone 0 op 0
-  arg 0` logged on hvac_panel, applied on the next BLE poll). No stack
-  overflow, no boot loop. ⚠️ main_cabinet needed a follow-up (issue #75, PR
-  #76): its nav rail overflowed the 7B screen once CLIMATE made it a 5th
-  entry, and CLIMATE crash-looped until `board_lcd7b.c` got the LVGL-stack
-  fix. A real main_cabinet→hvac_panel CLIMATE round-trip is still owed at the
-  coach.
-
-## Basement BLE proxy + broadcast telemetry (issues #33/#34)
-
-`proxy/` is a **second, separate ESP-IDF project** — not a panel, and not
-even the same chip. It is a headless **classic ESP32** (ESP32-D0WD-V3, 4 MB
-flash, no PSRAM, CP210x USB bridge — auto-resets, no BOOT/RESET button
-needed) that sits in the coach's basement bay, holds the BLE link to the
-Hughes Power Watchdog, and re-broadcasts readings over ESP-NOW.
-
-```
-idf.py -C proxy -B proxy/build set-target esp32      # once
-idf.py -C proxy -B proxy/build build
-idf.py -C proxy -B proxy/build -p COM4 flash monitor
-```
-
-It pulls in shared components **individually** (`EXTRA_COMPONENT_DIRS`
-listing `espnow_link`, `hughes_watchdog`, `rvc_protocol`) rather than
-pointing at `components/` — the whole directory would drag `board_4_3b` and
-`ui_common`, and therefore LVGL, into a build with no display. It also
-carries its own `partitions.csv`: the IDF default gives the app 1 MB and a
-Bluedroid + WiFi build lands just over that.
-
-**Why a separate node rather than a panel doing it:** the Watchdog accepts
-exactly one BLE connection at a time, so whichever device holds it owns it;
-and BLE range is the real constraint (the Watchdog is at the shore-power
-inlet, panels are on interior walls). Consolidating the three battery packs
-onto this node later is an open option — they're in the same bay — but
-was deliberately deferred so battery code, which can only be validated at
-the coach, wasn't churned before a trip.
+The gateway holds the Hughes Power Watchdog and Renogy solar links too. Their notes below apply
+to it. `proxy/` did this job before on a **classic ESP32** (`idf.py -C proxy … set-target
+esp32`); it is unplugged and goes away with #124. Each headless project lists shared components
+**individually** in `EXTRA_COMPONENT_DIRS`: pointing at `components/` would drag in LVGL.
 
 ### `components/hughes_watchdog` — Gen 1 Power Watchdog
 
@@ -859,93 +548,37 @@ Both `hughes_wd_client.c` and `jbd_bms_client.c` select on
 `CONFIG_BT_BLE_50_FEATURES_SUPPORTED` in their `try_connect()`. Any new
 client on this node needs the same guard.
 
-⚠️ **Two BLE clients share one Bluedroid.** As of issues #40–#42 the
-batteries live here too, so `components/ble_host` owns stack bring-up and
-the single GAP/GATTC callback slots and fans events out. Both clients also
-filter registration events by their own `app_id` — without that, whichever
-client registered last would capture the other's `gattc_if` and the two
-would silently fight over one connection.
+⚠️ **Several BLE clients share one Bluedroid.** `components/ble_host` owns the stack and the
+single GAP/GATTC callback slots. Every client must also filter registration events by its own
+`app_id`, or whichever registered last captures the other's `gattc_if`.
 
-TODO(bench): the byte offsets above are from public reverse engineering, not
-from this unit. The client logs the first 5 raw packets at INFO — check them
-against the Watchdog's own display before trusting the numbers.
+Shore readings go stale after 20 s of silence. A 30 A pedestal reports one line, and line 2 is
+then hidden, not shown as zero.
 
-### Broadcast telemetry (`espnow_link`)
+## Dump-valve node (`valves/`)
 
-Read-only measurements broadcast to every node on the channel, so a panel
-can display data it has no connection to. Two producers today: the proxy
-(shore power and per-pack battery readings) and the bridge panel (tank
-levels, so read-only remotes can show tanks — previously out of scope).
+A Waveshare **ESP32-S3-ETH-8DI-8RO** relay board in the basement bay that drives the two
+DrainMaster Premium dump valves. Separate ESP-IDF project, headless. Wiring and control rules:
+[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md).
 
-- **Broadcast is unencrypted and unavoidably so** — ESP-NOW cannot encrypt
-  broadcast frames. Acceptable *only* because this is read-only telemetry.
-  Command/status frames actuate real loads and stay encrypted unicast;
-  never move them onto this channel.
-- ⚠️ **The control frame's size is part of the wire format.** `espnow_recv_cb`
-  validates length, and panels are flashed one at a time — growing
-  `espnow_frame_t`'s union would make an updated panel's commands invisible
-  to a panel still on the old build, silently. Telemetry is therefore its
-  own struct, and a `_Static_assert` pins `sizeof(espnow_frame_t) == 16`.
-  If that assert fires, you changed the wire format.
-- Scaled integers on the wire, not floats — smaller, and no dependence on
-  float layout matching across two chip families.
-- `espnow_link_init()` takes an `espnow_role_t` (BRIDGE / REMOTE /
-  TELEMETRY) rather than the old `bool is_bridge`. The TELEMETRY role has no
-  unicast peer at all and never reads `FIREFLY_ESPNOW_PEER_MAC`.
-- Telemetry receipt deliberately does **not** update `espnow_link_healthy()`
-  — a broadcast from an unrelated node is not evidence the unicast peer is
-  alive.
-- The bridge broadcasts the tanks it displays, scanned from `PANEL_BUTTONS_2`
-  rather than hardcoded (same trick `ui.c` uses to find GREY/BLACK). Invalid
-  readings are broadcast too, so a remote can distinguish "no reading" from
-  "0 %". Remote tank telemetry re-enters via `ui_on_tank_status()`, the same
-  entry point CAN-fed tanks use.
-- Shore power renders two ways on a remote panel: a compact **status bar**
-  summary (volts + amps per line) for passive awareness, and a full
-  **Line 1 / Line 2 screen** (`PANEL_BTN_SHORE_POWER`,
-  `components/ui_common/ui_shore_panel.c`) laid out like the Hughes phone
-  app — Volts / Amps / Freq / Watts per column, green digits. Both age out
-  to "--" after 20 s of silence, and the staleness decision is made once in
-  `shore_power_timer_cb()` so the two can never disagree. A 30 A pedestal
-  reports one line, and the Line 2 column is hidden rather than shown as
-  zeroes. Note a panel with GREY/BLACK tank buttons already uses the status
-  bar's right side for the tank readout — today no panel has both.
-
-⚠️ **All ESP-NOW nodes must share one WiFi channel** (`FIREFLY_ESPNOW_CHANNEL`,
-default 1) — there is no AP to negotiate one, and a mismatch is silently
-invisible, exactly like a wrong peer MAC.
-
-## Dump-valve node (`valves/`) — built, sensors + panel control hardware-verified 2026-10-16
-
-A **sixth node**: a Waveshare **ESP32-S3-ETH-8DI-8RO** relay board in the
-basement bay, driving the two DrainMaster Premium dump valves from the
-panels' tank screens. Like `proxy/` it is a **separate ESP-IDF project**,
-headless, pulling shared components individually rather than pointing at
-`components/` (which would drag LVGL into a build with no display).
-
-**Status — separate layers, don't collapse them:**
-
-| Layer | State |
+| Part | State |
 |---|---|
-| Hardware wiring + build spec | ✅ measured and specified — [docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md) |
-| Node firmware (`valves/`, `components/valve_control`) | ✅ relay interlock, 2 s watchdog, sensor task, ESP-NOW command handling. Scaffold merged to `main` and built by CI (*Build valve node*); the sensor-driven build merged with PR #79 |
-| Sense circuits (reed → 2N3904 → DI) | ✅ **built and verified on both real valves, 2026-10-16** — wall rocker moves a valve, the reported state follows it |
-| Panel → node control (`mid_coach` v1.02, issue #64) | ✅ hardware-verified 2026-10-16 on **both** valves (open, close, and the toggle). Merged in PR #79 |
+| Relay interlock, 2 s watchdog, sense circuits, sensed position | ✅ verified on both valves 2026-10-16 |
+| `mid_coach` control | ✅ verified 2026-10-16; ⚠️ an OPEN that did nothing was seen 2026-12-13, cause unknown (#123) |
+| `main_cabinet` control | buttons send `0FFCE`; nothing acts on it until the gateway relays valves (#124) |
 
 ⚠️ **Check `git branch -a` and `gh pr list` before concluding a feature is
 missing.** An earlier version of this section said "no firmware written and no
 GitHub issue opened", which was wrong, and a session offered to rebuild work
 that was sitting unmerged on `feature/64-*`.
 
-**How the panel behaves (v1.02).** `PANEL_BTN_VALVE` is a **strict toggle on the
-sensed state** and never repeats what the valve already reads: reads closed →
-tap arms ("TAP AGAIN TO OPEN", 5 s) and a second tap sends OPEN; reads open →
-single tap sends CLOSE; unknown/stale → single tap sends CLOSE (the safe
-direction; otherwise a latched failed-CLOSE could only be undone by opening
-first). The arm is dropped the moment the valve is seen anywhere but closed. The
-valve node deliberately does **not** filter commands: a CLOSE to an already-closed
-valve is the panel's job to not send, and an OPEN must never be suppressed because
-"not closed" only means the reed has left its stop (it flips early in the stroke).
+**How the panel behaves (v2).** One button per valve that offers the opposite of the sensed
+state. Rules in `main/ui/valve_tap.c` (pure C, host-tested), drawn by `ui_valve_card.c`: OPEN
+takes two taps (second one 0.4–5 s after the first), CLOSE takes one, unknown or stale offers
+CLOSE (the safe direction, and the only way to retry a close that never reached the sensor). The
+valve node deliberately does **not** filter commands: not sending CLOSE to a closed valve is the
+panel's job, and an OPEN must never be suppressed, because the reed leaves its stop early in the
+stroke.
 
 **The reported position follows the sensor** (`valve_sense_task`), so a valve moved
 with the wall rocker shows on the panel too. Not closed is shown as OPEN (red); a
@@ -953,11 +586,7 @@ CLOSE that never reaches the sensor latches UNKNOWN until the valve is seen clos
 `FIREFLY_VALVE_SENSE_TEST` is a read-only build that logs DI1/DI2 plus an 8-pin
 scan and drops every drive command — use it for any sense-circuit work.
 
-⚠️ **Nothing about `proxy/` changes.** The proxy keeps its five BLE links and
-its telemetry broadcasts. This is a second board on the same ESP-NOW channel,
-deliberately separate: the proxy was already swapped once for running hot,
-and a hung proxy today means stale telemetry, whereas a hung node mid-drive
-would mean a valve motor left energised.
+It is a board of its own so that no other device hanging can leave a valve motor energised.
 
 The facts most likely to be re-derived the hard way:
 
@@ -1008,17 +637,10 @@ The facts most likely to be re-derived the hard way:
   time. ESP-NOW is the real link between them, so verifying one from the
   other's USB is a genuine range test.
 
-**The ESP-NOW side.** `espnow_frame_t` is pinned at 16 bytes by a
-`_Static_assert`, so valve traffic is its own 3-byte frame
-(`ESPNOW_FRAME_VALVE_CMD = 5` / `_VALVE_STATUS = 6`; `HVAC_CMD` already owns 4).
-`mid_coach` holds the valve node as its **second** unicast peer
-(`FIREFLY_ESPNOW_VALVE_PEER_MAC` + `FIREFLY_ESPNOW_VALVE_LMK`), and the node's
-`PEER_MAC` / `LMK` must match it. ⚠️ **LMKs are 16 bytes and longer strings are
-silently truncated**, so two ends that differ only after byte 16 still match —
-use a clean 16-character key on both. `main_cabinet`'s TANKS controls remain the
-inert `PANEL_BTN_LOCAL_TOGGLE`: it runs the peerless TELEMETRY role, and broadcast
-is not available because these frames actuate real loads and ESP-NOW cannot
-encrypt it.
+**The ESP-NOW side** is the legacy link: its own 3-byte frame (`ESPNOW_FRAME_VALVE_CMD = 5` /
+`_VALVE_STATUS = 6`), with `mid_coach` holding the node as a second unicast peer
+(`FIREFLY_ESPNOW_VALVE_PEER_MAC` + `_VALVE_LMK`), matched by the node's `PEER_MAC` / `LMK`.
+#124 replaces it with signed frames through the gateway.
 
 ## RV-C protocol
 
@@ -1026,7 +648,7 @@ encrypt it.
 |-----|------|-----------|-----|
 | `0x1FEDB` | DC_DIMMER_COMMAND_2 | TX | instance, group(0xFF), level 0–200 (0.5 % steps), command, duration |
 | `0x1FEDA` | DC_DIMMER_STATUS_3  | RX | instance, operating level, load status (derived from level > 0) |
-| `0x1FFB7` | TANK_STATUS | RX | broadcast by the Garnet SeeLevel II 709-RVC (source addr `0x48`, 3 sensors on this coach); instance, relative level, resolution, absolute level (L), tank size (L) — see *Tank sensors* below |
+| `0x1FFB7` | TANK_STATUS | RX | broadcast by the Garnet SeeLevel II 709-RVC (source addr `0xAF` here, not the `0x48` in public docs; 3 sensors); instance, relative level, resolution, absolute level (L), tank size (L) — see *Tank sensors* below |
 
 29-bit ID: priority (default 6) bits 26–28, DGN bits 8–24, source address
 bits 0–7. Commands used: 0 set-level, 2 on, 3 off, 4 stop, 5 toggle,
@@ -1045,14 +667,13 @@ ON/OFF to all members so they can't desync; shown ON if **any** member is
 on), press-and-hold = ramp (direction alternates per hold, re-sent while
 held, STOP on release).
 
-### Tank sensors (SeeLevel II 709-RVC) — displayable, screen-2 widget on MID COACH
+### Tank sensors (SeeLevel II 709-RVC)
 
 This coach has a Garnet SeeLevel II 709-RVC tank monitor with 3 sensors
 (Fresh, Grey, Black) on the RV-C bus. It broadcasts read-only
 `TANK_STATUS` (`0x1FFB7`) — a **different DGN from the dimmer loads
-above**, decoded on its own path (`twai_tasks.c` → a dedicated tank state
-table in `state_manager.c`, never the dimmer instance table) and displayed
-via the read-only `PANEL_BTN_TANK_LEVEL` button type.
+above**, decoded on its own path (`twai_tasks.c` → a dedicated tank table in
+`state_manager.c`, never the dimmer table). The gateway relays it to `bedroom_remote`.
 
 **Byte layout and instance mapping bus-confirmed 2026-08-15** via sniffer
 mode on `mid_coach`: instance 0 = fresh, 1 = black, 2 = gray (matches
@@ -1068,13 +689,6 @@ detail and the three captured frames (also used as
 `host_test/test_rvc.c` regression vectors) are in
 [docs/instance_map.yaml](docs/instance_map.yaml) → `tank_dgn`.
 
-Live on `panels/mid_coach.h` ("MID COACH") as of GitHub issues #4/#5:
-screen 2 shows FRESH/GREY/BLACK with a BACK button, reached via a
-**TANK LEVELS** button in screen 1's bottom-right slot (see *Dual screens*
-below). Not wired to `bedroom_remote` — it has no CAN wiring and can't see
-`TANK_STATUS` frames directly (ESP-NOW relay of tank data is explicitly out
-of scope for now, see `docs/SPEC-panel-v2.md`).
-
 **Known limitation, accepted 2026-08-15: displayed percent won't exactly
 match the SeeLevel unit's own front-panel digits.** Compared directly on
 the bench: Fresh panel 12% vs SeeLevel 9%, Grey 67% vs 68% (near-exact),
@@ -1086,31 +700,17 @@ engineering that curve isn't practical from the bus alone. See
 [docs/instance_map.yaml](docs/instance_map.yaml) → `tank_sensors` for the
 full comparison and reasoning.
 
-## Instance map (from factory Entegra legends — verify via sniffer!)
+## Instance map
 
-`mid_coach` ("MID COACH") drives this living-room set:
+[docs/instance_map.yaml](docs/instance_map.yaml) is the full table, with what is confirmed on the
+bus. `main/ui/coach_lights.c` lists every light for the *N on* count and the all-lights button,
+and a host test checks it against `PANEL_PLAN_LIGHTS` in `panels/main_cabinet.h`. ⚠️ A button must
+drive every instance of its fixture: the bathroom is 13 **and** 14 (#93). Unconfirmed instances
+and the unassigned stool-room accent (23): #125.
 
-| Load | Instances |
-|------|-----------|
-| CENTER CEILING  | 25 |
-| ACCENT          | 26, 27 |
-| SIDE CEILING    | 30, 31 |
-| ODS SOFA SCONCE / ODS SLIDE | 32 |
-| DINETTE / SCONCE-DINETTE    | 33 |
-| SINK/COUNTER    | 34 |
-| MIDSHIP / HALL-MIDSHIP      | 35 |
-
-**ENTRY CEILING (24)** and **SECURITY P+H (44, 45 — Note A)** are no longer
-wired to any CAN-connected panel (they were dropped from `mid_coach.h`'s
-button grid); both remain valid RV-C instances, just not currently exposed by
-a button. `main_cabinet` carries its own, larger light grid (see
-`panels/main_cabinet.h`). See
-[docs/instance_map.yaml](docs/instance_map.yaml) for the full instance map
-including everything not yet wired to firmware.
-
-- **Note A:** factory legend "P45, H44, 45". Was implemented as switch
-  (on/off) on instances 44+45; the P/H prefixes may indicate a different
-  load type or a scene. Verify via sniffer before trusting if re-added.
+- **Note A:** hitch/patio, factory legend "P45, H44, 45". A switch (on/off) on
+  instances 44+45 (main_cabinet's outside screen); the P/H prefixes may indicate a different
+  load type or a scene. Unconfirmed (#125).
 - **Note B:** PL1 is the factory switch-panel backlight — probably not a
   DC_DIMMER instance. Never implemented as a real DGN (the old manual
   PANEL LIGHTS button only ever drove the panel's own LCD locally, never a
@@ -1134,10 +734,9 @@ VSYNC 3, HSYNC 46, PCLK 7, data B3–B7/G2–G7/R3–R7 =
 1. **TWAI TX/RX = GPIO15/16, empirically confirmed correct** — the
    2026-08-08/09 coach test had commands reaching the G6 and toggling a real
    load, which only works if these pins drive the actual TJA1051 transceiver
-   (`board_4_3b.h`). Still worth a formal schematic diff at some point, but
-   this is no longer a "might be wrong" open item in practice.
-2. Source address `0x80 + PANEL_INDEX` — sniff the bus for collisions before
-   deploying (`main/panel_config.h`).
+   (`board_4_3b.h`). Settled; in daily use.
+2. Source addresses: the 2026-11 survey found no collision on this coach. Sniff first on
+   another one.
 3. `DC_DIMMER_COMMAND_2` byte 1 (group) sent as 0xFF — compare against
    captured factory switch frames (`rvc_protocol.c`). Byte 5 (interlock) is
    resolved: must be 0x00 (0xFF suspected in the 2026-08-08 G6 load-latchup;
@@ -1153,140 +752,36 @@ VSYNC 3, HSYNC 46, PCLK 7, data B3–B7/G2–G7/R3–R7 =
 
 ## UI
 
-Dark night theme (near-black screen bg) in `ui_theme.h`. Status bar (36 px):
-panel name, left. The CAN-health dot that used to sit on the right (green/
-red circle) was removed 2026-08-15 (GitHub issue #8) — no per-panel toggle
-existed for it, so it's gone from every panel's header, not just
-`mid_coach`'s. On a panel with `PANEL_HAS_SCREEN_2` and GREY/BLACK tank
-buttons (today: only `mid_coach`), that space now shows the Grey/Black
-tank status readout described below (issue #9); other panels' headers are
-just the name.
+**`main/ui/`**: `ui.c` owns the data, staleness rules and timers; the other files lay out and
+paint and never parse frames.
 
-**Grey/Black tank status readout + critical backlight override (GitHub
-issue #9, `mid_coach`/"MID COACH" only).** `build_screen()` in
-`main/ui/ui.c` finds the screen 2 buttons labeled `"GREY"`/`"BLACK"` by
-scanning `PANEL_BUTTONS_2` (no hardcoded instance numbers in `ui.c`) and, if
-both exist, creates a status-bar label updated every 500 ms by
-`tank_status_timer_cb`, which polls `state_manager_get_tank()` for both:
-"Grey-Black OK" (white, `UI_COLOR_TEXT`) below 80 %, "Grey-Black Warn"
-(orange, `UI_COLOR_WARN`) at 80–88 %, "Grey-Black FULL" (red,
-`UI_COLOR_ERR`, blinking every tick) at 89 %+. While FULL, a static
-`s_tank_critical` flag forces `idle_timer_cb` to hold the backlight at
-100 % and skip the normal 120 s/300 s dim/off stages entirely — this is a
-"go empty the tank" alert, not something that should ever dim out of view.
+| File | What |
+|---|---|
+| `ui_dashboard.c`, `ui_plan.c`, `ui_sections.c` | `main_cabinet`: home, floor plans, climate / power / solar. `ui_sections.c` also holds rules shared with the 4.3" panels |
+| `ui_tabs.c` | the 4.3" panels (`PANEL_HAS_TAB_BAR`): lights, tanks, climate, power, and the live tab bar |
+| `ui_valve_card.c` + `valve_tap.c` | dump-valve button; rules in pure C |
+| `climate_logic.c`, `coach_lights.c` | thermostat taps; every light in the coach. Pure C |
+| `ui_kit.h` | colours and small building blocks. Use these for anything new |
 
-**Automatic backlight (GitHub issue #3, replaces the old manual PANEL
-LIGHTS button):** `idle_timer_cb` in `main/ui/ui.c` tracks
-`lv_display_get_inactive_time()` through a 3-state
-`backlight_state_t` (`BACKLIGHT_NORMAL` / `BACKLIGHT_DIMMED` /
-`BACKLIGHT_OFF`) — 120 s idle dims to 20 %, 300 s idle turns the backlight
-fully off via `board_backlight_set_percent(0)` (a real CH422G EXIO2
-disable, not just a fully-opaque overlay). Either stage wakes to 100 % on
-the first touch, which is absorbed by the top-layer dim overlay and never
-reaches a button underneath. There is no manual brightness button anymore
-— see `docs/SPEC-panel-v2.md` for the design and open risks (notably:
-does GT911 touch still register with the backlight physically off —
-confirm on the bench before trusting the OFF stage on a coach-installed
-panel).
+Approved mockups: `docs/mockups/` (they predate the single valve button). The owner approves a
+mockup before a redesign is coded.
 
-**Buttons (2026-08-15, coach-installed and confirmed working with the new
-color scheme on `mid_coach`/"MID COACH"):** label text only, no icon glyph — the
-`panel_btn_def_t.symbol` field was removed along with it, so `panels/*.h`
-button rows no longer take an `LV_SYMBOL_*` argument (see any panel header
-for the current field order). Label font bumped from Montserrat 16 to 20.
-Background is the on/off indicator: dark blue (`UI_COLOR_CARD`, off) to
-light blue (`UI_COLOR_CARD_ON`, on), set on the button object itself in
-`ui_dimmer_button.c`'s `refresh_visuals()`. Name-label text color still
-flips (`UI_COLOR_TEXT_DIM` off, `UI_COLOR_TEXT_ON_LIT` — dark navy — on) for
-contrast against the light-blue on-state. The dimmer level bar keeps its own
-amber (`UI_COLOR_AMBER`) fill, independent of this background swap.
-
-**Multiple screens (GitHub issue #4, extended for #37).** A panel opts in
-with `#define PANEL_HAS_SCREEN_2 1` (default 0, `main/panel_config.h`) plus
-a `PANEL_BUTTONS_2[]`/`PANEL_BUTTON_COUNT_2` array, and optionally
-`PANEL_HAS_SCREEN_3` + `PANEL_BUTTONS_3[]` (bedroom_remote: battery bank on
-2, shore power on 3). `build_screen()` in `main/ui/ui.c` builds **every**
-screen up front as sibling containers (all but screen 0 start
-`LV_OBJ_FLAG_HIDDEN`) so status updates keep them all correct even while
-hidden — switching must never show stale state. `ui.c` holds them as a
-`s_screens[]` list rather than named globals, and all the update paths
-(`ui_on_status`, `ui_on_tank_status`, shore power) walk that list.
-
-`PANEL_BTN_SCREEN_SWITCH` is local UI nav only, never forwarded as an RV-C
-command. **With more than two screens a nav button must say which screen it
-targets, via `instances[0]`** (0 = the main grid). A button with
-`instance_count == 0` keeps the original toggle-between-0-and-1 behaviour —
-that's what lets `mid_coach`'s TANK LEVELS/BACK pair stay untouched.
-
-⚠️ **A widget-update timer must sweep `s_screens[]`, never one screen's
-button array.** `battery_status_timer_cb` walked `s_buttons_2[]` /
-`PANEL_BUTTON_COUNT_2`, which silently assumed the bank readout lives on
-screen 2 — true only while `bedroom_remote` was the only panel with one. Put
-the bank on `mid_coach`'s screen 3 (issue #57) and it built fine, showed
-`--` forever, and logged nothing. Fixed 2026-08-28; the shore and solar
-timers already did this correctly. Every `ui_dimmer_button_update_*()`
-ignores buttons of the wrong type, so passing them every button is safe and
-is the pattern to copy.
-
-⚠️ **Being `PANEL_IS_BRIDGE` does not grant the proxy's telemetry.** The
-role chain in `app_main()` is `#if PANEL_IS_BRIDGE … #elif !PANEL_HAS_CAN …
-#elif PANEL_WANTS_TELEMETRY`, so for a long time the bridge never reached
-`espnow_link_set_telem_rx_cb()`. Battery/shore/solar reach a bridge the same
-way they reach anyone — an ordinary broadcast — and the broadcast peer is
-registered for every role, so the frames were arriving with nowhere to go.
-Registered for the bridge as of issue #57.
-
-`build_button_grid()` derives its row count from the button count
-(`ceil(count/2)`, capped at `GRID_MAX_ROWS`) rather than assuming 4 rows, so
-a panel can carry more than 8 entries — `bedroom_remote` has 10 once
-BATTERY and SHORE POWER are separate buttons, with a `PANEL_BTN_SPACER`
-keeping the two nav buttons together on the bottom row.
-
-Screen 1 stays the plain 2x4 button grid (`build_button_grid()`);
-`PANEL_BTN_SPACER` fills a grid cell with nothing, which is how it
-positions a button at a specific cell instead of wherever sequential fill
-would put it. Screen 2 is read-only, built by `build_screen2_row()` in
-`main/ui/ui.c`, and comes in two flavors:
-
-- **tank levels** (`mid_coach`, issues #10/#11) — three
-  `PANEL_BTN_TANK_LEVEL` gauges laid out as a centered horizontal row,
-  because three tanks really are three separate things;
-- **battery bank** (`bedroom_remote`, issues #29–#32) — one
-  `PANEL_BTN_BATTERY_SUMMARY` widget filling the area, because the three
-  packs are in parallel and read as one bank.
-
-`ui_dimmer_button_create()` dispatches to `ui_tank_wave` or
-`ui_battery_summary` by button type, so `ui.c` stays panel-agnostic; the
-only layout difference it encodes is the row height (89 % vs 75 % — the
-full-width bank card would otherwise leave a dead band above BACK) and
-sizing the summary `LV_PCT(100)` instead of a fixed gauge width. The one
-`PANEL_BTN_SCREEN_SWITCH` entry ("BACK") is a small button pinned to the
-bottom center rather than an equal grid cell — see `panels/mid_coach.h`'s
-and `panels/bedroom_remote.h`'s `PANEL_BUTTONS_2[]` (just the gauge
-buttons + BACK; no manual spacer positioning needed for this layout).
-`build_screen()` decides which optional header widgets/timers to create
-(the tank-status text, the battery-status polling timer) by scanning
-`PANEL_BUTTONS_2` for the matching button type, so `ui.c` stays
-panel-agnostic. Whichever flavor is showing, `idle_timer_cb()` switches
-back to screen 1 once the backlight reaches the fully-off idle stage
-(300 s) — see *Automatic backlight* below — so a secondary screen is never
-left showing after the user walks away; the tank-critical backlight
-override (next paragraph) continues to take priority over this.
-
-**Wave-style tank gauge (GitHub issue #10).**
-`components/ui_common/ui_tank_wave.c` replaces the old plain progress-bar
-tank widget: a rounded "glass" container (`UI_COLOR_TANK_EMPTY` background,
-clipped to its rounded corners via `lv_obj_set_style_clip_corner`) holding
-a water-fill object and a percent label pinned to the top. The fill's
-`LV_EVENT_DRAW_MAIN` handler draws a flat rect up to the fill line plus a
-short sine-wave polyline riding that line (`lv_draw_line` with a
-multi-point array), phase-advanced ~every 100 ms by a per-widget
-`lv_timer` calling `lv_obj_invalidate()` — reads as moving water without
-needing true polygon fill. All three tanks share one water color
-(`UI_COLOR_CARD_ON`); no per-tank hue coding was requested.
-`ui_dimmer_button.c`'s `PANEL_BTN_TANK_LEVEL` branch creates this widget
-instead of a bar/label pair; `ui_dimmer_button_update_tank()` just calls
-`ui_tank_wave_set_percent()`.
+- **Screens are all built up front** as sibling containers in `s_screens[]`, so status updates
+  keep hidden ones right. `PANEL_BTN_SCREEN_SWITCH` names its target in `instances[0]`.
+- ⚠️ **An update timer must sweep `s_screens[]`, never one screen's button array.** A readout
+  that moves to another screen otherwise builds fine, shows `--` forever and logs nothing.
+- ⚠️ **No `%f` in LVGL formatters**: LVGL's built-in printf prints "f" on hardware, while the
+  simulator looks right. Format with `snprintf` first.
+- **Header, top right:** the fuller of grey and black with its percentage, orange from 80 %, red
+  with a blinking dot from 89 %; an open valve takes its place. From 89 %, panels that show tanks
+  don't dim.
+- **Backlight:** 120 s idle dims to 20 % (a tap still works); 300 s turns it off, and the first
+  touch only wakes it. After that the panel is back on `PANEL_DEFAULT_SCREEN`. Not yet confirmed
+  on the 7B, where the backlight line also controls the panel's DISP pin (#126).
+- **Lights tab** (`PANEL_HAS_LIGHT_SWEEP`): counts every light in the coach. Off/on goes out one
+  load at a time, 100 ms apart. Never send a burst to the G6.
+- **Buttons** show label text only. Lit background is the on-state; `PANEL_NIGHT_LIGHTS`
+  (bedroom) uses an amber outline instead.
 
 **Display orientation: portrait (90° CW).** `lvgl_init()` in `board_4_3b.c`
 sets `.sw_rotate = true` and calls `lv_display_set_rotation(disp,
@@ -1321,9 +816,9 @@ matches the standard RV-C dimmer pattern and how Firefly's own switches
 behave; `LV_OBJ_FLAG_PRESS_LOCK` must stay enabled (LVGL's default — don't
 remove it) or small finger drift cancels the long-press before it fires.
 
-## Home dashboard + floor-plan screens (main_cabinet, v1.02, #119)
+## Home dashboard + floor-plan screens (main_cabinet, #119, #121)
 
-`main_cabinet` no longer uses the side-nav rail below. Screen 0 is a colourful
+Screen 0 is a colourful
 **home dashboard** (`PANEL_HAS_HOME_DASHBOARD`, `main/ui/ui_dashboard.c`):
 tanks, battery ring + bank/shore/solar, climate zones, and `PANEL_BUTTONS[]` as
 a row of colour tiles (MASTER + one nav tile per section). Every other screen
@@ -1343,9 +838,8 @@ coaches and the 44W floor plan — keep its colour language if extending it).
   ALL LIGHTS sweep list includes `PANEL_PLAN_LIGHTS`. Coordinates were
   converted from the mockup's SVG by a throwaway script; edit the header
   directly now.
-- **Tanks screen** on this panel is `ui_tanks_build()`: per-tank colours via
-  `ui_tank_wave_set_color()`, warn levels on GREY/BLACK, and **inert** valve
-  cards until epic #98 step E.
+- **Tanks screen** is `ui_tanks_build()`: per-tank colours, warn levels on GREY/BLACK, and
+  the shared valve cards.
 - ⚠️ **LVGL heap.** These screens peak at ~205 KiB (simulator, builtin
   allocator, 128 KiB + 192 KiB pools, flat across repeated navigation). The
   128 KiB internal pool alone hangs at boot. `board_lcd7b.c` adds a **192 KiB
@@ -1359,86 +853,7 @@ coaches and the 44W floor plan — keep its colour language if extending it).
 - The simulator's `section:` tap only matches **clickable** parents now —
   the dashboard has card titles ("TANKS", "CLIMATE") identical to its tiles.
 
-## Side-nav rail (historical — no panel uses it since #119)
-
-`main_cabinet` used to present a **persistent left rail** listing its sections
-(CLIMATE / POWER / SOLAR / TANKS / LIGHTS) with the selected one filling the
-rest of the screen, rather than the whole-screen swap the 4.3B panels use.
-Its 7B 1024x600 landscape display is what makes room for it; a portrait panel
-has none to spare. The rail width comes from `ui_metrics.h`'s large variant;
-the button height starts from `UI_NAV_RAIL_BTN_H` there but `build_nav_rail()`
-**shrinks it to fit** when the entry count would overflow the rail — 5
-entries at 118 px run ~100 px past the 7B's 556 px rail (issue #75). It is
-still used as-is when the entries fit, so a 4-entry rail is unchanged.
-
-Opt in with `PANEL_HAS_NAV_RAIL 1` plus a `PANEL_NAV_RAIL[]` array. Rail
-entries are ordinary `PANEL_BTN_SCREEN_SWITCH` defs, reusing the existing
-convention that `instances[0]` names the target screen — no new nav type.
-`show_screen()` lights the entry whose target matches the visible section,
-compared by target rather than by rail position, so **rail order is
-independent of screen index**. That is what lets LIGHTS stay screen 0 (where
-`build_button_grid()` handles it) while the rail reads POWER / TANKS /
-LIGHTS.
-
-Related knobs (`main/panel_config.h`, all defaulted so the other panels are
-untouched):
-
-- `PANEL_DEFAULT_SCREEN` — screen shown at boot and returned to when the
-  backlight idles off. `main_cabinet` uses 1 (POWER); the grid is just one
-  section, not the home screen.
-- `PANEL_GRID_COLS` — columns in the main button grid, 2 by default,
-  3 on `main_cabinet` (wide cells read better than 4 narrow ones for the
-  long load names on the 1024 px panel).
-- `PANEL_LOGICAL_W` / `PANEL_LOGICAL_H` — the panel's post-rotation logical
-  resolution. Firmware reads it from `board.h`; this is for the simulator
-  window. Defaults to 800x480 for a nav-rail panel / 480x800 otherwise;
-  `main_cabinet` overrides to 1024x600.
-- `PANEL_WANTS_TELEMETRY` — see the task map above.
-
-Rail screens are laid out by `build_content_pane()` (read-only widgets in a
-top row, tappable ones beneath). `build_screen2_row()` is kept as separate
-code for the non-rail panels: it lays out screens on three panels that are
-flashed and installed, and there is little to gain from merging them.
-
-It did grow its own action row in 2026-08-28 (issue #57), so `mid_coach`'s
-tank screen could carry the same dump-valve controls — six items across a
-480 px portrait row would squash the gauges to nothing. ⚠️ **That change is
-gated on `action_n > 0`, and the gate is the whole safety argument**: every
-secondary screen on the installed panels has no action buttons and therefore
-takes byte-identical code. When touching this function, keep new behaviour
-behind a condition the installed screens cannot satisfy, and verify with
-simulator captures of `main_cabinet` TANKS and `bedroom_remote`'s battery
-screen rather than by reading the diff.
-
-⚠️ Three latent bugs surfaced while building this and are now fixed — all
-of them only bite a CAN panel that shows broadcast telemetry:
-the shore-power timer was created only `#if !PANEL_HAS_CAN` (so a CAN panel's
-shore readout would render once and never update); the grey/black and battery
-scans looked only at `PANEL_BUTTONS_2` (so a panel with tanks on screen 2
-got no header readout); and `idle_timer_cb` returned to screen 0 rather than
-`PANEL_DEFAULT_SCREEN`. The scans now walk every screen via
-`k_screen_defs[]`/`panel_has_button_type()`.
-
-### Two new button types
-
-- `PANEL_BTN_LOCAL_TOGGLE` — shows `label` when off and `label_alt` when
-  on, flips on tap, and **sends nothing**. Used for the grey/black dump
-  valves and the gravity/macerator selector, whose actuation isn't built
-  yet; the control surface exists so the layout is settled when it is.
-  State is in memory only. Coloured like any other on-state, *not* with the
-  warn colour — an alarm colour on a button that actuates nothing would
-  announce an open dump valve that doesn't exist. Revisit when they drive
-  real valves.
-- `PANEL_BTN_LIGHT_MASTER` — all-lights on/off, tap only, no ramp. See
-  below.
-
-`panel_btn_def_t` gained `label_alt` as its **last** field, and every panel
-header's button table was converted to **designated initializers** at the
-same time. Positional initializers trip `-Wmissing-field-initializers` under
-`-Wextra` the moment a field is added; designated ones don't, so the next
-field costs no churn at all.
-
-### Light master
+## Light master (main_cabinet's MASTER)
 
 **The panel sends exactly what the coach's own rocker sends** (bus-confirmed
 2026-08-28, implemented and coach-verified the same day). The factory
@@ -1495,21 +910,10 @@ remembered**, which may be stale. That is inherent to the MEMORY_OFF/restore
 pair and the factory rocker behaves the same way — not a defect to "fix"
 without deciding what the alternative should be.
 
-**Bench + coach verified 2026-08-23** (`main_cabinet` on COM19): CAN works
-on GPIO20/19 — which also confirms the EXIO5 USB/CAN mux polarity, taken
-from ESP3D's notes rather than a schematic — the battery bank and shore
-power arrive as ESP-NOW broadcasts, Master on/off behaves as designed
-against real loads, and the display geometry and colours are correct,
-confirming the RGB timings taken from Espressif's board definition.
-
-**That last open question was answered 2026-08-28**: the rocker does put real
-frames on the bus, and the panel now sends them instead of a synthesised
-scene — see *Light master* above. Coach-verified the same day, after one
-false start (the clamped sentinel described there).
-
 ## Panels & source-address allocation
 
-`panels/REGISTRY.md` is the **canonical allocation record** for `PANEL_INDEX`.
+`panels/REGISTRY.md` is the **canonical allocation record** for `PANEL_INDEX` and the
+headless CAN nodes. Next free index: 6. Indices must stay below 15.
 Source address = `0x80 + PANEL_INDEX` (`main/panel_config.h`); duplicates put
 two nodes at the same CAN address and produce intermittent frame loss rather
 than an obvious failure.
@@ -1587,16 +991,16 @@ project owner first.
 
 - **Fast lane, always runs** (~20 s total): `lint` (ruff + cppcheck over
   **every** component), `panels` (`check_panels.py`, and it emits the build
-  matrix), `host-tests` (six pure-C suites under `-Werror`), and `secrets`.
-- **Heavy lane, ~3–5 min per job**: the four panel builds, `proxy` and
-  `valves`. Gated on the `changes` job, which skips them for a push that is
+  matrix), `host-tests` (13 pure-C suites under `-Werror`), and `secrets`.
+- **Heavy lane, ~3–5 min per job**: the four panel builds, `gateway`, `proxy`
+  and `valves`. Gated on the `changes` job, which skips them for a push that is
   **docs-only** (`*.md` / `docs/`) or a **merge commit** (its PR already
   built that tree). A **direct** push to `main` still builds — the workflow
   allows small corrections without a PR, and those have never been built.
 
 **Why the builds are not redundant with your local ones**, before anyone
 proposes deleting them: CI builds from a **fresh sdkconfig**, builds **all
-four** panels, and builds **all three** projects. Local builds use each
+four** panels, and builds **all four** projects. Local builds use each
 panel's hand-edited `build_<panel>/sdkconfig` (with the real secrets) and
 usually only the panel about to be flashed. Of the real CI failures to date,
 one was the `hvac_panel` BLE-4.2 link error — invisible locally *because*
@@ -1622,8 +1026,8 @@ no workflow change (the matrix comes from the registry).
 
 ## Repo hygiene — what belongs in git
 
-Two separate ESP-IDF projects live alongside the panel app and follow the
-same rules: `proxy/` (built) and `valves/` (built).
+Three separate ESP-IDF projects live beside the panel app and follow the same
+rules: `gateway/`, `valves/` and the retired `proxy/`.
 
 Committed: C/H sources, `CMakeLists.txt`, `idf_component.yml`,
 `dependencies.lock` (pins component versions — do **not** delete it),
@@ -1690,10 +1094,7 @@ Hard-won during setup — check here before re-debugging:
   `sdkconfig.defaults` now sets `CONFIG_LV_MEM_SIZE_KILOBYTES=128`.
   ⚠️ **IDF applies `sdkconfig.defaults` only when an `sdkconfig` does not yet
   exist**, so every existing `build_<panel>/sdkconfig` must be edited **in
-  place** — regenerating one wipes its real ESP-NOW peer MAC and battery
-  MACs. `main_cabinet`, `bedroom_remote` and `mid_coach` were all raised to
-  128 KB and reflashed by 2026-08-28; `hvac_panel` runs 108 KB via
-  `panels/sdkconfig.hvac_panel.defaults`. Per-device budgets:
+  place** — regenerating one wipes its secrets. Per-device budgets:
   [docs/SYSTEM.md](docs/SYSTEM.md) → *Memory budget*.
 - ⚠️ **The simulator cannot reproduce that class of bug by default**, because
   its allocator is unbounded CLIB. To reproduce one, temporarily set
@@ -1807,17 +1208,11 @@ ESP32-S3-Touch-LCD-4.3, **not** the B):
   The `USB` port (native USB-Serial-JTAG) drops and re-enumerates on every
   reboot and misses early boot — prefer the UART port for bring-up logging.
 - **SpotPear docs for the plain 4.3 map CAN to GPIO 19/20 and RS-485 to
-  GPIO 15/16** — i.e. our unverified `BOARD_TWAI_TX/RX = 15/16` would drive
-  the RS-485 transceiver on that variant, and CAN on 19/20 conflicts with
-  native USB. Still unverified against a schematic for either variant; the
-  `TODO(critical)` in `board_4_3b.h` stands.
+  GPIO 15/16**, the other way round from the 4.3B. On the 4.3B, CAN on 15/16 is
+  confirmed on the coach.
 
-Hard-won during battery-status BLE bring-up (2026-08-19/20, `bedroom_remote`
-on COM11, `mid_coach` on COM16). ⚠️ The BLE client has since moved to the
-basement proxy (issues #40–#42), so read "the node running the client" for
-`bedroom_remote` below — every one of these still applies, just on a
-different board, and the sdkconfig warning now applies to `proxy/sdkconfig`
-as well:
+Hard-won during battery-status BLE bring-up (2026-08-19/20). These apply to whichever node
+runs the BLE clients, today the gateway:
 
 - **Regenerating `sdkconfig` wipes anything not in `sdkconfig.defaults`,
   including per-panel secrets like the ESP-NOW peer MAC/PMK/LMK.** Deleting

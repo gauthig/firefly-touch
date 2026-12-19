@@ -91,6 +91,9 @@ typedef struct {
     bool       tile;
     lv_color_t tile_bg;
     lv_color_t tile_fg;
+    /* 4.3" light tile (#122); NULL state label = not one. */
+    bool       night;
+    lv_obj_t  *sub, *state;
 } btn_ctx_t;
 
 /* Fixture palette: lit = warm amber, dark = the plan's navy. */
@@ -179,8 +182,49 @@ static void refresh_valve_visuals(btn_ctx_t *ctx)
     lv_obj_set_style_text_color(ctx->name, fg, 0);
 }
 
+typedef struct {
+    uint32_t bg, border, name, small, bar;
+} light_look_t;
+
+static void refresh_light_tile(btn_ctx_t *ctx)
+{
+    static const light_look_t off = { 0x18213d, 0x18213d, 0xdfe4ff, 0xa8b1d0, 0 };
+    static const light_look_t day = { 0xffd27a, 0xffd27a, 0x2a1a00, 0x5a3d00, 0xb86b00 };
+    static const light_look_t night = { 0x3a2a08, 0xffb020, 0xffd27a, 0xffd27a, 0xffb020 };
+    /* A switched light outside, so it is not mistaken for one in the room. */
+    static const light_look_t outside = { 0x1e1b4b, 0x818cf8, 0xc7d2fe, 0xc7d2fe, 0 };
+
+    const bool on = any_on(ctx);
+    const bool dims = ctx->def->type == PANEL_BTN_DIMMER;
+    const light_look_t *k = !on ? &off : (!ctx->night ? &day : (dims ? &night : &outside));
+
+    lv_obj_set_style_bg_color(ctx->btn, lv_color_hex(k->bg), LV_PART_MAIN);
+    lv_obj_set_style_border_color(ctx->btn, lv_color_hex(k->border), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ctx->name, lv_color_hex(k->name), 0);
+    lv_obj_set_style_text_color(ctx->sub, lv_color_hex(k->small), 0);
+    lv_obj_set_style_text_color(ctx->state, lv_color_hex(k->small), 0);
+    if (on && dims) {
+        char buf[8];
+        const uint8_t lvl = max_level(ctx) > RVC_LEVEL_MAX ? RVC_LEVEL_MAX : max_level(ctx);
+        snprintf(buf, sizeof(buf), "%u%%", (lvl + 1u) / 2u);
+        lv_label_set_text(ctx->state, buf);
+        lv_bar_set_value(ctx->bar, lvl, LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(ctx->bar, lv_color_hex(k->bar), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(ctx->bar, lv_color_hex(k->bar), LV_PART_MAIN);
+    } else {
+        lv_label_set_text(ctx->state, on ? "On" : "Off");
+    }
+    if (ctx->bar != NULL) {
+        lv_obj_set_flag(ctx->bar, LV_OBJ_FLAG_HIDDEN, !on);
+    }
+}
+
 static void refresh_visuals(btn_ctx_t *ctx)
 {
+    if (ctx->state != NULL) {
+        refresh_light_tile(ctx);
+        return;
+    }
     if (ctx->def->type == PANEL_BTN_VALVE) {
         refresh_valve_visuals(ctx);
         return;
@@ -452,8 +496,12 @@ static void event_cb(lv_event_t *e)
     case LV_EVENT_LONG_PRESSED:
         if (ctx->def->type == PANEL_BTN_DIMMER) {
             ctx->ramping = true;
+            /* Holds alternate, but never start towards the end the light
+             * is already at: that hold would visibly do nothing. */
             if (!any_on(ctx)) {
                 ctx->ramp_up_next = true;
+            } else if (max_level(ctx) >= RVC_LEVEL_MAX) {
+                ctx->ramp_up_next = false;
             }
             send(ctx, ctx->ramp_up_next ? RVC_DIMMER_CMD_RAMP_UP
                                         : RVC_DIMMER_CMD_RAMP_DOWN);
@@ -896,6 +944,36 @@ void ui_dimmer_button_set_fixture(lv_obj_t *btn, uint8_t shape)
     refresh_visuals(ctx);
 }
 
+void ui_dimmer_button_set_light_tile(lv_obj_t *btn, bool night)
+{
+    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
+    if (ctx == NULL || (ctx->def->type != PANEL_BTN_DIMMER &&
+                        ctx->def->type != PANEL_BTN_SWITCH)) {
+        return;
+    }
+    ctx->night = night;
+    lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_all(btn, 0, 0);
+    lv_obj_set_style_pad_hor(btn, 15, 0);
+    lv_obj_set_style_pad_row(btn, 3, 0);
+    lv_obj_set_style_radius(btn, 16, 0);
+    lv_obj_set_style_border_width(btn, 3, 0);
+    lv_obj_set_style_text_font(ctx->name, &lv_font_montserrat_28, 0);
+    ctx->sub = lv_label_create(btn);
+    lv_label_set_text(ctx->sub, ctx->def->label_alt != NULL ? ctx->def->label_alt : "");
+    lv_obj_set_style_text_font(ctx->sub, &lv_font_montserrat_16, 0);
+    lv_obj_set_flag(ctx->sub, LV_OBJ_FLAG_HIDDEN, ctx->def->label_alt == NULL);
+    ctx->state = lv_label_create(btn);
+    lv_obj_set_style_text_font(ctx->state, &lv_font_montserrat_20, 0);
+    if (ctx->bar != NULL) {
+        lv_obj_add_flag(ctx->bar, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_set_size(ctx->bar, LV_PCT(100), 8);
+        lv_obj_align(ctx->bar, LV_ALIGN_BOTTOM_LEFT, 0, -7);
+        lv_obj_set_style_bg_opa(ctx->bar, LV_OPA_20, LV_PART_MAIN);
+    }
+    refresh_visuals(ctx);
+}
+
 void ui_dimmer_button_set_tile_colors(lv_obj_t *btn, lv_color_t bg, lv_color_t fg)
 {
     btn_ctx_t *ctx = lv_obj_get_user_data(btn);
@@ -908,13 +986,15 @@ void ui_dimmer_button_set_tile_colors(lv_obj_t *btn, lv_color_t bg, lv_color_t f
     refresh_visuals(ctx);
 }
 
-void ui_dimmer_button_tank_color(lv_obj_t *btn, lv_color_t base, bool warn_levels)
+void ui_dimmer_button_tank_color(lv_obj_t *btn, lv_color_t base, bool warn_levels,
+                                 lv_color_t name_color)
 {
     btn_ctx_t *ctx = lv_obj_get_user_data(btn);
     if (ctx == NULL || ctx->tank_wave == NULL) {
         return;
     }
     ui_tank_wave_set_color(ctx->tank_wave, base, warn_levels);
+    lv_obj_set_style_text_color(ctx->name, name_color, 0);
 }
 
 const panel_btn_def_t *ui_dimmer_button_get_def(lv_obj_t *btn)

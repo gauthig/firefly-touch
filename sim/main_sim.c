@@ -231,11 +231,24 @@ static int run_screenshot(const char *path, bool screen2, int popup_taps, bool s
          *
          * Comma-separated for a SEQUENCE of taps: reaching a control inside
          * a section means opening that section first, since a hidden widget
-         * cannot be hit-tested. e.g. "TANKS,GREY CLOSED". */
-        char buf[128];
+         * cannot be hit-tested. e.g. "TANKS,GREY CLOSED". A step "@<ms>"
+         * lets that much real time pass, for controls with a time rule:
+         * "TANKS,@1500,OPEN,@600,TAP AGAIN\nTO OPEN". */
+        char buf[1024];
         snprintf(buf, sizeof(buf), "%s", section);
         for (char *label = strtok(buf, ","); label != NULL;
              label = strtok(NULL, ",")) {
+            /* Symbol glyphs don't survive a Windows command line. */
+            if (strcmp(label, "+") == 0) {
+                label = LV_SYMBOL_PLUS;
+            }
+            if (label[0] == '@') {
+                for (int ms = atoi(label + 1); ms > 0; ms -= 20) {
+                    lv_timer_handler();
+                    SDL_Delay(20);
+                }
+                continue;
+            }
             lv_timer_handler();   /* let the previous tap's screen appear */
             if (!click_button_labeled(lv_screen_active(), label)) {
                 fprintf(stderr, "[sim] no button labeled \"%s\" on this panel\n",

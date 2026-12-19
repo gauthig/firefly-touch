@@ -35,7 +35,7 @@
 #include "panel_config.h"
 
 /* Global. See MAJOR above. */
-#define FIREFLY_VERSION_MAJOR 1
+#define FIREFLY_VERSION_MAJOR 2   /* 2: one gateway, two panel types, redesigned screens (#98, #121, #122) */
 
 /* Per panel; panels/<name>.h may override. See MINOR above. */
 #ifndef PANEL_VERSION_MINOR

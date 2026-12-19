@@ -65,6 +65,9 @@ static void dgn_rx_task(void *arg)
 #if PANEL_HAS_THERMOSTAT
         case DGN_CONV_HVAC:    ui_on_hvac_status(&out.hvac, out.hvac_valid); break;
 #endif
+#if PANEL_HAS_VALVE_CONTROL && !PANEL_IS_BRIDGE
+        case DGN_CONV_VALVE:   ui_on_valve_status(&out.valve);     break;
+#endif
         default: break;
         }
         if (s_dropped != reported) {

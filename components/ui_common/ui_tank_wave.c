@@ -200,5 +200,11 @@ void ui_tank_wave_set_color(lv_obj_t *wave, lv_color_t base, bool warn_levels)
     ctx->colored = true;
     ctx->base = base;
     ctx->warn_levels = warn_levels;
+    /* A dark plate keeps the number readable over any fill colour. */
+    lv_obj_set_style_bg_color(ctx->label, UI_COLOR_BG, 0);
+    lv_obj_set_style_bg_opa(ctx->label, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(ctx->label, 12, 0);
+    lv_obj_set_style_pad_hor(ctx->label, 18, 0);
+    lv_obj_set_style_pad_ver(ctx->label, 5, 0);
     lv_obj_invalidate(ctx->water);
 }

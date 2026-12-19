@@ -5,3 +5,6 @@
 # board_lcd7b.c adds a 192 KiB PSRAM pool beside the 128 KiB internal one;
 # TLSF only accepts a pool up to this size.
 CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES=192
+
+# #121: the POWER and SOLAR headline figures.
+CONFIG_LV_FONT_MONTSERRAT_48=y

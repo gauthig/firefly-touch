@@ -183,6 +183,34 @@ static void test_hvac(void)
     printf("PASS hvac\n");
 }
 
+static void test_valve(void)
+{
+    dgn_conv_t c;
+    dgn_conv_out_t o;
+    uint8_t f[FDGN_LEN];
+    dgn_conv_init(&c);
+
+    fdgn_valve_status_t v = { .valve = 1, .position = FDGN_VALVE_CLOSED, .age_s = 2,
+                              .node_fresh = true };
+    fdgn_encode_valve_status(&v, f);
+    assert(feed(&c, FDGN_VALVE_STATUS, f, &o) == DGN_CONV_VALVE);
+    assert(o.valve.valve == 1 && o.valve.position == 1);
+
+    /* The node's link is down: its last position is not shown as current. */
+    v.node_fresh = false;
+    fdgn_encode_valve_status(&v, f);
+    assert(feed(&c, FDGN_VALVE_STATUS, f, &o) == DGN_CONV_VALVE && o.valve.position == 0);
+
+    f[0] = 2;   /* no such valve */
+    assert(feed(&c, FDGN_VALVE_STATUS, f, &o) == DGN_CONV_NONE);
+
+    /* Another panel's command is not a position. */
+    const fdgn_valve_cmd_t cmd = { .valve = 0, .action = FDGN_VALVE_ACT_OPEN };
+    fdgn_encode_valve_cmd(&cmd, f);
+    assert(feed(&c, FDGN_VALVE_CMD, f, &o) == DGN_CONV_NONE);
+    printf("PASS valve\n");
+}
+
 static void test_ignored(void)
 {
     dgn_conv_t c;
@@ -202,6 +230,7 @@ int main(void)
     test_shore();
     test_solar();
     test_hvac();
+    test_valve();
     test_ignored();
     printf("ALL PASS\n");
     return 0;
