@@ -4,9 +4,8 @@
 # 2 Entegra-provided bath fixtures), transcribed 2026-08-13. This is the
 # factory legend, NOT a sniffer capture -- treat every entry as "verified: false"
 # until confirmed by watching real DC_DIMMER_STATUS_3 frames in sniffer mode
-# (see CLAUDE.md -> Build/flash/monitor -> Sniffer mode). Entries already
-# exercised in firmware (panels/mid_coach.h, panels/main_cabinet.h) are
-# marked verified: true -- they've moved a real load on the coach.
+# (see docs/FLASHING.md -> Bench / sniffer builds). Entries already
+# confirmed by moving a real load on the coach are marked verified: true.
 #
 # Use `loads` as the lookup table when assigning buttons on a new panel
 # (CAN-connected or ESP-NOW remote): pick instance number(s) + type.
@@ -27,14 +26,12 @@
 #
 # `tank_sensors` (added 2026-08-15): a SEPARATE DGN from the dimmer loads
 # above -- TANK_STATUS (0x1FFB7), read-only, broadcast by the coach's Garnet
-# SeeLevel II 709-RVC tank monitor. NOT YET DISPLAYABLE on any panel:
-# panel_btn_def_t / ui_dimmer_button only understand DC_DIMMER_COMMAND_2/
-# STATUS_3 (on-off + ramp) today. Wiring a percentage-gauge readout onto a
-# panel needs a new button/widget type (e.g. PANEL_BTN_TANK_LEVEL) plus a
-# TANK_STATUS decoder in twai_rx_task and a place in state_manager to hold
-# it -- none of that exists yet. This section exists so the protocol
-# details are captured for when that feature gets built; it is a read
-# reference, not something panels/*.h can consume today.
+# SeeLevel II 709-RVC tank monitor. Shown on mid_coach and main_cabinet, and
+# passed by the gateway to bedroom_remote.
+#
+# `verified: true` = confirmed on the bus or by moving the real light. Open
+# ones are tracked in GitHub issue #125. Which panel shows which light is in
+# panels/*.h; the list below names panels only where that explains something.
 
 loads:
   - name: Bathroom Ceiling Light
@@ -43,7 +40,8 @@ loads:
     source: [Entegra Bath Room fixture (Entegra-provided, not a wall switch
       panel), bedroom_remote]
     verified: true
-    notes: User-confirmed naming 2026-08-13. SNIFFER-VERIFIED 2026-10-17 (issue
+    notes: >
+      User-confirmed naming 2026-08-13. SNIFFER-VERIFIED 2026-10-17 (issue
       #93): the bath wall switch (source 0x9C) sends a TOGGLE to this instance
       and, 5 ms later, a separate TOGGLE to instance 14. The G6 turned both on
       (level 200) on the first press and both off (0) on the second. Each
@@ -56,7 +54,8 @@ loads:
     type: dimmer
     source: Entegra Bath Room fixture
     verified: true
-    notes: User-confirmed naming 2026-08-13. Grouped under "CEILING" in the
+    notes: >
+      User-confirmed naming 2026-08-13. Grouped under "CEILING" in the
       factory diagram alongside 13, and a distinct fixture. SNIFFER-VERIFIED
       2026-10-17 (issue #93): the bath wall switch toggles it together with
       instance 13 (two separate TOGGLE frames), and the G6 reports it on/off
@@ -68,7 +67,8 @@ loads:
     type: dimmer
     source: Entegra Bath Room fixture ("ACCENT" rocker)
     verified: false
-    notes: User-confirmed naming 2026-08-13.
+    notes: >
+      User-confirmed naming 2026-08-13.
 
   - name: Stool Room Ceiling Light
     instances: [22]
@@ -95,24 +95,24 @@ loads:
       operating_level 0 (off). Previously listed with no instance number;
       the factory diagram's single "CEILING" rocker label covering
       instances [22, 23] was misleading -- one position is ceiling, the
-      other is accent, confirmed independently on the bus.
+      other is accent, confirmed independently on the bus. NOT on any panel
+      (2026-12-19); whether to add it is issue #125.
 
   - name: Bedroom Ceiling Light
     instances: [17]
     type: dimmer
     source: [SW6-E1 Bedroom Wall (0291147/75803), bedroom_remote]
     verified: false
-    notes: Wired to the "BEDROOM CEILING" button on panels/bedroom_remote.h
-      as of 2026-08-13 -- still unverified, first real-world test of this
-      instance.
+    notes: >
+      On bedroom_remote and main_cabinet.
 
   - name: Bed Overhead Light
     instances: [18]
     type: dimmer
     source: [SW6-E1 Bedroom Wall, bedroom_remote]
     verified: false
-    notes: Factory legend "BED O/H". Wired to the "BED O/H" button on
-      panels/bedroom_remote.h as of 2026-08-13 -- still unverified.
+    notes: >
+      Factory legend "BED O/H". On bedroom_remote and main_cabinet.
 
   - name: Bedroom Accent Light
     instances: [19]
@@ -131,84 +131,85 @@ loads:
     type: dimmer
     source: [SW6-E1 Bedroom Wall, bedroom_remote]
     verified: false
-    notes: Wired to the "COURTESY" button on panels/bedroom_remote.h as
-      of 2026-08-13 -- still unverified.
+    notes: >
+      On bedroom_remote and main_cabinet.
 
   - name: Entry Ceiling Light
     instances: [24]
     type: dimmer
     source: [SW1-E1 Entry Door, SW2-E7 Living Room]
     verified: true
-    notes: Was live in panels/mid_coach.h; dropped from its button layout
-      2026-08-15 when mid_coach was renamed "MID COACH" and its grid was
-      relaid out. Still verified true -- was bench/coach-confirmed before
-      removal, and instance 24 itself hasn't changed. Not currently wired to
-      any firmware panel.
+    notes: >
+      On main_cabinet's floor plan.
 
   - name: Center Ceiling Light
     instances: [25]
     type: dimmer
     source: [SW2-E7 Living Room, SW4-E7 Ent. Center, bedroom_remote]
     verified: true
-    notes: Live in panels/mid_coach.h today; the one
-      bench-confirmed-on-real-hardware instance. Also wired to
-      bedroom_remote's "CENTER CEILING" button as of 2026-08-13.
+    notes: >
+      On all three panels.
 
   - name: Accent Light
     instances: [26, 27]
     type: dimmer
     source: [SW4-E7 Ent. Center, mid_coach]
     verified: true
-    notes: Live in panels/mid_coach.h ("MID COACH"). Driven as a pair.
+    notes: >
       Owner, 2026-12-18 (#119) -- these are two DIFFERENT lights: 26 is the
       living-room ceiling (the two diamond fixtures), 27 is the kitchen
-      counter accent. main_cabinet's floor plan drives 26 alone as
-      "Ceiling" and 27 together with Sink/Counter (34). mid_coach's ACCENT
-      button still sends both (follow-up).
+      counter accent. Every panel drives 26 alone as "Ceiling" and 27
+      together with Sink/Counter (34).
 
   - name: Side Ceiling Light
     instances: [30, 31]
     type: dimmer
     source: [SW2-E7 Living Room, SW4-E7 Ent. Center]
     verified: true
-    notes: Live in both panels today (driven as a pair).
+    notes: >
+      Driven separately since 2026-12-18 -- 30 is the theater side, 31
+      the sofa side.
 
   - name: Sofa Sconce / Slide Light
     instances: [32]
     type: dimmer
     source: [SW2-E7 Living Room, SW4-E7 Ent. Center]
     verified: true
-    notes: Factory legend "ODS SOFA SCONCE" (SW2) / "ODS SLIDE" (SW4). Live
-      in both panels today.
+    notes: >
+      Factory legend "ODS SOFA SCONCE" (SW2) / "ODS SLIDE" (SW4). On
+      mid_coach and main_cabinet.
 
   - name: Dinette / Sconce-Dinette Light
     instances: [33]
     type: dimmer
     source: [SW2-E7 Living Room, SW4-E7 Ent. Center]
     verified: true
-    notes: Live in both panels today.
+    notes: >
+      On mid_coach and main_cabinet.
 
   - name: Sink / Counter Light
     instances: [34]
     type: dimmer
     source: [SW4-E7 Ent. Center, mid_coach]
     verified: true
-    notes: Live in panels/mid_coach.h ("MID COACH").
+    notes: >
+      Driven together with the counter accent (27).
 
   - name: Midship / Hall-Midship Light
     instances: [35]
     type: dimmer
     source: [SW2-E7 Living Room, SW4-E7 Ent. Center, bedroom_remote]
     verified: true
-    notes: Live in both panels today. Also wired to bedroom_remote's
-      "MIDSHIP" button as of 2026-08-13.
+    notes: >
+      On all three panels.
 
   - name: Under Slideout Light
     instances: [37]
     type: dimmer
     source: SW1-E1 Entry Door
     verified: false
-    notes: Not yet wired into any firmware panel.
+    notes: >
+      On main_cabinet's outside screen.
 
   - name: Awning Light - Driver Side
     instances: [38]
@@ -218,16 +219,17 @@ loads:
     notes: >
       User-confirmed naming 2026-08-13 ("38 is Driver Side Awning light").
       The factory diagram's "DS"/"ODS" badges next to 38/39 are ambiguous on
-      their own -- this naming from the user overrides that reading. Not yet
-      wired into any firmware panel.
+      their own -- this naming from the user overrides that reading. On
+      main_cabinet's outside screen.
 
   - name: Awning Light - Passenger Side
     instances: [39]
     type: switch
     source: SW1-E1 Entry Door
     verified: false
-    notes: User-confirmed naming 2026-08-13 ("39 is Passenger Side Awning
-      Light"). Not yet wired into any firmware panel.
+    notes: >
+      User-confirmed naming 2026-08-13 ("39 is Passenger Side Awning
+      Light"). On main_cabinet's outside screen.
 
   - name: Porch Light
     instances: [42]
@@ -248,8 +250,7 @@ loads:
       SW6-E1 Bedroom Wall]
     verified: false
     notes: >
-      Live today in panels/mid_coach.h as SECURITY P+H {44,45}, matching
-      the factory legend "P45, H44,45" seen on SW1 (P45 restates that
+      On main_cabinet's outside screen as {44,45}, matching the factory legend "P45, H44,45" seen on SW1 (P45 restates that
       instance 45 doubles as the patio light; H44,45 = hitch instances 44 and
       45). CLAUDE.md's existing Note A flags this pairing as unverified --
       still true.
@@ -263,9 +264,8 @@ loads:
       Standalone "MOTION" button on SW1, separate from the combined
       "MOTION P+H" button (46,44,45) seen on SW2/SW4/SW6 below. Same
       physical instance 46 either way -- SW1 just exposes it on its own
-      button instead of grouped with patio/hitch. Wired standalone (instance
-      46 only, not the grouped 46/44/45) to bedroom_remote's "MOTION"
-      button as of 2026-08-13 -- still unverified.
+      button instead of grouped with patio/hitch. On
+      bedroom_remote and main_cabinet as 46 alone.
 
   - name: Motion + Patio + Hitch Light (grouped)
     instances: [46, 44, 45]
@@ -275,9 +275,7 @@ loads:
     notes: >
       Factory legend "MOTION P+H" / "P46, H44,45" -- differs from SW1's
       "SECURITY P+H" (P45, H44,45) by using instance 46 instead of 45 for
-      the patio component. Current firmware's SECURITY P+H button only sends
-      {44,45}, NOT 46 -- decide whether to add 46 before wiring a new panel
-      to match this factory grouping.
+      the patio component. Panels drive {44,45} and 46 as two separate lights.
 
   - name: Panel Lights (local LCD backlight)
     instances: []
@@ -311,11 +309,10 @@ loads:
 
 # Garnet SeeLevel II 709-RVC tank monitor -- 3 sensors on this coach's bus
 # (Fresh, Grey, Black). Read-only TANK_STATUS broadcasts, NOT the
-# DC_DIMMER DGN the `loads` table above uses. See the header comment above
-# `tank_sensors` (top of file) for why no panel can display these yet.
+# DC_DIMMER DGN the `loads` table above uses.
 #
 # Byte layout and instance mapping BUS-CONFIRMED 2026-08-15 via sniffer
-# mode on this coach (source addr 0x48 = 0xAF... wait, see note below) --
+# mode on this coach (source addr 0xAF, not the 0x48 in public docs) --
 # no longer "public references only". Originally researched from:
 #   - Garnet 709-RVC product docs (garnetinstruments.com)
 #   - Victron GX RV-C support notes (victronenergy.com) and community archive
@@ -407,15 +404,18 @@ tank_dgn:
   fields:
     - byte: 0
       name: instance
-      notes: which tank -- see tank_sensors below for the values seen on
+      notes: >
+        which tank -- see tank_sensors below for the values seen on
         this coach's 3-sensor kit
     - byte: 1
       name: relative_level
-      notes: count of "wet" capacitive sensor segments (bus-confirmed
+      notes: >
+        count of "wet" capacitive sensor segments (bus-confirmed
         2026-08-15)
     - byte: 2
       name: resolution
-      notes: total sensor segment count for this tank's strip -- varies per
+      notes: >
+        total sensor segment count for this tank's strip -- varies per
         instance (32 for fresh, 28 for black/gray on this coach), NOT a
         fixed protocol constant. percent = relative_level * 100 / resolution
         (bus-confirmed 2026-08-15, see header note above)
@@ -454,7 +454,8 @@ tank_sensors:
     instance: 0
     dgn: "0x1FFB7 (TANK_STATUS)"
     verified: true
-    notes: Bus-confirmed 2026-08-15 via sniffer capture on mid_coach
+    notes: >
+      Bus-confirmed 2026-08-15 via sniffer capture on mid_coach
       (source addr 0xAF). Instance 0 = fresh, matching RV-C convention.
       Displayed percent runs a few points off the SeeLevel's own display
       -- see the tank-shape-compensation note above this block.
@@ -504,11 +505,8 @@ switch_panels:
     part_number: "0291134/75569"
     firmware: panels/mid_coach.h
     notes: >
-      Physical wall panel factory layout, for reference only -- as of
-      2026-08-15 panels/mid_coach.h no longer matches this row-for-row
-      (on-screen name changed to "MID COACH" and buttons were relaid out,
-      adding a dedicated ACCENT button). See "Current mid_coach.h firmware
-      layout" below for what's actually flashed.
+      Factory layout, for reference only. panels/mid_coach.h replaced this
+      switch and has its own layout.
     rows:
       - left: { name: Center Ceiling Light, instances: [25] }
         right: { name: Entry Ceiling Light, instances: [24] }
@@ -517,24 +515,6 @@ switch_panels:
       - left: { name: Sofa Sconce Light, instances: [32] }
         right: { name: Motion + Patio + Hitch Light, instances: [46, 44, 45] }
       - left: { name: Midship Light, instances: [35] }
-        right: { name: Panel Lights, instances: [], type: local }
-
-  - panel: Current mid_coach.h firmware layout
-    part_number: null
-    firmware: panels/mid_coach.h
-    notes: >
-      What's actually flashed as of 2026-08-15 (on-screen name "MID COACH"),
-      not the factory SW2-E7 row above. Reprogrammed to the living-room
-      instance set below (Entry Ceiling dropped, a dedicated Sofa
-      Sconce/Slide row added).
-    rows:
-      - left: { name: Center Ceiling Light, instances: [25] }
-        right: { name: Midship Light, instances: [35] }
-      - left: { name: Side Ceiling Light, instances: [30, 31] }
-        right: { name: Sink/Counter Light, instances: [34] }
-      - left: { name: Sofa Sconce / Slide Light, instances: [32] }
-        right: { name: Dinette Light, instances: [33] }
-      - left: { name: Accent Light, instances: [26, 27] }
         right: { name: Panel Lights, instances: [], type: local }
 
   - panel: SW4-E7 Ent. Center
@@ -574,7 +554,8 @@ switch_panels:
 
   - panel: Entegra Bath Room fixture
     part_number: null
-    notes: Entegra-provided, not a wall switch panel.
+    notes: >
+      Entegra-provided, not a wall switch panel.
     rows:
       - left: { name: Bathroom Ceiling / Lavatory Accent, instances: [13, 14] }
         right: { name: Bathroom Accent Light, instances: [16] }

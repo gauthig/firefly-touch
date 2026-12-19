@@ -1,88 +1,88 @@
 # System architecture
 
-Every device this project talks to, and how each one is reached.
+Every device this project talks to, and how each one is reached. This describes
+version 2, where one gateway stands between the coach's Bluetooth devices and
+everything else (epic [#98](https://github.com/gauthig/firefly-touch/issues/98)).
 
-The guiding constraint: **there is no hub and no cloud.** Panels are
-independent peers on the coach's RV-C bus, and the three things that aren't on
-that bus (the batteries, the shore-power monitor and the solar charge
-controller) are reached over BLE by the node physically closest to them — all
-three live in the basement bay, so all three are held by the proxy sitting in
-that bay — then re-broadcast to everyone else.
+Three rules shape it:
 
-The same principle puts the dump valves on their own node: they are wired in
-the bay, not on the RV-C bus, so a relay board in the bay drives them and
-takes its commands over ESP-NOW.
+- **The RV-C bus is the shared state.** Lights and tanks need no hub: each panel on
+  the bus sends commands and reacts to status frames, exactly like the factory
+  switches.
+- **One gateway for everything that isn't on the bus.** The batteries, shore-power
+  monitor, solar controller and thermostat speak only Bluetooth, and most of them
+  accept one connection at a time. The gateway holds those six links and publishes
+  the readings.
+- **Two kinds of panel.** A *CAN panel* takes everything from the bus. A *wireless
+  panel* takes everything from the gateway by ESP-NOW. No panel runs Bluetooth.
+
+If the gateway stops, the CAN panels still control lights and show tanks. Battery,
+shore, solar and climate go blank everywhere, and the wireless panel loses its
+lights too.
 
 ## Architecture
 
 ```mermaid
 graph TB
-    subgraph rvc["RV-C bus — CAN 2.0B · 250 kbps · 29-bit extended IDs"]
-        G6A["Firefly G6A<br/>multiplex controller<br/><i>drives every load</i>"]
-        SEE["Garnet SeeLevel II 709-RVC<br/>tank monitor · src 0x48<br/><i>fresh / grey / black</i>"]
-        FSW["Factory switch panels<br/><i>SW2-E8, SW4-E1</i>"]
+    subgraph rvc["RV-C bus: CAN 2.0B, 250 kbps, 29-bit extended IDs"]
+        G6A["Firefly G6A · 0x8F<br/>multiplex controller<br/><i>drives every load</i>"]
+        SEE["Garnet SeeLevel II 709-RVC · 0xAF<br/>tank monitor<br/><i>fresh / grey / black</i>"]
+        FSW["Factory switch panels<br/>0x9C to 0x9F"]
     end
 
-    MID["<b>mid_coach</b> · 0x80<br/>ESP32-S3 panel<br/><i>CAN + ESP-NOW bridge</i>"]
-    BED["<b>bedroom_remote</b> · 0x82<br/>ESP32-S3 panel<br/><i>no CAN wiring</i>"]
-    MAIN["<b>main_cabinet</b> · 0x83<br/>ESP32-S3 7-inch panel<br/><i>CAN + listens to broadcasts</i>"]
-    HVAC["<b>hvac_panel</b> · 0x84<br/>ESP32-S3 panel<br/><i>no CAN · thermostat bridge</i>"]
-    PROXY["<b>Bluetooth proxy basement</b><br/>classic ESP32 · headless<br/><i>in the bay</i>"]
-    VALVE["<b>valve_node</b><br/>ESP32-S3-ETH-8DI-8RO<br/><i>in the bay · senses + drives the valves</i>"]
+    GW["<b>gateway</b> · 0x85<br/>ESP32-S3 RS485-CAN, headless<br/><i>stool room, next to the G6</i>"]
+    MID["<b>mid_coach</b> · 0x80<br/>4.3-inch panel<br/><i>CAN + valve link</i>"]
+    MAIN["<b>main_cabinet</b> · 0x83<br/>7-inch panel<br/><i>CAN only, no Wi-Fi</i>"]
+    BED["<b>bedroom_remote</b><br/>4.3-inch panel<br/><i>wireless, no CAN</i>"]
+    VALVE["<b>valve node</b><br/>ESP32-S3 relay board, headless<br/><i>in the basement bay</i>"]
 
-    ET["Micro-Air EasyTouch 355<br/>3-zone RV thermostat<br/><i>stool room, at the G6</i>"]
+    ET["Micro-Air EasyTouch 355<br/>3-zone thermostat"]
 
     subgraph bay["Basement bay"]
-        BAT1["Pack 1 · Vatrer 300 Ah<br/>JBD/Xiaoxiang BMS"]
-        BAT2["Pack 2 · Vatrer 300 Ah<br/>JBD/Xiaoxiang BMS"]
-        BAT3["Pack 3 · Vatrer 300 Ah<br/>JBD/Xiaoxiang BMS"]
-        WD["Hughes Power Watchdog<br/>Gen 1<br/><i>at the shore inlet</i>"]
-        SOL["Renogy MPPT controller<br/>BT-TH- module<br/><i>solar charge controller</i>"]
-        VGY["Grey dump valve<br/>DrainMaster Premium 5197"]
-        VBK["Black dump valve<br/>DrainMaster Premium 5197"]
+        BAT["3 x Vatrer 300 Ah packs<br/>JBD BMS"]
+        WD["Hughes Power Watchdog Gen 1<br/><i>shore inlet</i>"]
+        SOL["Renogy MPPT controller"]
+        VGY["Grey dump valve"]
+        VBK["Black dump valve"]
     end
 
+    FSW === G6A
+    G6A === GW
     G6A === MID
     G6A === MAIN
+    SEE === GW
     SEE === MID
     SEE === MAIN
-    FSW === G6A
 
-    MID <-->|"ESP-NOW unicast<br/>encrypted · ch 1"| BED
-    MID <-->|"ESP-NOW unicast<br/>valve cmd + sensed position<br/>encrypted · ch 1"| VALVE
+    GW ==>|"custom DGNs 0FFC0 to 0FFCF<br/>battery, shore, solar, climate"| MID
+    GW ==>|"custom DGNs 0FFC0 to 0FFCF"| MAIN
+    MAIN ==>|"0FFCA thermostat command"| GW
 
-    HVAC -->|"BLE GATT<br/>poll-and-release"| ET
-    HVAC -.->|"ESP-NOW broadcast<br/>thermostat zones"| BED
-    HVAC -.->|"ESP-NOW broadcast<br/>thermostat zones"| MAIN
-    BED -.->|"ESP-NOW unicast<br/>thermostat cmd"| HVAC
-    MAIN -.->|"ESP-NOW unicast<br/>thermostat cmd"| HVAC
-    PROXY -.->|"ESP-NOW broadcast"| HVAC
+    GW <-.->|"ESP-NOW, signed<br/>lights, climate, tanks, power"| BED
+    MID <-.->|"ESP-NOW, older encrypted format<br/>valve command + position"| VALVE
 
-    MID -.->|"ESP-NOW broadcast<br/>tank levels"| BED
-    PROXY -.->|"ESP-NOW broadcast<br/>shore power + batteries + solar"| BED
-    PROXY -.->|"ESP-NOW broadcast"| MID
-    PROXY -.->|"ESP-NOW broadcast<br/>shore power + batteries + solar"| MAIN
+    GW -->|"BLE, 3 links"| BAT
+    GW -->|BLE| WD
+    GW -->|BLE| SOL
+    GW -->|"BLE, connect-poll-release"| ET
 
-    PROXY -->|"BLE GATT<br/>5 links"| BAT1
-    PROXY --> BAT2
-    PROXY --> BAT3
-    PROXY --> WD
-    PROXY --> SOL
-
-    VALVE -->|"4 relays + 1 sense each"| VGY
+    VALVE -->|"4 relays + 1 sensor each"| VGY
     VALVE --> VBK
-
-    BAT1 -.->|"RS-485 daisy-chain<br/><i>not used by this project</i>"| BAT2
-    BAT2 -.-> BAT3
 
     classDef panel fill:#0D1B3A,stroke:#5DADE2,color:#EDE4D3
     classDef coach fill:#1A1F2E,stroke:#8A8375,color:#EDE4D3
-    class MID,BED,MAIN,HVAC,PROXY,VALVE panel
-    class G6A,SEE,FSW,BAT1,BAT2,BAT3,WD,SOL,VGY,VBK,ET coach
+    class GW,MID,BED,MAIN,VALVE panel
+    class G6A,SEE,FSW,BAT,WD,SOL,VGY,VBK,ET coach
 ```
 
-Solid lines are wired buses. Dashed lines are wireless. Double lines are the
-shared RV-C CAN bus, where every node is a peer.
+Double lines are the shared RV-C bus, dashed lines are ESP-NOW, and plain lines are
+Bluetooth or direct wiring.
+
+**One link is still to move.** `mid_coach` talks to the valve node directly, in the
+older encrypted ESP-NOW format. The next step puts valves behind the gateway as well,
+so every panel can work them and `mid_coach` can drop Wi-Fi. `main_cabinet` already
+has the valve buttons and sends the command on the bus, but **nothing acts on it
+yet**, so its valve position reads unknown.
 
 ## Equipment
 
@@ -90,290 +90,186 @@ shared RV-C CAN bus, where every node is a peer.
 
 | Device | Hardware | Role | Talks |
 |---|---|---|---|
-| **`mid_coach`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, tank levels, battery bank (with solar) and shore power. Also the ESP-NOW bridge and the tank-telemetry producer. | RV-C CAN, ESP-NOW (unicast + broadcast) |
-| **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, battery bank (with the solar readout stacked beneath it), shore power — the latter three entirely from broadcasts. **No CAN wiring, no BLE.** | ESP-NOW |
-| **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard (tanks, battery, shore, solar, climate) with colour tiles to climate, power, solar, tanks, and floor-plan inside / outside lights (#119). Landscape, larger UI variant. | RV-C CAN only (gateway DGNs, `0FFCA` thermostat commands) |
-| **`hvac_panel`** | Waveshare ESP32-S3-Touch-LCD-4.3B | 5-screen launcher: menu → Thermostat / Power / Batteries / Tanks. Holds the coach's only EasyTouch BLE link and is the **thermostat bridge**. **No CAN.** | BLE (EasyTouch), ESP-NOW (thermostat commands in, zone telemetry out) |
-| **Bluetooth proxy basement** | ESP32-D0WD-V3 (classic ESP32, 4 MB, no PSRAM) | Headless. Holds every BLE link in the coach and re-broadcasts what it reads. | BLE (5 links), ESP-NOW broadcast |
-| **`valve_node`** *(hardware-verified 2026-10-16)* | Waveshare ESP32-S3-ETH-8DI-8RO | Headless. Drives the two DrainMaster dump valves and reports their position **from the reed sense circuits**, so a valve moved with the wall rocker shows on the panel too. **No BLE, no CAN, no Ethernet.** Relay interlock and an independent 2 s watchdog; CLOSE is closed-loop on the sensor, OPEN is a timed 1 s drive. Commanded by `mid_coach` over encrypted unicast ESP-NOW (issue #64). The DI inputs are active-low and need the internal pull-ups on. | ESP-NOW unicast |
+| **`gateway`** | Waveshare ESP32-S3-RS485-CAN, external antenna | Headless, in the stool room. Holds all six Bluetooth links, publishes them as custom DGNs, passes lights and thermostat commands for the wireless panel. Own project: `gateway/`. | RV-C CAN, BLE (6 links), ESP-NOW |
+| **`mid_coach`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, tanks with dump valves, power. | RV-C CAN; ESP-NOW for the valve node only |
+| **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard, floor-plan lights, outside lights, climate, power, solar, tanks. | RV-C CAN only |
+| **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, climate, power. No CAN wiring. | ESP-NOW (signed) |
+| **valve node** | Waveshare ESP32-S3-ETH-8DI-8RO | Headless, in the bay. Drives the two dump valves and reports their position from reed sensors, so a valve moved with the wall rocker shows too. Relay interlock and an independent 2 s cut-off. Own project: `valves/`. | ESP-NOW |
 
-Panel boards: ESP32-S3-WROOM-1, 16 MB flash / 8 MB octal PSRAM, GT911
-capacitive touch on I²C, CH422G IO expander, onboard TJA1051 CAN
-transceiver, 7–36 V input off the coach 12 V rail. The three 4.3B panels are
-800×480, run rotated to portrait; `main_cabinet` is a Waveshare 7B at
-1024×600, run landscape (a non-B 800×480 7" until the issue #66 swap).
+**Retired, kept as a fallback until the valves move to the gateway:**
 
-⚠️ **The two board types are not pin-compatible for CAN.** The 4.3B uses
-GPIO15/16; the 7" uses GPIO20/19, which on the 4.3B are RS485 — and on the
-7" are shared with native USB, muxed by CH422G EXIO5 (low = USB, high = CAN).
-Raising it for CAN disables that board's native USB port, so the 7" is
-flashed and monitored over its UART port. A board/panel mismatch produces a
-panel that boots and looks healthy with a permanently silent bus, so `BOARD`
-is derived from `PANEL` in the root `CMakeLists.txt` rather than passed on
-the command line.
+| Device | Was | Replaced by |
+|---|---|---|
+| `hvac_panel` (4.3B) | Panel holding the EasyTouch link | `gateway` |
+| Basement proxy (classic ESP32, `proxy/`) | Held the battery, Watchdog and solar links | `gateway` |
 
-RV-C source address is `0x80 + PANEL_INDEX`; allocations are tracked in
-[`panels/REGISTRY.md`](../panels/REGISTRY.md). `bedroom_remote` holds an
-index even though it never transmits on CAN — one allocation table for every
-node regardless of role.
+⚠️ Keep both unplugged. Most of the Bluetooth devices accept one connection at a
+time, so a retired node that is powered takes links away from the gateway.
+
+Panel boards: ESP32-S3-WROOM-1, 16 MB flash / 8 MB octal PSRAM, GT911 touch on I²C,
+TJA1051 CAN transceiver, 7–36 V input. The 4.3B panels are 800×480 turned to
+portrait; the 7B runs landscape.
+
+⚠️ **The two board types put CAN on different pins.** The 4.3B uses GPIO15/16. The 7B
+uses GPIO20/19, which it shares with native USB through an IO-expander switch, so
+that board's USB port stops working once CAN starts; flash and monitor it over its
+UART port. A wrong-board build looks healthy with a permanently silent bus, so
+`BOARD` is derived from `PANEL` in the root `CMakeLists.txt`.
+
+RV-C source address is `0x80 + index`; allocations are in
+[`panels/REGISTRY.md`](../panels/REGISTRY.md). `bedroom_remote` holds an index
+although it never transmits on CAN: one table covers every panel.
 
 ### Coach equipment we talk to
 
 | Device | Interface | Notes |
 |---|---|---|
-| **Firefly Integrations G6A** | RV-C CAN | Drives every light and load. Panels send `DC_DIMMER_COMMAND_2` and listen for `DC_DIMMER_STATUS_3`. |
-| **Garnet SeeLevel II 709-RVC** | RV-C CAN, source `0x48` | Broadcasts `TANK_STATUS` for 3 sensors. Read-only. |
-| **Factory switch panels** | RV-C CAN | Untouched. They and our panels stay in sync because both react to the same status frames. |
-| **3 × Vatrer 300 Ah LiFePO4** | BLE GATT (JBD/Xiaoxiang) | Wired **in parallel**. Each BMS is its own BLE peripheral. |
-| **Hughes Power Watchdog Gen 1** | BLE GATT | Surge protector / power monitor at the shore inlet. Receive-only. |
-| **Renogy MPPT charge controller** | BLE GATT (`BT-TH-` module) | Solar charge controller in the bay. Polled for PV watts/volts/amps, battery volts and SOC, charge state, and controller/battery temperature. Read-only. |
-| **Micro-Air EasyTouch 355** | BLE GATT (JSON) | 3-zone RV thermostat in the stool room. `hvac_panel` holds the coach's only link to it and bridges commands from the other panels. No BLE pairing — auth is an account-password write. |
-| **2 × DrainMaster Premium valves** | 12 V motor + NC magnetic reed | Grey and black dump valves, PN 5197. Driven by relay contacts wired **in parallel with the factory wall rockers**, which stay fully functional. Full wiring diagram and build spec: [DRAINMASTER-VALVES.md](DRAINMASTER-VALVES.md). |
-
-## Memory budget
-
-Flash is comfortable everywhere; **RAM is the constraint that actually bites**,
-and it bit once already (see *LVGL heap* below).
-
-### Flash — application image vs. partition
-
-Panels carry a single 4 MiB `factory` app partition (there is no OTA slot —
-updates are USB-only); the proxy carries 3 MiB. Figures are from the last
-build of each, 2026-08-28.
-
-Captured from the `firefly_touch.bin binary size … N% free` line the flash
-step prints — step 5 of [FLASHING.md](FLASHING.md)'s per-connection
-checklist, so these stay current as devices are reflashed.
-
-| Device | App image | Partition | Used | Free | Captured |
-|---|---|---|---|---|---|
-| `main_cabinet` (7B) | 1,299,616 B (1.24 MiB) | 4 MiB | 31.0 % | **2.76 MiB (2,895,200 B)** | **v1.00, 2026-09-07** |
-| `mid_coach` | 1,291,440 B (1.23 MiB) | 4 MiB | 30.8 % | **2.77 MiB (2,902,864 B)** | **v1.02, 2026-10-16** |
-| `bedroom_remote` | 1,281,536 B (1.22 MiB) | 4 MiB | 30.6 % | **2.78 MiB (2,912,768 B)** | **v1.01, 2026-10-17** |
-| `hvac_panel` | **1,549,840 B (1.48 MiB)** | 4 MiB | **37.0 %** | **2.52 MiB (2,643,952 B)** | **v1.00, 2026-09-07** |
-| `main_cabinet` (non-B, retired) | 1,280,352 B (1.22 MiB) | 4 MiB | 30.5 % | 2.78 MiB | 2026-08-28 |
-| Bluetooth proxy basement | 1,125,760 B (1.07 MiB) | 3 MiB | 35.8 % | 1.93 MiB |
-
-⚠️ **`hvac_panel` is ~260 KB larger than the other panels** — it is the only
-one linking Bluedroid (the EasyTouch BLE client), which costs it ~6 points of
-partition headroom. Still 2.5 MiB free, but it is the panel to watch.
-
-The proxy is the tightest, and deliberately so: a Bluedroid + WiFi build
-overruns the IDF default 1 MB app partition, which is why `proxy/` carries its
-own `partitions.csv`.
-
-### RAM — free at boot
-
-Measured on hardware from the boot log, `main_cabinet` (**non-B 7"**) on
-2026-08-28 with the 128 KiB LVGL pool in place:
-
-All panel rows are now measured the same way — the
-`heap free after display init: internal … PSRAM …` line that both
-`board_4_3b.c` and `board_lcd7b.c` log right after `board_display_init()`
-returns. Capturing it is step 5 of [FLASHING.md](FLASHING.md)'s
-per-connection checklist, so these stay current as devices are reflashed.
-
-| Device | Internal heap free (after display init) | RTC RAM | PSRAM free | Captured |
-|---|---|---|---|---|
-| `main_cabinet` (7B) | **106 KiB (108,531 B)** | 7 KiB | **4.47 MiB (4,685,952 B)** | **v1.00, 2026-09-07** |
-| `main_cabinet` (non-B 7", at boot, retired) | 192 KiB (139 + 21 + 32) | 7 KiB | 7,054 KiB | 2026-08-28 |
-| `mid_coach` (4.3B) | **131 KiB (133,803 B)** | 7 KiB | **3.15 MiB (3,305,676 B)** | **v1.02, 2026-10-16** |
-| `hvac_panel` (4.3B) | **133 KiB (136,119 B)** | 7 KiB | **2.95 MiB (3,096,124 B)** | **v1.00, 2026-09-07** |
-| `bedroom_remote` (4.3B) | **140 KiB (143,247 B)** | 7 KiB | **3.19 MiB (3,348,688 B)** | **v1.01, 2026-10-17** |
-| Bluetooth proxy basement | not measured | — | **none fitted** | — |
-
-⚠️ `hvac_panel` has the *most* internal heap free of the 4.3B panels despite
-being the only one running Bluedroid — because its LVGL pool is 108 KiB
-rather than 128 KiB (`panels/sdkconfig.hvac_panel.defaults`), and that
-20 KiB comes straight back to the internal heap. Its PSRAM is
-correspondingly the lowest, since BT and WiFi/LWIP allocate there.
-
-The 7B row is measured on hardware (COM21, 2026-09-05) right after
-`board_display_init` returns. `board_lcd7b.c` runs `avoid_tearing`, which
-hands the RGB panel's two PSRAM framebuffers to LVGL as its draw buffers —
-so NO separate LVGL draw buffers are allocated, and PSRAM free is ~4.75 MiB
-(vs ~2.16 MiB the partial-render path would leave). Two 1024×600 RGB565
-framebuffers + `SPIRAM_FETCH_INSTRUCTIONS`/`RODATA` account for the ~2.3
-MiB used. Internal heap (~123 KiB free, 128 KiB LVGL pool already carved
-out) is fine — do NOT enlarge the CPU caches to buy PSRAM bandwidth, it
-overruns internal RAM and boot-loops on WiFi malloc failure.
-
-⚠️ **Reading a panel's boot log needs its UART port, not its USB port.** The
-console is on UART0 (GPIO43/44), which on the 4.3B is the CH343 **UART**
-USB-C connector; the native USB port enumerates and flashes fine but carries
-no console, so a capture there is silent and looks like a dead board. (On
-`main_cabinet`, the 7", CAN is muxed onto the native USB pins anyway, so its
-CH343 port is the only option.) `bedroom_remote` was flashed over its native
-USB port, which is why its row is still blank. Capture the `heap_init` lines
-over UART next time any board is connected.
-
-⚠️ The proxy has **no PSRAM at all**, so its BLE + WiFi stacks and five GATTC
-connections come entirely out of internal RAM. It is the node with the least
-headroom for new work, despite being the one with no display.
-
-### LVGL heap
-
-LVGL is configured with its own fixed pool (`CONFIG_LV_USE_BUILTIN_MALLOC=y`),
-carved out of internal RAM at startup, and it **cannot grow** —
-`LV_MEM_POOL_EXPAND_SIZE` is 0. When it fills, LVGL's renderer spins on the
-failed allocation instead of failing cleanly.
-
-| Panel | LVGL pool | Measured peak | Headroom |
-|---|---|---|---|
-| `main_cabinet` (non-B 7") | 128 KiB | 87,848 B (hardware) | ~43 KiB |
-| `main_cabinet` (7B, #66) | 128 KiB | ~77,500 B (simulator, `LV_STDLIB_BUILTIN` 128 KiB) — flat across 12 nav cycles, no leak | ~50 KiB |
-| `main_cabinet` (7B, v1.02, #119) | 128 KiB internal + **192 KiB PSRAM** | ~205,000 B (simulator, both pools) — flat across repeated navigation | ~115 KiB |
-| `mid_coach` | 128 KiB | 86,152 B | ~44 KiB |
-| `bedroom_remote` | 128 KiB | 66,088 B | ~65 KiB |
-| `hvac_panel` | **108 KiB** + 24 KiB expand | ~80,000 B (simulator, allocator matched) | ~28 KiB |
-
-`mid_coach` is the clearest illustration of why this is measured rather than
-assumed. Adding its battery and shore screens took it to **71,704 B** — some
-6 KB past the old 64 KiB cap on its own — then the solar strip took it to
-82,968 B and the tank valve controls to 86,152 B. Every one of those steps
-was a few lines in a panel header.
-
-`main_cabinet` overran the 64 KiB default: its four screens cost 78 KiB just to
-build the UI and peaked at 88 KiB while rendering. It still booted — much of
-the cost is incurred lazily, as each screen is first drawn — and then wedged
-after about seven nav-rail taps. The failure presented as three unrelated
-faults, because `esp_lvgl_port` holds its lock across all of
-`lv_timer_handler()`: with the renderer stuck, the ESP-NOW receive task blocked
-on that lock and the battery and shore readouts aged out to blank, while the
-task watchdog reported only that `taskLVGL` was pegging CPU 1.
-
-`CONFIG_LV_MEM_SIZE_KILOBYTES=128` in `sdkconfig.defaults` fixes it for every
-panel, at a cost of 64 KiB of internal RAM each.
-
-The 1024×600 `main_cabinet` (issue #66) does **not** need more: bigger fonts,
-a larger SOC arc and a 200×300 tank glass do not add LVGL objects, and glyph
-data is `const` rodata, not pool. The simulator (allocator switched to match)
-measured a flat ~77.5 KiB peak over repeated section switching — slightly
-under the non-B's, well inside the 128 KiB pool. Re-confirm from the hardware
-boot log at bring-up.
-
-> ⚠️ **The simulator cannot catch this class of bug by default.** `sim/lv_conf.h`
-> uses `LV_STDLIB_CLIB`, an effectively unbounded allocator, so a UI that
-> overflows the firmware's pool runs perfectly on the PC. To reproduce one,
-> temporarily set the sim to `LV_STDLIB_BUILTIN` with a matching `LV_MEM_SIZE`
-> and replay the steps with `--shot out.bmp "section:A,B,C,..."` — the
-> comma-separated form is a tap *sequence*. Revert both files afterwards.
-
-> ⚠️ Any panel gaining a screen or a full-width readout should have its peak
-> re-measured. `bedroom_remote` overran the old cap by only ~550 bytes once
-> it gained the stacked solar readout — enough to matter, small enough that
-> nothing but a measurement would have caught it.
-
-⚠️ IDF applies `sdkconfig.defaults` only when an `sdkconfig` does not already
-exist, so raising the pool on an existing build dir means editing its
-`sdkconfig` **in place** (regenerating wipes the real ESP-NOW peer MAC and
-battery MACs). Every current panel build dir is already on 128 KiB
-(`hvac_panel` on 108 KiB via `panels/sdkconfig.hvac_panel.defaults`).
-It is the least exposed of the four — lights only, no secondary screens — but
-its peak has never been measured.
+| **Firefly Integrations G6A** | RV-C, `0x8F` | Drives every light and load. Panels send `DC_DIMMER_COMMAND_2` and listen for `DC_DIMMER_STATUS_3`. |
+| **Garnet SeeLevel II 709-RVC** | RV-C, `0xAF` | Broadcasts `TANK_STATUS` for 3 sensors. Read-only. |
+| **Factory switch panels** | RV-C, `0x9C`–`0x9F` | Untouched. They stay in step with ours because both react to the same status frames. |
+| **3 × Vatrer 300 Ah LiFePO4** | BLE (JBD/Xiaoxiang BMS) | Wired in parallel. Each BMS is its own Bluetooth device. |
+| **Hughes Power Watchdog Gen 1** | BLE | Shore-power monitor. Receive-only. |
+| **Renogy MPPT controller** | BLE (`BT-TH-` module) | Solar. Read-only, Modbus carried over BLE. |
+| **Micro-Air EasyTouch 355** | BLE (JSON) | 3-zone thermostat, read and controlled. No BLE pairing; it wants the account password. |
+| **2 × DrainMaster Premium valves** | 12 V motor + reed sensor | Grey and black, PN 5197. Our relays sit in parallel with the factory rockers, which still work. See [DRAINMASTER-VALVES.md](DRAINMASTER-VALVES.md). |
 
 ## Communication paths
 
-### RV-C — CAN 2.0B, 250 kbps, 29-bit extended IDs
+### RV-C: CAN 2.0B, 250 kbps, 29-bit IDs
 
-The coach's native bus and the shared state mechanism. There is no master:
-each panel transmits commands and reacts to status frames, which is what
-keeps them consistent with the factory switches and the Firefly app.
-
-| DGN | Name | Direction | Use |
+| DGN | Name | Panels | Use |
 |---|---|---|---|
-| `0x1FEDB` | `DC_DIMMER_COMMAND_2` | TX | instance, level 0–200, command |
-| `0x1FEDA` | `DC_DIMMER_STATUS_3` | RX | instance, operating level, load status |
-| `0x1FFB7` | `TANK_STATUS` | RX | instance, relative level, resolution |
+| `0x1FEDB` | `DC_DIMMER_COMMAND_2` | send | instance, level 0–200, command |
+| `0x1FEDA` | `DC_DIMMER_STATUS_3` | receive | instance, level, on/off |
+| `0x1FFB7` | `TANK_STATUS` | receive | instance, level, resolution |
+| `0x0FFC0`–`0x0FFCF` | our own block | receive, plus two commands | battery, shore, solar, climate, valves, gateway heartbeat; layouts in [RVC-CUSTOM-DGNS.md](RVC-CUSTOM-DGNS.md) |
 
-**Invariant:** a button's visual state is driven *only* by status frames from
-the bus — never by the command you just sent.
+**Invariant:** a light button shows what the bus reports, never what you just
+pressed.
 
-### ESP-NOW — 2.4 GHz, channel 1
+The bus is nearly idle: about 0.5 % loaded before the gateway, which adds roughly
+5 frames a second. The G6 ignores our block; the test is in
+[BUS-SURVEY.md](BUS-SURVEY.md).
 
-Two distinct traffic classes, deliberately kept separate.
+### ESP-NOW: 2.4 GHz, channel 1
 
-**Encrypted unicast** carries commands and status between `bedroom_remote`
-and `mid_coach`, and valve commands and sensed position between
-`mid_coach` and `valve_node`. These frames actuate real loads, so they use a
-PMK plus a per-peer LMK.
+**Signed frames** carry everything between the gateway and the wireless panel: light
+commands and status, thermostat commands and zones, tanks, battery, shore and solar.
 
-**Unencrypted broadcast** carries read-only telemetry — shore power, per-pack
-battery readings and the solar controller from the proxy, tank levels from the
-bridge — so any panel can display data it has no connection to.
+- Every frame has a 64-bit tag made with one **network key** that all nodes of the
+  coach share. A receiver acts on any frame whose tag checks out, so a new wireless
+  panel needs the key and nothing else.
+- The tag covers the sender's address and a counter, so a recorded frame cannot be
+  played back later.
+- The frames are readable by anyone in range. They cannot be forged without the key.
+- ⚠️ The key in this repository is a public test value. Set your own:
+  [FLASHING.md](FLASHING.md#the-esp-now-network-key-set-your-own-never-commit-it).
 
-Solar is broadcast **whether or not the controller is reachable**, flagged
-offline when it isn't. That follows the battery contract rather than the
-shore-power one: a panel needs to distinguish "the controller dropped" from
-"the whole proxy is gone", and silence cannot express the difference. It fits
-the existing 16-byte telemetry envelope exactly, so adding it did **not**
-change the wire format — a producer still on older firmware keeps working.
+Signed frames are broadcasts, so the radio does not retry them. Anything that must
+arrive is sent again by the application: a light tap once if no status follows, a
+thermostat change every 5 s until the thermostat confirms it.
 
-> ⚠️ Broadcast frames **cannot** be encrypted in ESP-NOW at all. That is
-> acceptable only because this channel is read-only measurement. Command and
-> status frames must never move onto it.
+**The older encrypted format** remains on one link only, `mid_coach` to the valve
+node. The gateway also still sends old-format copies of its readings. Both go when
+the valves move to the gateway.
 
-> ⚠️ Every node must be on the **same WiFi channel**. There is no AP to
-> negotiate one, and a mismatch is silently invisible — exactly like a wrong
-> peer MAC.
+⚠️ Every ESP-NOW node must use the same Wi-Fi channel. A mismatch gives no error; the
+nodes simply never hear each other.
 
-The control frame's size is part of the wire format; a `_Static_assert` pins
-it, because panels are flashed one at a time and a size change would make an
-updated panel's commands silently invisible to a panel still on the old
-build.
+### BLE: all held by the gateway
 
-### BLE — GATT central
+| Link | Service | Behaviour |
+|---|---|---|
+| 3 × battery BMS | `0xFF00` | Polled every 30 s; 20 s is the enforced floor, because JBD units misbehave when polled faster |
+| Power Watchdog | `0xFFE0` | Streams about once a second, no polling. The unit's address is pinned, since a neighbour's Watchdog matches the name test |
+| Renogy MPPT | Modbus over BLE | Polled every 30 s, found by its exact name |
+| EasyTouch | JSON over BLE | Connect, read, release every 30 s, so the phone app can still get in |
 
-| Link | Held by | Service | Behaviour |
+While the gateway is connected to a battery or the Watchdog, your phone app cannot
+be. `components/ble_host` shares the one Bluetooth stack between the four clients
+and queues their connection attempts, because the radio can only make one at a time.
+
+### RS-485 between battery packs: not used
+
+The Vatrer packs daisy-chain over RS-485, which is how a vendor display on one
+battery can show all three. This project isn't wired into that. Each BMS knows only
+itself, so the bank total is worked out in our firmware (`jbd_bms_combine()`).
+
+## Memory budget
+
+Flash is comfortable everywhere. **RAM is the limit that has caused failures.**
+
+### Flash: image size against a 4 MiB partition
+
+From the v2 builds of 2026-12-19. There is one app partition and no OTA slot.
+
+| Device | App image | Free |
+|---|---|---|
+| `main_cabinet` v2.03 | 963,408 B (0.92 MiB) | 77 % |
+| `mid_coach` v2.04 | 1,456,224 B (1.39 MiB) | 65 % |
+| `bedroom_remote` v2.03 | 1,466,816 B (1.40 MiB) | 65 % |
+| `gateway` v2.02 | 1,148,576 B (1.10 MiB) | 73 % |
+| valve node | 760,624 B (0.73 MiB) | 76 % of 3 MiB |
+| `hvac_panel` v2.00 (retired) | 1,555,056 B (1.48 MiB) | 63 % |
+
+`main_cabinet` is the smallest panel because it has no Wi-Fi code at all.
+
+### RAM: free on the hardware
+
+Read from each device's boot log. **The v2 panels have not been flashed yet**, so
+these are the last measured versions; capture them again when v2 goes on.
+
+| Device | Internal RAM free | PSRAM free | Measured |
 |---|---|---|---|
-| 3 × battery BMS | Bluetooth proxy basement | `0xFF00` | Polled every 30 s |
-| Power Watchdog | basement proxy | `0xFFE0` | Streams ~1 Hz, no polling |
-| Renogy MPPT | basement proxy | Modbus over BLE | Polled every 30 s. Found by name scan (`FIREFLY_SOLAR_NAME`) when its MAC is left at the placeholder |
+| `mid_coach` | 133,803 B | 3,305,676 B | v1.02, 2026-10-16 |
+| `bedroom_remote` | 143,247 B | 3,348,688 B | v1.01, 2026-10-17 |
+| `main_cabinet` | about 158 KB | not recorded | v1.02, 2026-12-18 |
+| `gateway` | about 131 KB, lowest 98 KB | not recorded | 1 h run with 6 links, 2026-12-17 |
 
-These peripherals accept **one connection at a time**, which is why the
-Watchdog gets a dedicated node rather than sharing a panel — and why your
-phone app cannot connect while ours is attached.
+On the gateway, Wi-Fi costs about 120 KB of internal RAM. Anything large added there
+should go in PSRAM.
 
-All five BLE links are held by one node, which is why
-`components/ble_host` exists: Bluedroid allows exactly one GAP callback and
-one GATTC callback per node, and a second registration silently replaces the
-first rather than failing.
+The 7B hands the display's two frame buffers to LVGL directly, so it allocates no
+separate drawing buffers. Do not enlarge its CPU caches to speed up the display: that
+overran internal RAM and caused a boot loop.
 
-Poll rate matters for the batteries: JBD units are widely reported to
-misbehave when polled more often than ~20 s, so the Kconfig floor enforces
-that rather than merely documenting it. The Watchdog has no polling command
-at all and cannot be slowed down.
+### LVGL heap
 
-### RS-485 — between battery packs, not used here
+LVGL draws from its own fixed pool. ⚠️ **When the pool fills, the renderer hangs
+instead of failing cleanly**, which looks like a frozen panel with blank readouts.
 
-The Vatrer packs daisy-chain over RS-485, and that is how a vendor display
-plugged into one battery can show the whole bank. **This project is not
-wired into that bus.** A JBD BLE module is a UART bridge to a single BMS and
-knows nothing of its siblings, so bank aggregation happens in our firmware
-(`jbd_bms_combine()`), not by asking a BMS for a total.
+| Panel | Pool | Peak in the simulator | Spare |
+|---|---|---|---|
+| `main_cabinet` | 128 KiB internal + 192 KiB PSRAM | 207,312 B | about 120 KB |
+| `mid_coach` | 128 KiB | 68,320 B | about 62 KB |
+| `bedroom_remote` | 128 KiB | 76,704 B | about 54 KB |
+
+The peaks come from a 64-bit build, where pointers are twice the size. The same
+screens in the 32-bit browser simulator peak at 140,180, 42,392 and 48,700 B, so the
+real devices should sit well below the table.
+
+⚠️ Measure again after adding a screen. The desktop simulator does not catch this by
+itself, because it normally uses an unlimited heap. Set `sim/lv_conf.h` to
+`LV_STDLIB_BUILTIN` with the firmware's pool size, replay a tap sequence, and put the
+file back. The browser simulator uses the real pool sizes and reports the peak; see
+[sim/web/README.md](../sim/web/README.md).
+
+⚠️ ESP-IDF reads `sdkconfig.defaults` only when a build has no `sdkconfig` yet. To
+change the pool in an existing build directory, edit its `sdkconfig` in place.
+Regenerating the file wipes the network key.
 
 ## Deliberate limits
 
-- **No WiFi, no OTA, no cloud.** Updates are USB-only by design — OTA was a
-  test the owner chose not to pursue (the ESP32-S3's WPA2-only radio also
-  can't associate to the target WPA3+PMF network). See [FLASHING.md](FLASHING.md).
-- **The Watchdog cannot be commanded.** Gen 1 has no working relay-control
-  path: the ASCII command strings are known from the vendor app, but nobody
-  has recovered the wire framing, and writes are accepted at the GATT layer
-  and ignored. Only Gen 2 (EPOW models) has a working `SetOpen`.
-- **One remote per bridge.** ESP-NOW pairing is fixed at build time — no
-  runtime pairing, no mesh. `mid_coach` holds `valve_node` as a **second**
-  unicast peer (`espnow_link_add_valve_peer()`, its own MAC and LMK) — see
-  [DRAINMASTER-VALVES.md](DRAINMASTER-VALVES.md#8-panel-side).
-- **Dump valves have no full-open sensor.** The DrainMaster reed senses
-  *fully closed* only, so closing is closed-loop and opening is a timed run
-  under a hard 2 s ceiling. Nothing in the valve has an end-of-travel cutout.
-- **The MASTER button drives the real thing, but "on" depends on the G6's
-  memory.** RV-C has no all-lights DGN; the coach's factory rocker was sniffed
-  2026-08-28 and uses group addressing — six `DC_DIMMER_COMMAND_2` frames,
-  groups `0x84`–`0x89`, instance `0xFF`, `MEMORY_OFF` for off and level 251
-  ("restore remembered") for on. `main_cabinet` replays exactly those.
-  ⚠️ Pressing **on without a preceding off** therefore restores whatever the
-  G6 last remembered, which can be stale. The factory rocker behaves the same
-  way; it is inherent to the MEMORY_OFF/restore pair, not a defect. Capture
-  and decode: [instance_map.yaml](instance_map.yaml) → `light_master`.
+- **No cloud, no internet, no over-the-air updates.** Updates are by USB only, by the
+  owner's decision. See [FLASHING.md](FLASHING.md).
+- **The Watchdog cannot be told to switch power.** Nobody has worked out the Gen 1
+  command format, and the unit ignores writes.
+- **The dump valves have no full-open sensor.** The reed senses *fully closed* only,
+  so closing is confirmed and opening is a timed run under a hard 2 s limit. "Open"
+  on a panel means "not closed".
+- **Two different all-lights controls exist.** MASTER on `main_cabinet` repeats the
+  coach's own LIGHT MASTER rocker: off remembers each light's level, on restores it,
+  and on without an earlier off restores whatever the G6 last remembered. The *N on*
+  button on the 4.3-inch panels and ALL LIGHTS on `main_cabinet` switch each light in
+  turn instead. The rocker's frames are in [instance_map.yaml](instance_map.yaml)
+  under `light_master`.

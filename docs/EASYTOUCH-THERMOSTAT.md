@@ -1,11 +1,26 @@
-# Micro-Air EasyTouch RV thermostat — BLE control (firmware built, issue #72)
+# Micro-Air EasyTouch RV thermostat — BLE control
+
+> **How it works today (since 2026-12-18).** The **stool-room gateway** holds the one Bluetooth link,
+> with the same `components/easytouch` client described here. `hvac_panel`, which held it before, is
+> retired.
+>
+> - The gateway publishes each zone on the RV-C bus (`0FFC0`, `0FFC1`) and to wireless panels in signed
+>   messages. Wired panels send changes as `0FFCA`; see [RVC-CUSTOM-DGNS.md](RVC-CUSTOM-DGNS.md).
+> - A panel sends a change again every 5 s until the thermostat reports it, for up to 25 s. Two changes close
+>   together used to lose one.
+> - Panels offer Off, Fan, Cool, Heat and Aqua. **Auto was removed** by the owner's choice. A zone set to
+>   Auto on the thermostat itself still reads correctly.
+> - To watch the link, use the gateway's log (`idf.py -C gateway -B gateway/build -p <port> monitor`).
+>
+> **§3 (the protocol) and §8a–§8c (captures from this thermostat) are current.** The rest is the record
+> of how it got here: §1–§7 and §9 are the first design, and §10 is the `hvac_panel` version.
 
 Research and design record for controlling the coach's EasyTouch RV
 thermostat from the panels. Written 2026-09-06 from three independent
 open-source implementations of the same reverse-engineered protocol plus
 Micro-Air's own manuals.
 
-> **§1–§9 are the original research/design.** The bench captures (§8a–§8c)
+> **Note from the `hvac_panel` version (September 2026): §1–§9 are the original research/design.** The bench captures (§8a–§8c)
 > ran on the coach and settled the protocol. §1–§7 still describe a
 > *headless `hvac/` gateway*; **that is not what was built** — see
 > **§10 (As built)** for the real architecture: the BLE link and the
@@ -614,7 +629,10 @@ numbers that appear. `Ctrl+]` exits the monitor. Report the numbers back
 5. Unicast peer table — **N/A**, `hvac_panel` sends no ESP-NOW commands
    (peerless telemetry role).
 
-## 10. As built (issue #72, 2026-09-06)
+## 10. The `hvac_panel` version (issue #72, 2026-09-06; retired 2026-12-18)
+
+Kept for the lessons about memory, the LVGL stack and the BLE stack. The thermostat link is on the gateway
+now.
 
 **`hvac_panel` holds the one BLE link and is the coach's thermostat
 BRIDGE** — installed in the **stool room at the Firefly G6** (ex-`hvac_capture`

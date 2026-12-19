@@ -1,9 +1,9 @@
 # Spec: automatic backlight, dual screens, tank-sensor display
 
-Status: **draft — not yet approved, no code written.** Per this project's
-spec-discipline rule (multi-file feature = spec first), this document
-covers goals, interfaces, and a test plan; nothing gets implemented or
-flashed until it's reviewed.
+> **Historical.** This is the design from August 2026 for the automatic backlight, second screens and
+> tank display. All three were built (issues #3, #4 and #5) and have been replaced since by the version 2
+> screens. It is kept for the reasoning. For how the panels work today, see [SCREENS.md](SCREENS.md).
+> "v2" in this file's name is not firmware version 2.
 
 Three features, bundled because the third depends on the second:
 

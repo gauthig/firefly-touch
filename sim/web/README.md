@@ -23,7 +23,13 @@ lld`). Run any `idf.py build` once first, so that LVGL is in
 python sim/web/build.py
 ```
 
-The result is `sim/build_web/index.html`. Publishing it means committing that
+The result is `sim/build_web/index.html`.
+
+**For your own coach:** change the panel headers in `panels/` (names, buttons, light
+numbers) and build. Your page is that one local file, so nothing you do here changes the
+online one. To put it online, publish it from your own fork.
+
+Publishing this project's page it means committing that
 one file to the `gh-pages` branch; GitHub serves it a minute or so later.
 
 | File | What it is |

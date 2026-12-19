@@ -3,317 +3,248 @@
 [![build](https://github.com/gauthig/firefly-touch/actions/workflows/build.yml/badge.svg)](https://github.com/gauthig/firefly-touch/actions/workflows/build.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Replacement **touchscreen wall panels** for a 2019 Entegra Aspire 44W with a
-Firefly Integrations **G6A multiplex system**.
+Touchscreen wall panels for a 2019 Entegra Aspire 44W with a Firefly Integrations
+**G6A multiplex system**.
 
-The coach's factory switch panels are fixed-function membrane switches. This
-project replaces them with 4.3" capacitive touchscreens that speak the coach's
-native **RV-C** protocol directly on the CAN bus — no hub, no gateway, no
-cloud. Each panel is an **independent peer node**: it transmits light commands
-and listens for status frames, so it stays in sync with the factory switches
-and the Firefly app automatically.
+The coach's factory switch panels have fixed membrane buttons. This project replaces
+them with touchscreens that speak the coach's own **RV-C** protocol on its CAN bus, so
+they stay in step with the factory switches and the Firefly app. Besides lights, they
+show and control the **thermostat** and the **dump valves**, and show **tanks**,
+**batteries**, **shore power** and **solar**.
 
-Beyond lights, the panels also show **tank levels**, a combined **battery
-bank** readout for three parallel LiFePO4 packs, and **shore power** from a
-Hughes Power Watchdog — the latter two reached over BLE and shared to every
-panel by ESP-NOW broadcast.
+There is no cloud, no internet connection and no app to install.
 
-| | |
-|---|---|
-| ![bedroom_remote battery bank](docs/images/bedroom-remote-battery.png) | ![mid_coach lights](docs/images/mid-coach-lights.png) |
+![Main cabinet home screen](docs/images/main-cabinet-home.png)
+
+| Mid coach: tanks and dump valves | Mid coach: power | Bedroom: climate |
+|---|---|---|
+| ![Mid coach tanks](docs/images/mid-coach-tanks.png) | ![Mid coach power](docs/images/mid-coach-power.png) | ![Bedroom climate](docs/images/bedroom-remote-climate.png) |
 
 🖥️ **[Try the panels in your browser →](https://gauthig.github.io/firefly-touch/)**
-All three touchscreens on one page, running the real screen code against a
-pretend coach. It shows the newest design, which can be ahead of `main`. To
-run it offline, download
-[`index.html`](https://github.com/gauthig/firefly-touch/blob/gh-pages/index.html)
-and open it in a browser.
+All three touchscreens, live on one page with nothing to install. It runs the real screen
+code against a pretend coach.
 
-📖 **[All screen samples →](docs/SCREENS.md)** · 🔌 **[System architecture and
-installed equipment →](docs/SYSTEM.md)**
+📖 **[All screen samples →](docs/SCREENS.md)** · 🔌 **[How the system fits together
+→](docs/SYSTEM.md)** · 📝 **[What changed →](CHANGELOG.md)**
 
 ## How it works
 
-- **Status-driven UI.** A button lights up only when a `DC_DIMMER_STATUS_3`
-  frame from the bus says the load is on — never because you pressed it. Flip
-  a factory switch and this panel updates; press here and the factory panel's
-  LED updates. No master, no polling.
-- **Tap to toggle, press-and-hold to dim.** Holding sends RV-C ramp commands
-  while held and a stop on release.
-- **Multi-instance buttons.** One button can drive several RV-C instances
-  (e.g. SIDE CEILING = 30 + 31); it shows ON if any member is on and sends
-  explicit on/off to all members so they can't drift out of sync.
-- **Runs on the bus at night.** Dark theme, idle auto-dim at 120 s and
-  backlight-off at 300 s, and the touch that wakes the screen doesn't
-  trigger the button underneath.
-- **Data it isn't wired to.** A headless ESP32 in the basement bay holds
-  every BLE link in the coach — the three battery packs and the shore-power
-  monitor, all of which sit in that bay — and re-broadcasts their readings
-  over ESP-NOW, so any panel can display them without a connection of its
-  own. No panel runs a BLE stack.
+- **The screen shows what the coach reports.** A button lights up only when the bus
+  says the light is on, never because you pressed it. Use a wall switch and the panel
+  follows.
+- **Tap switches, press and hold dims.**
+- **One gateway for everything that isn't on the bus.** The batteries, shore-power
+  monitor, solar controller and thermostat speak only Bluetooth. A small box in the
+  stool room holds those six connections and publishes the readings on the CAN bus.
+- **Wired and wireless panels.** Two panels are wired to the bus. The bedroom panel
+  has no CAN wiring and talks to the gateway by radio, in signed messages that only
+  devices with the coach's key can produce.
+- **Opening a dump valve takes two taps.** The panel shows where the valve's own
+  sensor says it is, so a valve moved with the factory rocker shows correctly too.
+- **Made for the dark.** The screen dims after 2 minutes and goes off after 5.
 
 ## Hardware
 
-Six nodes: four touchscreen panels, one headless BLE proxy, and one headless
-valve controller. They reach the coach over RV-C CAN and each other over
-ESP-NOW. Everything reached over BLE — the battery packs, the shore-power
-monitor and the solar charge controller, all of which live in the basement
-bay — is held by the proxy in that bay and broadcast to the panels.
-
-| Node | Board | Talks |
+| Device | Board | Connection |
 |---|---|---|
-| `mid_coach` | Waveshare ESP32-S3-Touch-LCD-4.3B | RV-C CAN + ESP-NOW bridge |
-| `bedroom_remote` | Waveshare ESP32-S3-Touch-LCD-4.3B | ESP-NOW only |
-| `main_cabinet` | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | RV-C CAN + ESP-NOW telemetry (listen only) |
-| Bluetooth proxy basement | ESP32-D0WD-V3, 4 MB | BLE (3 battery packs + Power Watchdog + Renogy solar) + ESP-NOW broadcast |
-| `valve_node` | Waveshare ESP32-S3-ETH-8DI-8RO | ESP-NOW unicast — senses and drives the two dump valves (commanded by `mid_coach`) |
+| `main_cabinet` panel | Waveshare ESP32-S3-Touch-LCD-7B (7", 1024×600) | RV-C CAN |
+| `mid_coach` panel | Waveshare ESP32-S3-Touch-LCD-4.3B | RV-C CAN, plus ESP-NOW to the valve node |
+| `bedroom_remote` panel | Waveshare ESP32-S3-Touch-LCD-4.3B | ESP-NOW to the gateway |
+| Gateway | Waveshare ESP32-S3-RS485-CAN, external antenna | RV-C CAN, Bluetooth × 6, ESP-NOW |
+| Dump-valve node | Waveshare ESP32-S3-ETH-8DI-8RO | ESP-NOW |
 
-Panel boards are ESP32-S3-WROOM-1 with 16 MB flash / 8 MB octal PSRAM, GT911
-touch, CH422G expander, onboard TJA1051 CAN transceiver and 7–36 V input.
-The 4.3B panels run their 800×480 LCD rotated to portrait; `main_cabinet`'s
-7B runs landscape at 1024×600, which is what gives its side-nav rail room to
-live. (It was an 800×480 non-B 7" until the 7B swap; that board's config
-survives as `components/board/board_lcd7`, unused.)
+An earlier version used a fourth panel (`hvac_panel`) and a Bluetooth proxy in the
+basement (`proxy/`). The gateway replaced both. Their code stays until the last step
+of the changeover is done.
 
-⚠️ **The 4.3B and 7-inch boards put CAN on different pins** — 4.3B on
-GPIO15/16, the 7"/7B on GPIO20/19, where the 4.3B has RS485 — and on the
-7"/7B those pins are muxed against native USB, so it is flashed over its
-UART port. A board mismatch fails silently, so `BOARD` is derived from
-`PANEL` in the root `CMakeLists.txt` and validated by
-`tools/check_panels.py`; there is no `-DBOARD=` to get wrong.
+⚠️ **The 4.3B and 7-inch boards put CAN on different pins**, and a build for the wrong
+board fails without an error. `BOARD` therefore follows from `PANEL` in the root
+`CMakeLists.txt`; there is nothing to set.
 
-The two headless nodes are not panels: they carry no display, no LVGL and no
-`PANEL_INDEX`, and each is its own ESP-IDF project pulling shared components
-individually.
+📖 Equipment, protocols and diagram: **[docs/SYSTEM.md](docs/SYSTEM.md)** · Dump-valve
+wiring: **[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md)**
 
-📖 **Full equipment list, protocols and architecture diagram:
-[docs/SYSTEM.md](docs/SYSTEM.md)** · **Dump-valve wiring diagram and build spec:
-[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md)**
+## Status
+
+**Version 2.** What is confirmed on the coach, and what isn't yet:
+
+| | State |
+|---|---|
+| Gateway: six Bluetooth links, custom messages on CAN, signed radio, light and thermostat control | Confirmed on the coach, 2026-12-18 |
+| Panels reading from the gateway instead of the old proxy | Confirmed on the coach, 2026-12-18 |
+| Floor-plan lights and home dashboard on `main_cabinet` | Confirmed on the coach, 2026-12-18 |
+| **New v2 screens** on all three panels | ⚠️ Checked in the simulator only, **not yet run on the hardware** ([#126](https://github.com/gauthig/firefly-touch/issues/126)) |
+| Dump valves from `mid_coach` | Worked 2026-10-16. A failure to **open** was seen 2026-12-13 and is not explained yet ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
+| Dump valves from `main_cabinet` | ⚠️ Buttons are there, but nothing acts on them until valves move to the gateway ([#124](https://github.com/gauthig/firefly-touch/issues/124)) |
+
+All open work is in the [issue list](https://github.com/gauthig/firefly-touch/issues).
+
+## Before you build this for your own coach
+
+- **Set your own network key.** The one in this repository is public and protects
+  nothing. See
+  [docs/FLASHING.md](docs/FLASHING.md#the-esp-now-network-key-set-your-own-never-commit-it).
+- **Read the known weaknesses** in [SECURITY.md](SECURITY.md).
+- **Check the light numbers.** They come from one 2019 Aspire 44W. Yours may differ;
+  [docs/instance_map.yaml](docs/instance_map.yaml) says which were confirmed on the bus.
+- **This firmware sends commands on a live vehicle bus.** You are responsible for
+  checking it against your coach before connecting it.
 
 ## Repository layout
 
 ```
 firefly-touch/
-├── main/                     # panel app: tasks, state, UI
+├── main/                  # panel app: bus tasks, state, and screens (main/ui/)
+├── panels/                # one header per panel: name, buttons, features
+│   ├── REGISTRY.md        #   which index and bus address each device has
+│   └── TEMPLATE.h         #   copy this to add a panel
+├── gateway/               # stool-room gateway: its own ESP-IDF project
+├── valves/                # dump-valve node: its own ESP-IDF project
+├── proxy/                 # retired basement Bluetooth proxy
 ├── components/
-│   ├── rvc_protocol/         # RV-C encode/decode    ┐ pure C,
-│   ├── jbd_bms/              # battery BMS + bank agg ├ host-testable
-│   ├── hughes_watchdog/      # Power Watchdog decode ┘ (host_test/)
-│   ├── espnow_link/          # panel-to-panel link + telemetry broadcast
-│   ├── board_4_3b/           # Waveshare bring-up: RGB, CH422G, GT911, TWAI
-│   └── ui_common/            # theme + shared widgets
-├── panels/                   # ← per-panel config, selected at build time
-│   ├── REGISTRY.md           #   canonical index → source-address allocation
-│   └── TEMPLATE.h            #   copy this to add a panel
-├── proxy/                    # basement BLE proxy — SEPARATE project,
-│                             #   classic ESP32 target, no display
-│                             #   (valves/ is its sibling: the dump-valve relay
-│                             #    controller, also headless — see
-│                             #    docs/DRAINMASTER-VALVES.md)
-├── sim/                      # PC simulator (see the UI without hardware)
-├── tools/check_panels.py     # enforces unique indices + registry sync
-├── docs/                     # SYSTEM.md, SCREENS.md, FLASHING.md,
-│                             #   DRAINMASTER-VALVES.md, images
-├── .github/workflows/        # CI: lint, host tests, every panel + the proxy
-└── CLAUDE.md                 # architecture, DGN tables, pinout, TODOs
+│   ├── rvc_protocol/      # RV-C messages                         ┐
+│   ├── firefly_dgn/       # our own messages, 0FFC0-0FFCF         │
+│   ├── espnow_auth/       # signing and checking radio messages   │ plain C,
+│   ├── jbd_bms/           # batteries and the bank total          ├ tested on
+│   ├── hughes_watchdog/   # shore power                           │ a PC
+│   ├── renogy_solar/      # solar controller                      │ (host_test/)
+│   ├── easytouch/         # thermostat                            │
+│   ├── valve_control/     # relay interlock for the dump valves   ┘
+│   ├── ble_host/          # shares one Bluetooth stack between four clients
+│   ├── espnow_link/       # radio link between our devices
+│   ├── board/             # display, touch and CAN start-up per board
+│   ├── ch422g/, ws_io_expander/   # the boards' I/O expanders
+│   ├── bus_survey/        # bus recording and message probe (test builds)
+│   └── ui_common/         # theme and shared widgets
+├── sim/                   # PC simulator; sim/web/ is the browser version
+├── tools/                 # registry check, survey capture, digit font
+├── docs/                  # see below
+└── CLAUDE.md              # working notes: design rules, pinout, hard-won lessons
 ```
 
-**One codebase, many panels.** A panel is just a header in `panels/` defining
-its name, index, and button grid. Adding a third panel is one new header plus
-a build flag — no code changes. Copy `panels/TEMPLATE.h`, claim the next index
-from [`panels/REGISTRY.md`](panels/REGISTRY.md), and run
-`python tools/check_panels.py`. Full procedure:
-[docs/FLASHING.md](docs/FLASHING.md#adding-a-new-panel).
-
-**Updates after installation.** No OTA — it was a test the owner chose not to
-pursue (and the ESP32-S3's WPA2-only Wi-Fi radio couldn't join this WPA3+PMF
-network anyway), so updates are USB-only by design (single-app
-`partitions.csv`, no Wi-Fi/OTA code). See
-[docs/FLASHING.md](docs/FLASHING.md#firmware-updates-after-installation).
+| Document | Covers |
+|---|---|
+| [docs/SYSTEM.md](docs/SYSTEM.md) | architecture diagram, equipment, memory budget |
+| [SECURITY.md](SECURITY.md) | how each connection is protected, known weaknesses, how to report one |
+| [docs/SCREENS.md](docs/SCREENS.md) | every screen and how it behaves |
+| [docs/FLASHING.md](docs/FLASHING.md) | building and flashing each device, version table, keys |
+| [docs/RVC-CUSTOM-DGNS.md](docs/RVC-CUSTOM-DGNS.md) | the gateway's own messages on the bus |
+| [docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md) | dump-valve wiring and safety rules |
+| [docs/EASYTOUCH-THERMOSTAT.md](docs/EASYTOUCH-THERMOSTAT.md) | thermostat Bluetooth protocol |
+| [docs/BUS-SURVEY.md](docs/BUS-SURVEY.md) | what is on this coach's bus, and the test that the G6 ignores our messages |
+| [docs/instance_map.yaml](docs/instance_map.yaml) | every light and its RV-C instance |
 
 ## Toolchain setup
 
-You need **ESP-IDF v5.3+** (developed against v5.5.5). Everything else —
-compiler, CMake, Ninja, Python env — comes from ESP-IDF's own installer.
-Install both targets: `esp32s3` for the panels, `esp32` for the proxy.
+You need **ESP-IDF v5.3 or later** (developed with v5.5.5). Its installer brings the
+compiler, CMake, Ninja and Python environment.
 
 ```powershell
 git clone --branch v5.5.5 --depth 1 --recurse-submodules --shallow-submodules https://github.com/espressif/esp-idf.git C:\esp\esp-idf
-C:\esp\esp-idf\install.ps1 esp32s3,esp32
+C:\esp\esp-idf\install.ps1 esp32s3
 ```
 
 ```bash
 # Linux / macOS
 git clone --branch v5.5.5 --depth 1 --recurse-submodules --shallow-submodules https://github.com/espressif/esp-idf.git ~/esp/esp-idf
-~/esp/esp-idf/install.sh esp32s3,esp32
+~/esp/esp-idf/install.sh esp32s3
 ```
 
-Then **in every new terminal**, activate the environment before using
-`idf.py` — it is deliberately not on your global PATH:
+Add `esp32` to that list only if you want to build the retired proxy.
+
+**In every new terminal**, activate the environment before using `idf.py`:
 
 ```powershell
 . C:\esp\esp-idf\export.ps1     # or: . ~/esp/esp-idf/export.sh
 ```
 
-The [ESP-IDF VS Code extension](https://marketplace.visualstudio.com/items?itemName=espressif.esp-idf-extension)
-wraps the same toolchain and handles the environment for you.
+A **C compiler for your PC** is needed only for the unit tests and the desktop
+simulator. On Windows: `winget install BrechtSanders.WinLibs.POSIX.UCRT`. LVGL and the
+other libraries download on the first build, at the versions in `dependencies.lock`.
 
-A **host C compiler** is needed only for the unit tests and the PC simulator,
-not for firmware — on Windows, `winget install BrechtSanders.WinLibs.POSIX.UCRT`.
-Managed components (LVGL 9.5.0, esp_lvgl_port 2.8.0, esp_lcd_touch_gt911
-1.2.0) download on first build, pinned by `dependencies.lock`.
+## Build and flash
 
-## Build, flash, monitor
-
-Each panel builds into its own directory. **`PANEL` selects which panel's
-buttons and identity are compiled in** — see
-[docs/FLASHING.md](docs/FLASHING.md) for the full per-device procedure.
+Each panel builds into its own directory, and `PANEL` chooses which one:
 
 ```powershell
-idf.py -B build_mid_coach -DPANEL=mid_coach -p COM5 flash monitor
+idf.py -B build_mid_coach "-DPANEL=mid_coach" "-DSDKCONFIG=build_mid_coach/sdkconfig" -p COM5 flash monitor
 ```
 
-The basement proxy is a **separate project** on a different chip, so it
-builds on its own:
+The gateway and the valve node are separate projects:
 
 ```powershell
-idf.py -C proxy -B proxy/build set-target esp32
-idf.py -C proxy -B proxy/build -p COM4 flash monitor
+idf.py -C gateway -B gateway/build -p COM4 flash monitor
 ```
 
-So is the dump-valve node (an ESP32-S3, headless; `valves/sdkconfig` holds its
-real ESP-NOW peer MAC and key, so never regenerate it):
-
 ```powershell
-idf.py -C valves -B valves/build set-target esp32s3
 idf.py -C valves -B valves/build -p COM20 flash monitor
 ```
 
-> ⚠️ Panels that use ESP-NOW or BLE keep real peer MACs and keys in their
-> per-build `sdkconfig`, which is **not** in git. Pass
-> `-D SDKCONFIG=build_<panel>/sdkconfig` on every invocation, and never
-> regenerate that file — see [docs/FLASHING.md](docs/FLASHING.md).
+> ⚠️ Keys, device addresses and passwords live in each build's own `sdkconfig`, which
+> isn't in git. Always pass `-DSDKCONFIG=`, and never regenerate that file.
 
-Verify which firmware a board is running — it prints its identity at boot and
-shows the name in the status bar:
+The status bar shows the panel's name and version, such as `MID COACH v2.04`. Full
+steps for every device: [docs/FLASHING.md](docs/FLASHING.md).
 
-```
-I (312) main: firefly-touch panel 'MID COACH' (index 0, RV-C source addr 0x80)
-```
+Updates are by USB cable only. There is no over-the-air update, by the owner's
+decision.
 
-## PC simulator
+## Simulators
 
-See and click the real UI without flashing anything. It compiles the actual
-`ui.c` and widget code against the same LVGL version the firmware uses, with a
-fake RV-C bus that echoes status frames back.
+**Browser:** live at <https://gauthig.github.io/firefly-touch/>.
+
+To try **your own version**, change a panel in `panels/` and run `python sim/web/build.py`.
+You get one file, `sim/build_web/index.html`, that opens in any browser, needs no internet,
+and doesn't affect the page above. See [sim/web](sim/web/README.md). An unchanged copy to
+keep offline is
+[here](https://github.com/gauthig/firefly-touch/blob/gh-pages/index.html).
+
+**Desktop:** a Windows program built from the same screen code, used for quick layout
+work and for the images in [docs/SCREENS.md](docs/SCREENS.md):
 
 ```powershell
 cd sim
-.\build.ps1 -Run                              # mid_coach
-.\build.ps1 -Panel bedroom_remote -Run
-.\build.ps1 -Panel bedroom_remote -Shot p.bmp -Screen2   # headless capture
+.\build.ps1 -Panel mid_coach -Run
+.\build.ps1 -Panel main_cabinet -Shot out.bmp -Section CLIMATE
 ```
 
-Mouse = touch: click to toggle, click-and-hold to ramp. The window is
-480×800, matching the firmware's logical (post-rotation) resolution. Fake
-tank, battery and shore-power feeds make every state reachable, including a
-pack dropping offline.
-
-Requires a host C compiler (above); SDL2 downloads into `sim/third_party/`
-on first build. Run one `idf.py build` first so `managed_components/` exists.
-
-See [docs/SCREENS.md](docs/SCREENS.md) for what each screen looks like.
+Click is a tap, click and hold is a long press. It needs the C compiler above, SDL2 in
+`sim/third_party/` (the script prints the download if it is missing), and one finished
+`idf.py build` so that LVGL is in `managed_components/`.
 
 ## Tests
 
-Every protocol codec is pure C with no ESP-IDF dependency, so it runs
-natively on your machine — RV-C frames, the JBD battery protocol and bank
-aggregation, and the Power Watchdog decode. CI runs all three.
+The protocol and decision code is plain C, so it runs on a PC. For example:
 
 ```powershell
 cd components/rvc_protocol/host_test
-gcc -Wall -Wextra -Werror -I../include ../rvc_protocol.c test_rvc.c -o test_rvc && ./test_rvc
+gcc -Wall -Wextra -Werror -I../include ../rvc_protocol.c test_rvc.c -o test_rvc
+./test_rvc
 ```
 
-Same pattern in `components/jbd_bms/host_test` and
-`components/hughes_watchdog/host_test` (both need `-lm`). Real captured
-device frames are committed as regression vectors, so a "simplification"
-that breaks a byte offset fails loudly.
+There is a `host_test/` in `bus_survey`, `easytouch`, `espnow_auth`, `firefly_dgn`,
+`hughes_watchdog`, `jbd_bms`, `renogy_solar`, `rvc_protocol`, `valve_control` and
+`main`. The exact command for each is in
+[the CI workflow](.github/workflows/build.yml), which runs them all on every push.
+Messages captured from the real devices are part of the tests.
 
 ## Releases
 
-Pushing a `v*` tag (the project versions as `MAJOR.MINOR`, e.g. `v1.02`) runs the
-full pipeline and publishes a GitHub Release with a zip per panel (app,
-bootloader, partition table, `flash_args`) for flashing via
-[docs/FLASHING.md](docs/FLASHING.md). Zips are named after the **tag**, not each
-panel's own version, so a release can carry unchanged panels under a newer tag —
-check a panel's real version in its status bar or boot log. No OTA and no deploy
-target — these are wall panels updated over USB.
+Pushing a `v*` tag builds everything and publishes a GitHub release with one zip per
+panel. Zips carry the **tag's** version; a panel's own version is in its status bar.
 
-## Bench verification
-
-RV-C instance numbers came from the factory switch legends and **must be
-confirmed on the real bus**. Sniffer mode logs every frame (raw ID, DGN,
-source address, data bytes): `idf.py menuconfig` → *Firefly Touch Panel* →
-*RV-C sniffer mode*.
-
-## Status
-
-Confirmed on the coach: RV-C lighting control against a real G6, tank levels
-from the SeeLevel, the ESP-NOW bridge and remote panel, all three battery
-packs over BLE with the combined bank readout, and the Power Watchdog with
-values matching the unit's own display.
-
-**Dump valves** (2026-10-16): the position-sense circuits read both valves
-correctly, a valve moved with the wall rocker shows on `mid_coach`, and the
-panel opens and closes the real valve. The board's digital inputs turned out to
-be **active-low**, and the internal pull-ups have to be on — see
-[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md). Merged in PR #79.
-
-`main_cabinet` (the 7" side-nav panel) was confirmed on the coach
-2026-08-23: RV-C CAN works on the 7" board's GPIO20/19 pins, the battery
-bank and shore power arrive as ESP-NOW broadcasts from the proxy, Light
-Master on/off behaves as designed, and the display geometry and colours are
-correct. That settled both bring-up unknowns for the non-B board — the RGB
-timings and the EXIO5 USB/CAN mux polarity.
-
-The panel was migrated to the **7B (1024×600)** in issue #66:
-`components/board/board_lcd7b` with the 7B's own RGB timings (from
-Waveshare's official 7B demo), and a larger UI variant gated to that panel
-(`components/ui_common/include/ui_metrics.h`). The 7B is pin-identical to
-the non-B for CAN, touch and the EXIO map; what differs is geometry, the
-RGB porches, the IO expander (a register-addressed "IO_EXTENSION" at 0x24,
-not a CH422G — `components/ws_io_expander`), an extra `EXIO6 = LCD_VDD_EN`
-panel-supply pin, and the pixel clock (16 MHz on the non-B; the 7B panel is
-nominally 30 MHz but this firmware runs it at 21 MHz — the
-`avoid_tearing` + `full_refresh` buffer scheme it needs can't keep ahead of
-a faster scanout). Bench-verified 2026-09-05: boots and renders all four
-sections stably at 1024×600. Coach sign-off (touch alignment, CAN to the
-G6, the 300 s idle-off stage) is still pending.
-
-Known open items, all tracked as `TODO(bench)` in code:
-
-- **The G6's own LIGHT MASTER command**, if it has one. The panel's master
-  is synthesised (sweep the on-lights off; apply a scene for on) because
-  the factory rocker's DGN has never been captured. Worth sniffing the
-  rocker to find out whether a single real frame exists.
-- **Power Watchdog byte offsets** came from public reverse engineering
-  rather than a capture from this unit; the values check out against its
-  display, but the client logs raw packets for confirmation.
-- The rest of the instance map, the SECURITY (patio/hitch) button, and the
-  PANEL LIGHTS (PL1) DGN.
-
-[CLAUDE.md](CLAUDE.md) holds the architecture, DGN tables, pinout and the
-full TODO list. [CHANGELOG.md](CHANGELOG.md) records what's built, what's
-verified, and what is still assumption.
+⚠️ **Use the zips to look at a panel on the bench, not to run a coach.** They are built
+with the public test key, so a released `bedroom_remote` can't talk to a gateway that
+has a real key, and a released `mid_coach` can't reach the valve node. The gateway and
+valve node aren't in the zips. For a coach, build from source with your own key.
 
 ## License
 
-[MIT](LICENSE) — Copyright (c) 2026 Garrett.
+[MIT](LICENSE), Copyright (c) 2026 Garrett.
 
-RV-C is an open standard published by the RV Industry Association. This
-project is not affiliated with or endorsed by Firefly Integrations, Entegra
-Coach, Waveshare, Vatrer, Garnet, or Hughes Autoformers.
+RV-C is an open standard published by the RV Industry Association. This project isn't
+affiliated with or endorsed by Firefly Integrations, Entegra Coach, Waveshare, Vatrer,
+Garnet, Hughes Autoformers, Renogy, Micro-Air or DrainMaster.
 
 > No warranty. This firmware transmits on a live vehicle control bus; you are
 > responsible for verifying it against your own coach before connecting it.
