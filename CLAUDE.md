@@ -952,6 +952,13 @@ accordingly; `partitions.csv` is back to a single `factory` app partition.
 Do not reintroduce Wi-Fi/OTA code without revisiting this decision with the
 project owner first.
 
+## Specialist agents
+
+`gui-ux-expert` and `software-systems-architect` (`.claude/agents/`) are read-only reviewers.
+Start them only when the owner asks, and follow [docs/SPECIALIST-REVIEWS.md](docs/SPECIALIST-REVIEWS.md):
+separate analysis first, then exchange findings, then report agreement **and** remaining
+disagreement. Their advice is not approval: nothing changes until the owner says so.
+
 ## Conventions / decisions
 
 - ESP-IDF style C; 4-space indent; `s_` prefix for file-static state.
