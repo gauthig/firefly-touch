@@ -202,6 +202,24 @@ static esp_err_t lvgl_init(void)
 #endif
     ESP_RETURN_ON_ERROR(lvgl_port_init(&port_cfg), TAG, "lvgl_port_init");
 
+#if defined(BOARD_LVGL_PSRAM_POOL_KB) && BOARD_LVGL_PSRAM_POOL_KB > 0
+    /* A second LVGL heap pool in PSRAM (#119) -- see components/board/
+     * CMakeLists.txt. TLSF only accepts it if CONFIG_LV_MEM_POOL_EXPAND_SIZE
+     * is at least this big, hence the compile-time check. */
+    _Static_assert(LV_MEM_POOL_EXPAND_SIZE >= BOARD_LVGL_PSRAM_POOL_KB * 1024U,
+                   "raise CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES to the PSRAM pool size");
+    {
+        const size_t sz = BOARD_LVGL_PSRAM_POOL_KB * 1024U;
+        void *pool = heap_caps_malloc(sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        ESP_RETURN_ON_FALSE(pool != NULL, ESP_ERR_NO_MEM, TAG, "LVGL PSRAM pool");
+        lvgl_port_lock(0);
+        const lv_mem_pool_t added = lv_mem_add_pool(pool, sz);
+        lvgl_port_unlock();
+        ESP_RETURN_ON_FALSE(added != NULL, ESP_FAIL, TAG, "lv_mem_add_pool refused");
+        ESP_LOGI(TAG, "LVGL heap: +%u KiB pool in PSRAM", (unsigned)BOARD_LVGL_PSRAM_POOL_KB);
+    }
+#endif
+
     const lvgl_port_display_cfg_t disp_cfg = {
         .panel_handle = s_lcd_panel,
         .buffer_size = BOARD_LCD_H_RES * BOARD_LCD_V_RES,

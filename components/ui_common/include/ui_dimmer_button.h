@@ -136,6 +136,21 @@ void ui_dimmer_button_update_master(lv_obj_t *btn, bool any_light_on);
  */
 void ui_dimmer_button_set_active(lv_obj_t *btn, bool active);
 
+/* Plan screens (#119): draw this button as a light fixture -- `shape` is a
+ * plan_shape_t (DOT / BAR / DIAMOND; CARD leaves it a normal button). Amber
+ * when on, navy when off, still driven only by status frames. */
+void ui_dimmer_button_set_fixture(lv_obj_t *btn, uint8_t shape);
+
+/* Dashboard tiles (#119): fixed background/text colours instead of the
+ * card on/off pair. For nav buttons, which have no on state to show. */
+void ui_dimmer_button_set_tile_colors(lv_obj_t *btn, lv_color_t bg, lv_color_t fg);
+
+/* PANEL_BTN_TANK_LEVEL: colour the water (see ui_tank_wave_set_color). */
+void ui_dimmer_button_tank_color(lv_obj_t *btn, lv_color_t base, bool warn_levels);
+
+/* The def a button was created from (NULL if it is not one of ours). */
+const panel_btn_def_t *ui_dimmer_button_get_def(lv_obj_t *btn);
+
 /*
  * Feed a position update to a PANEL_BTN_VALVE widget matching `valve` (0 =
  * grey, 1 = black). No-op for any other button type or a non-matching

@@ -92,7 +92,7 @@ shared RV-C CAN bus, where every node is a peer.
 |---|---|---|---|
 | **`mid_coach`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, tank levels, battery bank (with solar) and shore power. Also the ESP-NOW bridge and the tank-telemetry producer. | RV-C CAN, ESP-NOW (unicast + broadcast) |
 | **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, battery bank (with the solar readout stacked beneath it), shore power — the latter three entirely from broadcasts. **No CAN wiring, no BLE.** | ESP-NOW |
-| **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Climate, lights, tanks, power and solar on a side-nav rail. Landscape, larger UI variant. | RV-C CAN, ESP-NOW (broadcast + thermostat commands) |
+| **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard (tanks, battery, shore, solar, climate) with colour tiles to climate, power, solar, tanks, and floor-plan inside / outside lights (#119). Landscape, larger UI variant. | RV-C CAN only (gateway DGNs, `0FFCA` thermostat commands) |
 | **`hvac_panel`** | Waveshare ESP32-S3-Touch-LCD-4.3B | 5-screen launcher: menu → Thermostat / Power / Batteries / Tanks. Holds the coach's only EasyTouch BLE link and is the **thermostat bridge**. **No CAN.** | BLE (EasyTouch), ESP-NOW (thermostat commands in, zone telemetry out) |
 | **Bluetooth proxy basement** | ESP32-D0WD-V3 (classic ESP32, 4 MB, no PSRAM) | Headless. Holds every BLE link in the coach and re-broadcasts what it reads. | BLE (5 links), ESP-NOW broadcast |
 | **`valve_node`** *(hardware-verified 2026-10-16)* | Waveshare ESP32-S3-ETH-8DI-8RO | Headless. Drives the two DrainMaster dump valves and reports their position **from the reed sense circuits**, so a valve moved with the wall rocker shows on the panel too. **No BLE, no CAN, no Ethernet.** Relay interlock and an independent 2 s watchdog; CLOSE is closed-loop on the sensor, OPEN is a timed 1 s drive. Commanded by `mid_coach` over encrypted unicast ESP-NOW (issue #64). The DI inputs are active-low and need the internal pull-ups on. | ESP-NOW unicast |
@@ -222,6 +222,7 @@ failed allocation instead of failing cleanly.
 |---|---|---|---|
 | `main_cabinet` (non-B 7") | 128 KiB | 87,848 B (hardware) | ~43 KiB |
 | `main_cabinet` (7B, #66) | 128 KiB | ~77,500 B (simulator, `LV_STDLIB_BUILTIN` 128 KiB) — flat across 12 nav cycles, no leak | ~50 KiB |
+| `main_cabinet` (7B, v1.02, #119) | 128 KiB internal + **192 KiB PSRAM** | ~205,000 B (simulator, both pools) — flat across repeated navigation | ~115 KiB |
 | `mid_coach` | 128 KiB | 86,152 B | ~44 KiB |
 | `bedroom_remote` | 128 KiB | 66,088 B | ~65 KiB |
 | `hvac_panel` | **108 KiB** + 24 KiB expand | ~80,000 B (simulator, allocator matched) | ~28 KiB |

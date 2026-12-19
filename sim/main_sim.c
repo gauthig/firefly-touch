@@ -176,8 +176,11 @@ static lv_obj_t *find_button_labeled(lv_obj_t *obj, const char *text)
     uint32_t n = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t *child = lv_obj_get_child(obj, i);
+        /* Clickable parents only: main_cabinet's dashboard has card titles
+         * ("TANKS", "CLIMATE") that read the same as its tiles. */
         if (lv_obj_check_type(child, &lv_label_class) &&
-            strcmp(lv_label_get_text(child), text) == 0) {
+            strcmp(lv_label_get_text(child), text) == 0 &&
+            lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE)) {
             return obj;
         }
         lv_obj_t *found = find_button_labeled(child, text);
