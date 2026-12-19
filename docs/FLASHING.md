@@ -66,8 +66,8 @@ machine setup* below.
 
 | Device | Board | Last validated | Recommended | Notes |
 |---|---|---|---|---|
-| `mid_coach` ("MID COACH") | 4.3B | **v1.03** (2026-12-18) | **v2.06** | ⬆️ Due, **next**: new screens, single valve button, first-hold dimming fix, offline states (#133), network recovery (#134), valves through the gateway and no Wi-Fi ([#124](https://github.com/gauthig/firefly-touch/issues/124)). After this its valves read NO STATUS until the valve node is flashed |
-| `bedroom_remote` ("BEDROOM") | 4.3B | **v1.02** (2026-12-18) | **v2.05** | ⬆️ Due: new screens, all-lights button, power screen, NO CONNECTION (#133), open-valve warning (#124). Needs the coach's network key in its sdkconfig |
+| `mid_coach` ("MID COACH") | 4.3B | **v2.07** (2026-12-19) | **v2.07** | ✅ Confirmed on the coach. Its valves read NO STATUS until the valve node is flashed |
+| `bedroom_remote` ("BEDROOM") | 4.3B | **v1.02** (2026-12-18) | **v2.05** | ⬆️ Due, **next**: new screens, all-lights button, power screen, NO CONNECTION (#133), open-valve warning (#124). Needs the coach's network key in its sdkconfig |
 | `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v1.02** (2026-12-18) | **v2.05** | ⬆️ Due: new climate, power and solar screens, valve buttons. Flash through the **UART** port |
 | Stool-room gateway | S3-RS485-CAN | **v2.04** (2026-12-19) | **v2.04** | ✅ Clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors. v2.03 was confirmed from all three panels the same day; v2.04 adds the valve relay, not yet used by a valve node. Own version in `gateway/main/gw_publish.h` |
 | Dump-valve node | S3-ETH-8DI-8RO | 2026-10-16 | *unversioned* | ⬆️ Due, **last**, at the bay: the 50-day clock fault (#131) and signed messages from the gateway (#124). Until then, power-cycle it about once a month |

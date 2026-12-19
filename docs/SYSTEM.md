@@ -209,7 +209,7 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 | Device | App image | Free |
 |---|---|---|
 | `main_cabinet` v2.05 | 964,224 B (0.92 MiB) | 77 % |
-| `mid_coach` v2.06 | 916,768 B (0.87 MiB) | 78 % |
+| `mid_coach` v2.07 | 916,768 B (0.87 MiB) | 78 % |
 | `bedroom_remote` v2.05 | 1,467,200 B (1.40 MiB) | 65 % |
 | `gateway` v2.04 | 1,151,824 B (1.10 MiB) | 73 % |
 | valve node | 765,648 B (0.73 MiB) | 76 % of 3 MiB |
@@ -224,7 +224,7 @@ these are the last measured versions; capture them again when v2 goes on.
 
 | Device | Internal RAM free | PSRAM free | Measured |
 |---|---|---|---|
-| `mid_coach` | 133,803 B | 3,305,676 B | v1.02, 2026-10-16 |
+| `mid_coach` | 183,011 B | 3,678,100 B | v2.07, 2026-12-19 |
 | `bedroom_remote` | 143,247 B | 3,348,688 B | v1.01, 2026-10-17 |
 | `main_cabinet` | about 158 KB | not recorded | v1.02, 2026-12-18 |
 | `gateway` | 109,459 B, lowest 76,520 B | 8,288,252 B | v2.04, 90 s after start with 6 links, 2026-12-19 |

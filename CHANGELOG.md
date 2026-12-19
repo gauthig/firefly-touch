@@ -5,11 +5,11 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
-⚠️ Built and checked with host tests and the simulator. Only the gateway has run on the coach so far.
+⚠️ Built and checked with host tests and the simulator. Only the gateway and `mid_coach` have run on the coach so far.
 
 | Device | Version |
 |---|---|
-| `mid_coach` | v2.06 |
+| `mid_coach` | v2.07 |
 | `bedroom_remote` | v2.05 |
 | `main_cabinet` | v2.05 |
 | Gateway | v2.04 |
@@ -28,6 +28,8 @@ Notable changes to firefly-touch. Format follows
 
 ### Fixed
 
+- **Living-room ceiling came on dim** (`mid_coach`, `main_cabinet`). CEILING drives 26 and 27 again, and SINK only 34.
+  v2.00 had moved 27 to SINK, so the ceiling ran on half its circuits and dimmed when the sink was turned off.
 - **The valve node could refuse every command after 49.7 days of uptime** (#131). Its timing no longer wraps.
 - **CLOSE works right after OPEN.** The 3-second wait between drives no longer holds it back.
 - **The valve cut-off timer** starts before the motor does and keeps trying until the relays confirm they are off.

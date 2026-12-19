@@ -22,7 +22,7 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 6   /* 1.01: GREY/BLACK valve controls driven by the valve node's sensors (#64)
+#define PANEL_VERSION_MINOR 7   /* 1.01: GREY/BLACK valve controls driven by the valve node's sensors (#64)
                                  * 1.02: valve tap is a strict toggle on the sensed state
                                  * 1.03: battery/shore/solar from the gateway's DGNs on CAN (#115)
                                  * 1.04: tab bar, all-coach light master, new tanks and power screens (#122)
@@ -44,12 +44,12 @@
  * the same button on every panel. */
 static const panel_btn_def_t PANEL_BUTTONS[] = {
     { .label = "CENTER", .label_alt = "spots", .type = PANEL_BTN_DIMMER, .instances = {25}, .instance_count = 1 },
-    { .label = "CEILING", .label_alt = "living room", .type = PANEL_BTN_DIMMER, .instances = {26}, .instance_count = 1 },
+    { .label = "CEILING", .label_alt = "living room", .type = PANEL_BTN_DIMMER, .instances = {26, 27}, .instance_count = 2 },
     { .label = "THEATER", .label_alt = "ceiling", .type = PANEL_BTN_DIMMER, .instances = {30}, .instance_count = 1 },
     { .label = "SOFA", .label_alt = "ceiling", .type = PANEL_BTN_DIMMER, .instances = {31}, .instance_count = 1 },
     { .label = "SEATS", .label_alt = "theater", .type = PANEL_BTN_DIMMER, .instances = {32}, .instance_count = 1 },
     { .label = "DINETTE", .type = PANEL_BTN_DIMMER, .instances = {33}, .instance_count = 1 },
-    { .label = "SINK", .label_alt = "and counter", .type = PANEL_BTN_DIMMER, .instances = {34, 27}, .instance_count = 2 },
+    { .label = "SINK", .label_alt = "and counter", .type = PANEL_BTN_DIMMER, .instances = {34}, .instance_count = 1 },
     { .label = "MIDSHIP", .type = PANEL_BTN_DIMMER, .instances = {35}, .instance_count = 1 },
 };
 

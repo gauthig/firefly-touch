@@ -170,20 +170,20 @@ static const panel_btn_def_t PANEL_BUTTONS_5[] = {
  *
  * PANEL_PLAN_LIGHTS: the inside lights are labelled by number -- the label
  * is what shows on each fixture -- with the full name beside each. Owner-
- * confirmed 2026-12-18: 26 alone is the ceiling diamond pair, and 27 is the
- * counter accent, so it rides with Sink/Counter. Side Ceiling is two lights:
+ * confirmed on the coach 2026-12-19: the ceiling diamond pair needs 26 AND 27
+ * (26 alone is dim), and 27 also lights the counter accent. Side Ceiling is two lights:
  * theater seats 30, sofa 31. Rear Bath Ceiling is 13 and 14 together, as
  * the wall switch drives them; Bathroom Accent (16) sits on the driver-side wall.
  */
 static const panel_btn_def_t PANEL_PLAN_LIGHTS[] = {
     { .label = "1", .type = PANEL_BTN_DIMMER, .instances = {24}, .instance_count = 1 },   /* Entry -- bar across the cab */
     { .label = "2", .type = PANEL_BTN_DIMMER, .instances = {25}, .instance_count = 1 },   /* Center Spots -- 4 spots, one switch */
-    { .label = "3", .type = PANEL_BTN_DIMMER, .instances = {26}, .instance_count = 1 },   /* Ceiling -- the two stretched diamonds */
+    { .label = "3", .type = PANEL_BTN_DIMMER, .instances = {26, 27}, .instance_count = 2 },   /* Ceiling -- the two stretched diamonds */
     { .label = "4", .type = PANEL_BTN_DIMMER, .instances = {30}, .instance_count = 1 },   /* Side Ceiling, theater seats */
     { .label = "5", .type = PANEL_BTN_DIMMER, .instances = {31}, .instance_count = 1 },   /* Side Ceiling, sofa */
     { .label = "6", .type = PANEL_BTN_DIMMER, .instances = {32}, .instance_count = 1 },   /* Theater Seating Lights */
     { .label = "7", .type = PANEL_BTN_DIMMER, .instances = {33}, .instance_count = 1 },   /* Dinette */
-    { .label = "8", .type = PANEL_BTN_DIMMER, .instances = {34, 27}, .instance_count = 2 },   /* Sink / Counter + counter accent (27) */
+    { .label = "8", .type = PANEL_BTN_DIMMER, .instances = {34}, .instance_count = 1 },   /* Sink / Counter */
     { .label = "9", .type = PANEL_BTN_DIMMER, .instances = {35}, .instance_count = 1 },   /* Midship / Hall */
     { .label = "10", .type = PANEL_BTN_DIMMER, .instances = {22}, .instance_count = 1 },   /* Stool Room */
     { .label = "11", .type = PANEL_BTN_DIMMER, .instances = {17}, .instance_count = 1 },   /* Bedroom Ceiling -- 8 spots, one switch */

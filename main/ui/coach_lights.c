@@ -9,12 +9,12 @@
 static const uint8_t k_lights[][2] = {
     { 24 },       /* entry */
     { 25 },       /* center spots */
-    { 26 },       /* ceiling diamonds */
+    { 26, 27 },   /* ceiling diamonds (27 also lights the counter accent) */
     { 30 },       /* side ceiling, theater seats */
     { 31 },       /* side ceiling, sofa */
     { 32 },       /* theater seating */
     { 33 },       /* dinette */
-    { 34, 27 },   /* sink / counter */
+    { 34 },       /* sink / counter */
     { 35 },       /* midship */
     { 22 },       /* stool room */
     { 17 },       /* bedroom ceiling */
