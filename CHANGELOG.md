@@ -5,7 +5,7 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
-⚠️ Built and checked with host tests and the simulator. Only the gateway and `mid_coach` have run on the coach so far.
+⚠️ Built and checked with host tests and the simulator. The gateway, `mid_coach` and `bedroom_remote` have run on the coach.
 
 | Device | Version |
 |---|---|

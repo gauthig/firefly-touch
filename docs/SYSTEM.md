@@ -225,7 +225,7 @@ these are the last measured versions; capture them again when v2 goes on.
 | Device | Internal RAM free | PSRAM free | Measured |
 |---|---|---|---|
 | `mid_coach` | 183,011 B | 3,678,100 B | v2.07, 2026-12-19 |
-| `bedroom_remote` | 143,247 B | 3,348,688 B | v1.01, 2026-10-17 |
+| `bedroom_remote` | 142,455 B | 3,126,440 B | v2.05, 2026-12-19 |
 | `main_cabinet` | about 158 KB | not recorded | v1.02, 2026-12-18 |
 | `gateway` | 109,459 B, lowest 76,520 B | 8,288,252 B | v2.04, 90 s after start with 6 links, 2026-12-19 |
 
