@@ -82,7 +82,24 @@ typedef struct {
     lv_obj_t *shore_panel;    /* PANEL_BTN_SHORE_POWER only: L1/L2 readout */
     lv_obj_t *solar_panel;    /* PANEL_BTN_SOLAR only: MPPT readout */
     lv_obj_t *thermostat;     /* PANEL_BTN_THERMOSTAT only: EasyTouch zones */
+
+    /* Plan-screen fixture look (#119): 0 = an ordinary card, else
+     * 1 + plan_shape_t. Only the colours/shape change; the tap, ramp,
+     * confirm and status paths are the same code as a grid button. */
+    uint8_t fixture;
+    /* Dashboard tile colours (#119), used instead of CARD/CARD_ON. */
+    bool       tile;
+    lv_color_t tile_bg;
+    lv_color_t tile_fg;
 } btn_ctx_t;
+
+/* Fixture palette: lit = warm amber, dark = the plan's navy. */
+#define FIX_ON_BG      lv_color_hex(0xffd27a)
+#define FIX_ON_BORDER  lv_color_hex(0xffb020)
+#define FIX_ON_TEXT    lv_color_hex(0x2a1a00)
+#define FIX_OFF_BG     lv_color_hex(0x26305a)
+#define FIX_OFF_BORDER lv_color_hex(0x55608f)
+#define FIX_OFF_TEXT   lv_color_hex(0xc7cee8)
 
 static bool any_on(const btn_ctx_t *ctx)
 {
@@ -170,6 +187,25 @@ static void refresh_visuals(btn_ctx_t *ctx)
     }
 
     const bool on = visual_on(ctx);
+
+    if (ctx->fixture != 0) {
+        /* A diamond draws itself (fixture_draw_cb) from these same style
+         * values, so setting them is enough for every shape. */
+        lv_obj_set_style_bg_color(ctx->btn, on ? FIX_ON_BG : FIX_OFF_BG, LV_PART_MAIN);
+        lv_obj_set_style_border_color(ctx->btn, on ? FIX_ON_BORDER : FIX_OFF_BORDER, LV_PART_MAIN);
+        lv_obj_set_style_text_color(ctx->name, on ? FIX_ON_TEXT : FIX_OFF_TEXT, 0);
+        if (ctx->fixture != 1 + PLAN_SHAPE_DIAMOND) {
+            lv_obj_set_style_shadow_width(ctx->btn, on ? 14 : 0, LV_PART_MAIN);
+        }
+        lv_obj_invalidate(ctx->btn);
+        return;
+    }
+
+    if (ctx->tile) {
+        lv_obj_set_style_bg_color(ctx->btn, ctx->tile_bg, LV_PART_MAIN);
+        lv_obj_set_style_text_color(ctx->name, ctx->tile_fg, 0);
+        return;
+    }
 
     if (ctx->def->type == PANEL_BTN_LOCAL_TOGGLE) {
         /* The caption IS the state readout ("GREY CLOSED" / "GREY OPEN"),
@@ -768,4 +804,121 @@ void ui_dimmer_button_update_valve(lv_obj_t *btn, uint8_t valve,
         ctx->valve_armed = false;
     }
     refresh_visuals(ctx);
+}
+
+/* ------------------------------------------------ plan / dashboard looks -- */
+
+/*
+ * The diamond fixture: a stretched hexagon, drawn by hand because LVGL has
+ * no polygon object. The button's own background and border are made
+ * transparent and this paints both from the style values refresh_visuals()
+ * sets, so the fixture still lights and dims with the status frames like
+ * any other button.
+ */
+static void hex_fill(lv_layer_t *layer, const lv_area_t *a, int32_t k, lv_color_t c)
+{
+    const int32_t x1 = a->x1, x2 = a->x2, y1 = a->y1, y2 = a->y2;
+    const int32_t ym = (y1 + y2) / 2;
+
+    lv_draw_rect_dsc_t rd;
+    lv_draw_rect_dsc_init(&rd);
+    rd.bg_color = c;
+    rd.bg_opa = LV_OPA_COVER;
+    rd.radius = 0;
+    lv_area_t mid = { x1 + k, y1, x2 - k, y2 };
+    lv_draw_rect(layer, &rd, &mid);
+
+    lv_draw_triangle_dsc_t td;
+    lv_draw_triangle_dsc_init(&td);
+    td.color = c;
+    td.opa = LV_OPA_COVER;
+    td.p[0].x = x1;         td.p[0].y = ym;
+    td.p[1].x = x1 + k;     td.p[1].y = y1;
+    td.p[2].x = x1 + k;     td.p[2].y = y2;
+    lv_draw_triangle(layer, &td);
+    td.p[0].x = x2;         td.p[0].y = ym;
+    td.p[1].x = x2 - k;     td.p[1].y = y1;
+    td.p[2].x = x2 - k;     td.p[2].y = y2;
+    lv_draw_triangle(layer, &td);
+}
+
+static void fixture_draw_cb(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target_obj(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    const int32_t h = lv_area_get_height(&a);
+    const int32_t k = h / 2;
+    const int32_t bw = 3;
+
+    hex_fill(layer, &a, k, lv_obj_get_style_border_color(obj, LV_PART_MAIN));
+    lv_area_t in = { a.x1 + bw + 1, a.y1 + bw, a.x2 - bw - 1, a.y2 - bw };
+    hex_fill(layer, &in, (lv_area_get_height(&in)) / 2,
+             lv_obj_get_style_bg_color(obj, LV_PART_MAIN));
+}
+
+void ui_dimmer_button_set_fixture(lv_obj_t *btn, uint8_t shape)
+{
+    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
+    if (ctx == NULL || shape == PLAN_SHAPE_CARD) {
+        return;
+    }
+    ctx->fixture = (uint8_t)(1 + shape);
+
+    if (ctx->bar != NULL) {
+        /* The fixture IS the brightness indicator; a bar won't fit in a dot. */
+        lv_obj_delete(ctx->bar);
+        ctx->bar = NULL;
+    }
+    lv_obj_set_style_pad_all(btn, 0, 0);
+    lv_obj_set_style_pad_row(btn, 0, 0);
+    lv_obj_set_style_text_font(ctx->name, &lv_font_montserrat_16, 0);
+    lv_obj_set_width(ctx->name, LV_SIZE_CONTENT);
+    lv_obj_set_style_shadow_color(btn, FIX_ON_BORDER, LV_PART_MAIN);
+    lv_obj_set_style_shadow_opa(btn, LV_OPA_70, LV_PART_MAIN);
+    lv_obj_set_style_shadow_spread(btn, 1, LV_PART_MAIN);
+    /* Small targets: give the finger a margin beyond the drawn shape. */
+    lv_obj_set_ext_click_area(btn, 10);
+
+    if (shape == PLAN_SHAPE_DIAMOND) {
+        lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(btn, 0, LV_PART_MAIN);
+        lv_obj_set_style_radius(btn, 0, LV_PART_MAIN);
+        /* Pressed feedback would otherwise paint a rectangle behind it. */
+        lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_STATE_PRESSED);
+        lv_obj_add_event_cb(btn, fixture_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+        lv_obj_move_foreground(ctx->name);
+    } else {
+        lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_border_width(btn, 3, LV_PART_MAIN);
+    }
+    refresh_visuals(ctx);
+}
+
+void ui_dimmer_button_set_tile_colors(lv_obj_t *btn, lv_color_t bg, lv_color_t fg)
+{
+    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->tile = true;
+    ctx->tile_bg = bg;
+    ctx->tile_fg = fg;
+    refresh_visuals(ctx);
+}
+
+void ui_dimmer_button_tank_color(lv_obj_t *btn, lv_color_t base, bool warn_levels)
+{
+    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
+    if (ctx == NULL || ctx->tank_wave == NULL) {
+        return;
+    }
+    ui_tank_wave_set_color(ctx->tank_wave, base, warn_levels);
+}
+
+const panel_btn_def_t *ui_dimmer_button_get_def(lv_obj_t *btn)
+{
+    const btn_ctx_t *ctx = lv_obj_get_user_data(btn);
+    return ctx != NULL ? ctx->def : NULL;
 }

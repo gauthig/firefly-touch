@@ -120,6 +120,45 @@ typedef struct {
     const char      *label_alt;
 } panel_btn_def_t;
 
+/*
+ * Plan screens (#119, main_cabinet): a picture of the coach with the lights
+ * placed where they physically are. A plan screen is pure data in the panel
+ * header -- a backdrop of plain rectangles and labels, then the tappable
+ * items -- and main/ui/ui_plan.c lays it out. Coordinates are pixels inside
+ * the content pane (below the status bar).
+ *
+ * Every item is an ordinary ui_dimmer_button bound to one panel_btn_def_t,
+ * so tap-to-toggle, hold-to-ramp, the confirm/resend timer and the
+ * status-driven display all behave exactly as on a grid button. Several
+ * items can point at the same def: that is how one light with fixtures in
+ * three places shows up three times and switches as one.
+ */
+typedef enum {
+    PLAN_SHAPE_CARD = 0,  /* a normal labelled button (outside lights, nav)   */
+    PLAN_SHAPE_DOT,       /* round spot fixture, shows the light's number      */
+    PLAN_SHAPE_BAR,       /* strip / pair of fixtures, pill-shaped             */
+    PLAN_SHAPE_DIAMOND,   /* the stretched hexagonal ceiling fixture           */
+} plan_shape_t;
+
+typedef struct {
+    uint8_t  screen;      /* which plan screen (0, 1, ...)                    */
+    uint8_t  light;       /* index into the panel's PANEL_PLAN_LIGHTS[]       */
+    uint8_t  shape;       /* plan_shape_t                                      */
+    int16_t  x, y, w, h;  /* bounding box, pane pixels                        */
+} panel_plan_item_t;
+
+typedef struct {
+    uint8_t     screen;
+    int16_t     x, y, w, h;
+    uint32_t    fill;        /* 0xRRGGBB                                       */
+    uint8_t     fill_opa;    /* 0 = no fill                                    */
+    uint32_t    border;      /* 0xRRGGBB                                       */
+    uint8_t     border_w;    /* 0 = no border                                  */
+    uint8_t     radius;
+    const char *text;        /* optional, centred                              */
+    uint32_t    text_color;
+} panel_plan_rect_t;
+
 #ifdef __cplusplus
 }
 #endif

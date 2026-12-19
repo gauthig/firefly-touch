@@ -38,6 +38,8 @@ add_executable(sim
     main_sim.c
     sim_stubs.c
     ${REPO}/main/ui/ui.c
+    ${REPO}/main/ui/ui_dashboard.c
+    ${REPO}/main/ui/ui_plan.c
     ${REPO}/components/ui_common/ui_theme.c
     ${REPO}/components/ui_common/ui_dimmer_button.c
     ${REPO}/components/ui_common/ui_tank_wave.c

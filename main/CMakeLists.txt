@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "main.c" "twai_tasks.c" "state_manager.c" "bridge_tx.c" "ui/ui.c"
+    SRCS "main.c" "twai_tasks.c" "state_manager.c" "bridge_tx.c" "ui/ui.c" "ui/ui_dashboard.c" "ui/ui_plan.c"
          "bus_survey_task.c" "dgn_rx.c" "dgn_convert.c"
     INCLUDE_DIRS "." "ui" "${CMAKE_SOURCE_DIR}/panels"
     REQUIRES rvc_protocol board ui_common espnow_link jbd_bms easytouch driver

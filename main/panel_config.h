@@ -305,6 +305,32 @@ straight onto the bus."
 #endif
 
 /*
+ * PANEL_HAS_HOME_DASHBOARD 1 (#119, main_cabinet) = screen 0 is a dashboard
+ * (main/ui/ui_dashboard.c): tanks, battery, shore, solar and the thermostat
+ * zones at a glance, with PANEL_BUTTONS[] as the row of colour tiles along
+ * its bottom. Every other screen gets a HOME button in the status bar. It
+ * replaces the nav rail, so the two are exclusive.
+ *
+ * PANEL_PLAN_SCREEN_COUNT N = N extra screens drawn from the panel's
+ * PANEL_PLAN_RECTS[] / PANEL_PLAN_ITEMS[] / PANEL_PLAN_LIGHTS[] (see
+ * panel_def.h and main/ui/ui_plan.c). They come after PANEL_BUTTONS_5's
+ * screen, so with all five button screens the first plan screen is 5.
+ */
+#ifndef PANEL_HAS_HOME_DASHBOARD
+#define PANEL_HAS_HOME_DASHBOARD 0
+#endif
+#ifndef PANEL_PLAN_SCREEN_COUNT
+#define PANEL_PLAN_SCREEN_COUNT 0
+#endif
+
+#if PANEL_HAS_HOME_DASHBOARD && PANEL_HAS_NAV_RAIL
+#error "PANEL_HAS_HOME_DASHBOARD replaces the nav rail; set only one"
+#endif
+#if (PANEL_HAS_HOME_DASHBOARD || PANEL_PLAN_SCREEN_COUNT > 0) && !PANEL_HAS_SCREEN_5
+#error "the dashboard / plan screens are laid out for a panel with all five button screens"
+#endif
+
+/*
  * Screen shown at boot, and returned to when the backlight idles off. 0 is
  * the main button grid. A rail panel typically wants a different one — the
  * grid is just one section among several, not the home screen.

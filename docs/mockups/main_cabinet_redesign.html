@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>main_cabinet redesign mockups (1024x600)</title>
+<style>
+  :root{
+    --bg:#0a0f1e; --bar:#111830; --card:#18213d; --card2:#1f2a4d; --text:#eef2ff; --dim:#8b95b8;
+    --amber:#ffb020; --lights:#f59e0b; --ext:#6366f1; --climate:#a855f7; --power:#22c55e;
+    --solar:#facc15; --tanks:#06b6d4; --scenes:#ec4899; --settings:#64748b;
+    --fresh:#38bdf8; --grey:#94a3b8; --black:#a0673f; --ok:#22c55e; --warn:#f97316; --err:#ef4444;
+  }
+  *{box-sizing:border-box} body{margin:0;background:#202536;font-family:Segoe UI,Roboto,Arial,sans-serif;color:var(--text)}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;padding:12px 16px;background:#151a28;position:sticky;top:0;z-index:5}
+  .tabs button{background:#2a3150;color:#dfe4ff;border:0;border-radius:6px;padding:8px 12px;font-size:13px;cursor:pointer}
+  .tabs button.on{background:#ffb020;color:#1a1300;font-weight:700}
+  .wrap{padding:18px 16px}
+  .note{max-width:1024px;color:#c9cfe6;font-size:13px;line-height:1.45;margin:10px 0 24px}
+  .screen{width:1024px;height:600px;background:var(--bg);position:relative;overflow:hidden;border-radius:6px;box-shadow:0 0 0 10px #050608,0 12px 40px #000}
+  .mock{display:none}.mock.on{display:block}
+  /* top bar */
+  .top{height:56px;background:var(--bar);display:flex;align-items:center;padding:0 14px;gap:14px}
+  .home{width:44px;height:40px;border-radius:10px;background:#26305a;display:grid;place-items:center}
+  .title{font-size:22px;font-weight:700;letter-spacing:1px}
+  .chips{margin-left:auto;display:flex;gap:8px}
+  .chip{background:#1c2547;border-radius:16px;padding:6px 12px;font-size:14px;display:flex;gap:6px;align-items:center}
+  .dot{width:9px;height:9px;border-radius:50%}
+  svg.i{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  /* tiles */
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:16px;height:544px}
+  .tile{border-radius:18px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;color:#0b0b14;cursor:pointer}
+  .tile svg.i{width:58px;height:58px;stroke-width:2.2}
+  .tile .n{font-size:26px;font-weight:800;letter-spacing:.5px}
+  .tile .s{font-size:16px;font-weight:600;opacity:.8}
+  /* generic button */
+  .btn{background:var(--card);border-radius:12px;display:flex;flex-direction:column;justify-content:center;padding:0 12px;cursor:pointer;position:relative;overflow:hidden;font-weight:600;font-size:15px;color:#c7cee8;user-select:none}
+  .btn.lit{background:#ffd27a;color:#2a1a00}
+  .btn .lvl{position:absolute;left:0;bottom:0;height:5px;background:var(--amber)}
+  .btn.lit .lvl{background:#b86b00}
+  .btn small{font-weight:500;font-size:12px;opacity:.75}
+  .pill{border-radius:22px;padding:10px 18px;font-weight:700;font-size:15px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+</style>
+</head>
+<body>
+<div class="tabs" id="tabs"></div>
+<div class="wrap" id="wrap">
+
+
+
+<!-- ============ 2. HOME: DASHBOARD ============ -->
+<section class="mock" data-name="Home — dashboard">
+<div class="screen">
+  <div class="top">
+    <div class="title">MAIN CABINET</div>
+    <div class="chips"><div class="chip"><span class="dot" style="background:var(--ok)"></span>All systems OK</div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:300px 1fr 280px;gap:12px;padding:12px;height:424px">
+    <!-- tanks -->
+    <div style="background:var(--card);border-radius:16px;padding:12px">
+      <div style="font-weight:700;color:var(--tanks);margin-bottom:8px">TANKS</div>
+      <div style="display:flex;gap:14px;justify-content:center;height:320px;align-items:flex-end" class="minitanks"></div>
+    </div>
+    <!-- power -->
+    <div style="background:var(--card);border-radius:16px;padding:14px;display:grid;grid-template-columns:200px 1fr;gap:10px">
+      <div style="display:grid;place-items:center">
+        <svg viewBox="0 0 120 120" width="190"><circle cx="60" cy="60" r="50" stroke="#25304f" stroke-width="12" fill="none"/>
+          <circle cx="60" cy="60" r="50" stroke="var(--power)" stroke-width="12" fill="none" stroke-dasharray="273 314" transform="rotate(-90 60 60)" stroke-linecap="round"/>
+          <text x="60" y="58" text-anchor="middle" fill="#fff" font-size="26" font-weight="800">87%</text>
+          <text x="60" y="78" text-anchor="middle" fill="#8b95b8" font-size="11">BATTERY 3 of 3</text></svg>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px;justify-content:center">
+        <div style="background:var(--card2);border-radius:12px;padding:10px 14px"><div style="color:var(--dim);font-size:13px">BANK</div><div style="font-size:19px;font-weight:700">52.8 V · +18 A</div><div style="color:var(--power);font-size:13px">Full in 2h 10m</div></div>
+        <div style="background:var(--card2);border-radius:12px;padding:10px 14px"><div style="color:var(--dim);font-size:13px">SHORE · 50 A</div><div style="font-size:19px;font-weight:700">121 V · 14 / 9 A</div></div>
+        <div style="background:var(--card2);border-radius:12px;padding:10px 14px"><div style="color:var(--dim);font-size:13px">SOLAR</div><div style="font-size:22px;font-weight:700;color:var(--solar)">412 W</div></div>
+      </div>
+    </div>
+    <!-- climate -->
+    <div style="background:var(--card);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px">
+      <div style="font-weight:700;color:var(--climate)">CLIMATE</div>
+      <div class="zone"></div>
+    </div>
+  </div>
+  <div style="display:grid;grid-template-columns:200px repeat(5,1fr);gap:10px;padding:0 12px">
+    <div class="pill" style="background:#ffd27a;color:#2a1a00;justify-content:center;border-radius:14px;height:96px;flex-direction:column;font-size:18px">💡 ALL LIGHTS<small style="font-weight:600;font-size:12px">tap = OFF (6 on)</small></div>
+    <div class="tile" style="background:var(--lights);height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg><div class="n" style="font-size:19px">LIGHTS</div></div>
+    <div class="tile" style="background:var(--ext);color:#fff;height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><path d="M3 18h18M5 18V9l7-5 7 5v9"/></svg><div class="n" style="font-size:19px">OUTSIDE</div></div>
+    <div class="tile" style="background:var(--climate);color:#fff;height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/></svg><div class="n" style="font-size:19px">CLIMATE</div></div>
+    <div class="tile" style="background:var(--power);height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><rect x="2" y="7" width="18" height="10" rx="2"/></svg><div class="n" style="font-size:19px">POWER</div></div>
+    <div class="tile" style="background:var(--tanks);height:96px;padding:12px;flex-direction:row;align-items:center;gap:10px"><svg class="i" viewBox="0 0 24 24" style="width:36px;height:36px"><path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg><div class="n" style="font-size:19px">TANKS</div></div>
+  </div>
+</div>
+<p class="note"><b>Home as a dashboard.</b> One glance shows tanks, battery, shore, solar and the three zones, with a row of colour buttons along the bottom into each section, plus the light master. This puts more on one screen than option 1, and every number on it refreshes, which is fine on the 7B at 1 Hz; the tank-wave animation stays off. <b>Chosen as the home screen.</b></p>
+</section>
+
+<!-- ============ 3. LIGHTS: FLOOR PLAN ============ -->
+<section class="mock" data-name="Lights — inside (floor plan)">
+<div class="screen">
+  <div class="top">
+    <div class="home"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H5v-9"/></svg></div>
+    <div class="title" style="color:var(--lights)">LIGHTS · INSIDE</div>
+    <div class="chips"><div class="pill" style="background:#26305a">EXTERIOR ›</div><div class="pill" style="background:#ffd27a;color:#2a1a00">ALL OFF</div></div>
+  </div>
+  <svg id="plan" viewBox="0 0 1000 530" width="1024" height="543" style="display:block"></svg>
+</div>
+<p class="note"><b>Floor plan (revision 2)</b>: front cab on the right, driver side on top. Slide-outs are drawn outside the body: the driver side runs from the rear of the bedroom to the front of the living room and carries the vanity, dinette and theater seats. On the passenger side, one slide is the bedroom (the king bed sits against it) and the other covers the kitchen and living room (galley and sofa). Every fixture shows its light's number, and all fixtures with the same number switch together. Tap any of them to switch the light on or off, and press and hold to dim, as the buttons do today. Shapes: dot = spot, bar = strip or a pair of fixtures, diamond = the stretched ceiling fixture.</p>
+</section>
+
+
+
+<!-- ============ 5. EXTERIOR ============ -->
+<section class="mock" data-name="Lights — outside">
+<div class="screen">
+  <div class="top">
+    <div class="home"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H5v-9"/></svg></div>
+    <div class="title" style="color:#a5b4fc">LIGHTS · OUTSIDE</div>
+    <div class="chips"><div class="pill" style="background:#26305a">‹ INSIDE</div><div class="pill" style="background:#6366f1">ALL OUTSIDE OFF</div></div>
+  </div>
+  <div style="position:relative;height:544px">
+    <svg viewBox="0 0 1024 544" width="1024" height="544" style="position:absolute;inset:0">
+      <rect x="250" y="190" width="560" height="160" rx="26" fill="#141c36" stroke="#3b4675" stroke-width="3"/>
+      <path d="M810 200 q60 10 60 70 q0 60 -60 70" fill="#141c36" stroke="#3b4675" stroke-width="3"/>
+      <text x="530" y="276" fill="#3b4675" font-size="20" text-anchor="middle" font-weight="700">ASPIRE 44W · top view</text>
+      <text x="880" y="276" fill="#3b4675" font-size="14">FRONT</text>
+      <text x="196" y="276" fill="#3b4675" font-size="14">REAR</text>
+      <g stroke="#6366f1" stroke-width="2" stroke-dasharray="5 5" opacity=".7">
+        <line x1="530" y1="190" x2="530" y2="150"/><line x1="490" y1="350" x2="490" y2="390"/>
+        <line x1="780" y1="350" x2="890" y2="390"/><line x1="330" y1="350" x2="270" y2="390"/>
+        <line x1="250" y1="270" x2="205" y2="300"/><line x1="680" y1="350" x2="710" y2="390"/>
+      </g>
+    </svg>
+    <div class="ext" style="left:410px;top:60px" data-n="Awning · driver" data-i="38" data-t="sw"></div>
+    <div class="ext" style="left:390px;top:392px" data-n="Awning · pass." data-i="39" data-t="sw"></div>
+    <div class="ext" style="left:814px;top:392px" data-n="Porch" data-i="42" data-on="1" data-l="100"></div>
+    <div class="ext" style="left:600px;top:392px" data-n="Under slide" data-i="37"></div>
+    <div class="ext" style="left:170px;top:392px" data-n="Cargo bays" data-i="43" data-t="sw" data-on="1" data-timer="auto-off in 3h 12m"></div>
+    <div class="ext" style="left:30px;top:196px" data-n="Hitch / patio" data-i="44+45" data-t="sw"></div>
+    <div class="ext" style="left:30px;top:296px" data-n="Motion" data-i="46" data-t="sw"></div>
+  </div>
+</div>
+<p class="note"><b>Exterior lights around a top-view outline</b>, each card sitting where its light actually is on the coach. Cargo carries the 4-hour auto-off countdown (issue #109), which will run on the gateway so it works no matter which panel switched the lights on. </p>
+</section>
+
+<!-- ============ 6. TANKS + VALVES ============ -->
+<section class="mock" data-name="Tanks + dump valves">
+<div class="screen">
+  <div class="top">
+    <div class="home"><svg class="i" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9H5v-9"/></svg></div>
+    <div class="title" style="color:var(--tanks)">TANKS</div>
+    <div class="chips"><div class="chip"><span class="dot" style="background:var(--warn)"></span>Grey 82% — empty soon</div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:16px;height:544px" id="bigtanks"></div>
+</div>
+<p class="note"><b>Coloured tanks with dump-valve controls.</b> Each tank has its own colour: fresh is blue, and grey and black each have a fill that turns <span style="color:var(--warn)">orange</span> at 80% and <span style="color:var(--err)">red</span> at 89%, the same thresholds as today's header readout. Under GREY and BLACK the valve card shows the sensed state plus OPEN and CLOSE. In this release those buttons are <b>drawn but inert</b> (the card is dimmed and says so). Step E connects them through the gateway on CAN (<code>0FFCE</code> command, <code>0FFCD</code> status), keeping the tap-twice-to-open rule. The fresh tank gets an equal-sized info card so the three columns line up.</p>
+</section>
+
+</div>
+
+<script>
+// ---------- tabs ----------
+const mocks=[...document.querySelectorAll('.mock')], tabs=document.getElementById('tabs');
+mocks.forEach((m,i)=>{const b=document.createElement('button');b.textContent=m.dataset.name;b.onclick=()=>show(i);tabs.appendChild(b)});
+function show(i){mocks.forEach((m,j)=>m.classList.toggle('on',i===j));[...tabs.children].forEach((b,j)=>b.classList.toggle('on',i===j));location.hash=i+1}
+show(Math.max(0,(parseInt(location.hash.slice(1))||1)-1));
+
+// ---------- floor plan ----------
+const P=document.getElementById('plan');
+const ns='http://www.w3.org/2000/svg';
+const K=1.65, Y=y=>10+(y-20)*K;
+function el(t,a,txt,parent){const e=document.createElementNS(ns,t);for(const k in a){let v=a[k];if(k==='y'||k==='cy'||k==='y1'||k==='y2')v=Y(v);else if(k==='height')v=v*K;if(k==='_y'){e.setAttribute('y',v);continue}e.setAttribute(k,v)}if(txt!==undefined)e.textContent=txt;(parent||P).appendChild(e);return e}
+const FUR='#1d2850', FTX='#55639a';
+function furn(x,y,w,h,label,ly){el('rect',{x,y,width:w,height:h,rx:8,fill:FUR,stroke:'#2f3a66','stroke-width':1.5});el('text',{x:x+w/2,_y:ly!==undefined?Y(ly):Y(y+h/2)+5,'text-anchor':'middle',fill:FTX,'font-size':14,'font-weight':700},label)}
+// slide-outs (drawn first, outside the body). Top = driver side, bottom = passenger side.
+[[170,24,690,'DS slide: bedroom → living'],[170,260,260,'PS slide: bedroom'],[520,260,320,'PS slide: kitchen + living']].forEach(([x,y,w])=>el('rect',{x,y,width:w,height:46,rx:6,fill:'#161f3f',stroke:'#3b4675','stroke-width':2}));
+// body
+el('path',{d:`M20 ${Y(70)} H880 Q975 ${Y(75)} 978 ${Y(165)} Q975 ${Y(255)} 880 ${Y(260)} H20 Z`,fill:'#121a33',stroke:'#3b4675','stroke-width':3});
+// rooms: [name, x0, x1, colour]
+const R=[['REAR BATH',20,170,'#ec4899'],['BEDROOM',170,430,'#a855f7'],['HALL',430,520,'#94a3b8'],['KITCHEN',520,660,'#22c55e'],['LIVING',660,885,'#f59e0b']];
+R.forEach(([n,a,b,c])=>{el('rect',{x:a+3,y:73,width:b-a-6,height:184,rx:8,fill:c,opacity:.09});el('text',{x:(a+b)/2,y:324,'text-anchor':'middle',fill:c,'font-size':16,'font-weight':800},n);if(a>20)el('line',{x1:a,y1:72,x2:a,y2:258,stroke:'#3b4675','stroke-width':2,'stroke-dasharray':'6 6'})});
+// stool room: passenger side, ~40% of the width
+el('rect',{x:433,y:184,width:84,height:73,rx:6,fill:'#06b6d4',opacity:.18,stroke:'#06b6d4','stroke-width':1.5});
+el('text',{x:475,y:204,'text-anchor':'middle',fill:'#06b6d4','font-size':13,'font-weight':800},'STOOL RM');
+// furniture
+furn(245,190,110,110,'KING BED',266);           // against the PS slide wall
+furn(176,28,252,30,'VANITY',47);                // DS slide
+furn(700,28,150,62,'THEATER SEATS');        // DS slide
+furn(605,28,82,62,'DINETTE',82);               // DS slide, theater seats ↔ fridge
+furn(535,28,64,62,'FRIDGE');
+furn(690,238,140,64,'SOFA');                // PS slide (hide-a-bed)
+furn(530,238,120,64,'GALLEY',295);              // PS slide
+furn(895,122,60,86,'');el('text',{x:925,y:220,'text-anchor':'middle',fill:FTX,'font-size':14,'font-weight':700},'CAB');
+
+// lights: [num, name, instances, room, on, level, fixtures]
+// fixture: ['dot',x,y] | ['bar',x,y,w,h] | ['dia',x,y,w,h]
+const L=[
+ [1,'Entry',[24],'LIVING',0,0,[['bar',925,165,14,90]]],
+ [2,'Center Spots',[25],'LIVING',1,70,[['dot',848,165],['dot',697,128],['dot',697,202],['dot',548,165]]],
+ [3,'Ceiling',[26],'LIVING',1,40,[['dia',762,165,134,36],['dia',632,165,134,36]]],
+ [4,'Side Ceiling · Theater',[30],'LIVING',1,100,[['bar',775,103,130,12]]],
+ [5,'Side Ceiling · Sofa',[31],'LIVING',0,0,[['bar',760,227,130,12]]],
+ [6,'Theater Seating Lights',[32],'LIVING',0,0,[['bar',775,30,150,10]]],
+ [7,'Dinette',[33],'LIVING',0,0,[['dot',646,52]]],
+ [8,'Sink / Counter',[34,27],'KITCHEN',1,100,[['dot',590,262]]],
+ [9,'Midship / Hall',[35],'HALL',0,0,[['dot',475,130]]],
+ [10,'Stool Room',[22],'HALL',0,0,[['dot',475,238]]],
+ [11,'Bedroom Ceiling',[17],'BEDROOM',0,0,[['dot',220,92],['dot',300,92],['dot',380,92],['dot',220,238],['dot',300,238],['dot',380,238],['dot',186,165],['dot',414,165]]],
+ [12,'Bed Reading Lights',[18],'BEDROOM',1,60,[['dot',230,284],['dot',370,284]]],
+ [13,'Bedroom Accent · vanity edge',[19],'BEDROOM',0,0,[['bar',302,63,244,11]]],
+ [14,'Bedroom Vanity',[20],'BEDROOM',0,0,[['dot',400,43]]],
+ [15,'Courtesy · step light',[21],'BEDROOM',0,0,[['dot',172,128]]],
+ [16,'Bath Ceiling',[13],'REAR BATH',0,0,[['dot',95,165]]],
+ [17,'Lav Accent',[14],'REAR BATH',0,0,[['dot',130,100]]],
+ [18,'Bath Accent',[16],'REAR BATH',0,0,[['dot',60,230]]],
+];
+let sel=null;
+function shape(g,f){
+  if(f[0]==='dot')return el('circle',{cx:f[1],cy:f[2],r:15,'stroke-width':2.5},undefined,g);
+  if(f[0]==='bar')return el('rect',{x:f[1]-f[3]/2,y:f[2]-f[4]/2,width:f[3],height:f[4],rx:Math.min(f[3],f[4])/2,'stroke-width':2.5},undefined,g);
+  const [_,x,y,w,h]=f,k=Math.min(18,w/4);
+  return el('polygon',{points:`${x-w/2},${Y(y)} ${x-w/2+k},${Y(y-h/2)} ${x+w/2-k},${Y(y-h/2)} ${x+w/2},${Y(y)} ${x+w/2-k},${Y(y+h/2)} ${x-w/2+k},${Y(y+h/2)}`,'stroke-width':2.5},undefined,g);
+}
+function select(d){d[4]=d[4]?0:1;if(d[4]&&!d[5])d[5]=100;d.paint()}
+L.forEach(d=>{
+  const g=el('g',{});g.style.cursor='pointer';
+  const parts=d[6].map(f=>{const s=shape(g,f);const t=el('text',{x:f[1],_y:Y(f[2])+5,'text-anchor':'middle','font-size':14,'font-weight':800},d[0],g);t.style.pointerEvents='none';return [s,t]});
+  d.paint=()=>parts.forEach(([s,t])=>{s.setAttribute('fill',d[4]?'#ffd27a':'#26305a');s.setAttribute('stroke',d[4]?'#ffb020':'#55608f');s.style.filter=d[4]?'drop-shadow(0 0 6px #ffb020)':'none';t.setAttribute('fill',d[4]?'#2a1a00':'#c7cee8')});
+  g.onclick=()=>select(d);
+});
+L.forEach(d=>d.paint());
+
+// ---------- screen 5 exterior cards ----------
+document.querySelectorAll('.ext').forEach(e=>{
+  const on=!!e.dataset.on;e.style.cssText+=';position:absolute;width:200px;height:'+(e.dataset.timer?96:78)+'px;border-radius:14px;padding:10px 14px;cursor:pointer;display:flex;flex-direction:column;justify-content:center';
+  const paint=(on)=>{e.style.background=on?'#c7d2fe':'#1c2547';e.style.color=on?'#1e1b4b':'#c7cee8';e.style.border='3px solid '+(on?'#818cf8':'#3b4675');
+    e.innerHTML=`<div style="font-weight:700;font-size:17px">${e.dataset.n}</div><div style="font-size:12px;opacity:.75">${on?(e.dataset.l?e.dataset.l+'%':'ON'):'off'} · ${e.dataset.t==='sw'?'switch':'dimmer'} #${e.dataset.i}</div>`+(e.dataset.timer&&on?`<div style="font-size:12px;font-weight:700;color:#b45309;margin-top:4px">⏱ ${e.dataset.timer}</div>`:'')};
+  let s=on;paint(s);e.onclick=()=>{s=!s;paint(s)}});
+
+// ---------- tanks ----------
+function tankColor(kind,p){if(kind==='fresh')return'#38bdf8';if(p>=89)return'#ef4444';if(p>=80)return'#f97316';return kind==='grey'?'#94a3b8':'#a0673f'}
+const T=[['FRESH','fresh',78],['GREY','grey',82],['BLACK','black',22]];
+const mt=document.querySelector('.minitanks');
+T.forEach(([n,k,p])=>{const c=tankColor(k,p);mt.insertAdjacentHTML('beforeend',`<div style="text-align:center"><div style="width:68px;height:260px;border-radius:14px;background:#0e1530;border:2px solid #3b4675;position:relative;overflow:hidden"><div style="position:absolute;bottom:0;left:0;right:0;height:${p}%;background:${c}"></div><div style="position:absolute;top:8px;width:100%;font-weight:800;font-size:18px">${p}%</div></div><div style="margin-top:6px;font-weight:700;color:${c}">${n}</div></div>`)});
+const bt=document.getElementById('bigtanks');
+T.forEach(([n,k,p])=>{const c=tankColor(k,p);const valve=k!=='fresh';
+  bt.insertAdjacentHTML('beforeend',`<div style="background:var(--card);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:12px">
+   <div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:24px;font-weight:800;color:${c}">${n}</div><div style="font-size:13px;color:var(--dim)">SeeLevel #${k==='fresh'?0:k==='grey'?2:1}</div></div>
+   <div style="flex:1;border-radius:18px;background:#0e1530;border:3px solid ${c}55;position:relative;overflow:hidden">
+     <div style="position:absolute;bottom:0;left:0;right:0;height:${p}%;background:linear-gradient(180deg,${c},${c}99)"></div>
+     <svg viewBox="0 0 300 20" preserveAspectRatio="none" style="position:absolute;left:0;right:0;width:100%;height:16px;bottom:calc(${p}% - 8px)"><path d="M0 10 Q25 0 50 10 T100 10 T150 10 T200 10 T250 10 T300 10 V20 H0Z" fill="${c}"/></svg>
+     <div style="position:absolute;inset:0;display:grid;place-items:center;font-size:56px;font-weight:800;text-shadow:0 2px 8px #0008">${p}%</div>
+     ${[25,50,75].map(y=>`<div style="position:absolute;left:0;width:18px;bottom:${y}%;border-top:2px solid #ffffff40"></div>`).join('')}
+   </div>
+   ${valve?`<div style="background:var(--card2);border-radius:14px;padding:10px;opacity:.55;position:relative">
+     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="font-weight:700">${n} VALVE</span><span style="background:#14532d;color:#86efac;border-radius:10px;padding:2px 10px;font-size:13px;font-weight:700">● CLOSED</span></div>
+     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div class="pill" style="background:#7f1d1d;color:#fecaca;justify-content:center;height:52px">OPEN</div><div class="pill" style="background:#14532d;color:#bbf7d0;justify-content:center;height:52px">CLOSE</div></div>
+     <div style="position:absolute;left:0;right:0;top:-12px;display:grid;place-items:center"><span style="background:#000e;border-radius:8px;padding:4px 10px;font-size:12px;font-weight:700;color:#fde68a">VALVE CONTROL · COMING WITH GATEWAY</span></div>
+   </div>`:`<div style="background:var(--card2);border-radius:14px;padding:12px;height:112px;display:flex;flex-direction:column;justify-content:center;gap:4px"><div style="color:var(--dim);font-size:13px">FRESH WATER</div><div style="font-size:20px;font-weight:700">78% full</div><div style="color:var(--dim);font-size:12px">SeeLevel sensor · raw segments</div></div>`}
+  </div>`)});
+
+// ---------- dashboard climate ----------
+const z=document.querySelector('.zone');
+[['FRONT',72,74,'COOL','#38bdf8'],['MID',71,73,'COOL','#38bdf8'],['BEDROOM',70,68,'AQUA','#f97316']].forEach(([n,i,s,m,c])=>z.insertAdjacentHTML('beforeend',`<div style="background:var(--card2);border-radius:12px;padding:8px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center"><div><div style="color:var(--dim);font-size:12px">${n}</div><div style="font-size:28px;font-weight:800">${i}°</div></div><div style="text-align:right"><div style="color:${c};font-weight:800">${m}</div><div style="font-size:13px;color:var(--dim)">set ${s}°</div></div></div>`));
+</script>
+</body>
+</html>

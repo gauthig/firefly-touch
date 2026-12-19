@@ -12,7 +12,7 @@ PSRAM, GT911 touch on I2C, CH422G IO expander, TJA1051 CAN transceiver,
 - Waveshare **ESP32-S3-Touch-LCD-4.3B** — 4.3" 800x480, run rotated to
   portrait. `mid_coach`, `bedroom_remote`, `hvac_panel`. (`board_4_3b`)
 - Waveshare **ESP32-S3-Touch-LCD-7B** — 7" 1024x600, run landscape.
-  `main_cabinet`. (`board_lcd7b`, `BOARD_LCD7B`; issue #66)
+  `main_cabinet` (home dashboard + floor-plan lights since v1.02, #119). (`board_lcd7b`, `BOARD_LCD7B`; issue #66)
 - Waveshare **ESP32-S3-Touch-LCD-7** (non-B) — 7" 800x480 EK9716. Was
   `main_cabinet`'s board until the 7B swap; `board_lcd7` is kept in the tree
   as an unused reference. The 7B matches it for the CAN pins, GT911 touch
@@ -1321,9 +1321,47 @@ matches the standard RV-C dimmer pattern and how Firefly's own switches
 behave; `LV_OBJ_FLAG_PRESS_LOCK` must stay enabled (LVGL's default — don't
 remove it) or small finger drift cancels the long-press before it fires.
 
-## Side-nav rail (main_cabinet)
+## Home dashboard + floor-plan screens (main_cabinet, v1.02, #119)
 
-`main_cabinet` presents a **persistent left rail** listing its sections
+`main_cabinet` no longer uses the side-nav rail below. Screen 0 is a colourful
+**home dashboard** (`PANEL_HAS_HOME_DASHBOARD`, `main/ui/ui_dashboard.c`):
+tanks, battery ring + bank/shore/solar, climate zones, and `PANEL_BUTTONS[]` as
+a row of colour tiles (MASTER + one nav tile per section). Every other screen
+gets a status-bar **HOME** button. Screens: 0 home, 1 POWER, 2 TANKS, 3 SOLAR,
+4 CLIMATE, 5 inside lights, 6 outside lights. Approved mockup:
+`docs/mockups/main_cabinet_redesign.html` (layout drawn from photos of other
+coaches and the 44W floor plan — keep its colour language if extending it).
+
+- **Plan screens** (`PANEL_PLAN_SCREEN_COUNT`, `main/ui/ui_plan.c`) are pure
+  panel data: `PANEL_PLAN_RECTS[]` (backdrop), `PANEL_PLAN_LIGHTS[]` (one
+  `panel_btn_def_t` per load) and `PANEL_PLAN_ITEMS[]` (one widget per
+  *fixture*, pointing at a light by index, with a shape: dot / bar / diamond /
+  card). Every fixture is a normal `ui_dimmer_button`
+  (`ui_dimmer_button_set_fixture()` restyles it), so tap, hold-to-ramp, the
+  confirm/resend timer and the status-driven display are unchanged. Plan
+  screens are appended to `s_screens[]`, so status sweeps reach them, and the
+  ALL LIGHTS sweep list includes `PANEL_PLAN_LIGHTS`. Coordinates were
+  converted from the mockup's SVG by a throwaway script; edit the header
+  directly now.
+- **Tanks screen** on this panel is `ui_tanks_build()`: per-tank colours via
+  `ui_tank_wave_set_color()`, warn levels on GREY/BLACK, and **inert** valve
+  cards until epic #98 step E.
+- ⚠️ **LVGL heap.** These screens peak at ~205 KiB (simulator, builtin
+  allocator, 128 KiB + 192 KiB pools, flat across repeated navigation). The
+  128 KiB internal pool alone hangs at boot. `board_lcd7b.c` adds a **192 KiB
+  PSRAM pool** with `lv_mem_add_pool()` (`BOARD_LVGL_PSRAM_POOL_KB`,
+  `components/board/CMakeLists.txt`); TLSF accepts it only because
+  `CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES=192`
+  (`panels/sdkconfig.main_cabinet.defaults`, and edited in place in
+  `build_main_cabinet/sdkconfig`). A `_Static_assert` ties the two. Adding
+  more plan fixtures: re-measure the same way (*Development notes & gotchas* below,
+  simulator OOM recipe, plus an `lv_mem_add_pool()` after `lv_init()`).
+- The simulator's `section:` tap only matches **clickable** parents now —
+  the dashboard has card titles ("TANKS", "CLIMATE") identical to its tiles.
+
+## Side-nav rail (historical — no panel uses it since #119)
+
+`main_cabinet` used to present a **persistent left rail** listing its sections
 (CLIMATE / POWER / SOLAR / TANKS / LIGHTS) with the selected one filling the
 rest of the screen, rather than the whole-screen swap the 4.3B panels use.
 Its 7B 1024x600 landscape display is what makes room for it; a portrait panel

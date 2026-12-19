@@ -142,88 +142,82 @@ named; unset slots simply read `--` while still showing live values.
 
 ## `main_cabinet` — "MAIN CABINET"
 
-The Waveshare **7B (1024×600)** panel, and the only one in **landscape**. A
-persistent left rail lists the sections and the selected one fills the rest
-of the screen, instead of the whole-screen swap the 4.3B panels use. It
-boots into POWER.
+The Waveshare **7B (1024×600)** panel, and the only one in **landscape**.
+Since v1.02 (#119) it opens on a colourful **home dashboard**; every other
+screen has a **HOME** button top-left in the status bar. The side-nav rail it
+used before is gone (`PANEL_HAS_HOME_DASHBOARD` replaces `PANEL_HAS_NAV_RAIL`).
+The layout came from mockups built against photos of other coaches and the
+Aspire 44W floor plan; the approved mockup is
+[`docs/mockups/main_cabinet_redesign.html`](mockups/main_cabinet_redesign.html).
 
-Because of the size, this panel gets a **larger UI variant**: wider rail,
-bigger fonts (labels 24, readout values 32), a 240 px SOC arc, a 200×300
-tank glass, more generous padding. It is a single build-time switch
-(`UI_METRICS_LARGE`, `components/ui_common/include/ui_metrics.h`) gated to
-`BOARD == lcd7b`, so the three installed 4.3B panels are byte-for-byte
-unchanged. On POWER the battery bank and shore power now sit side by side
-rather than needing separate sections.
+This panel uses a **larger UI variant** (`UI_METRICS_LARGE`,
+`components/ui_common/include/ui_metrics.h`, gated to `BOARD == lcd7b`), so the
+4.3B panels are unaffected.
 
-**CAN-only** since v1.01 (#117): no Wi-Fi or ESP-NOW at all. The battery bank,
-shore power, solar and the thermostat zones arrive as the stool-room gateway's
-custom DGNs on the RV-C bus, and thermostat changes go back to it the same way
-(`0FFCA`). Before that it listened to ESP-NOW broadcasts from the basement proxy.
+**CAN-only** since v1.01 (#117): no Wi-Fi or ESP-NOW. Battery bank, shore
+power, solar and the thermostat zones arrive as the stool-room gateway's
+custom DGNs on the RV-C bus; thermostat changes go back as `0FFCA`.
+
+### Home (the default screen)
+
+Everything at a glance: tank levels, battery SOC ring with bank / shore /
+solar, and the three climate zones. Along the bottom, one colour tile per
+section plus **MASTER** (replays the factory LIGHT MASTER rocker). The
+dashboard reads the same caches, with the same staleness rules, as the
+full-size screens, so it can never show a reading they call stale.
+
+![main cabinet home](images/main-cabinet-home.png)
+
+### Lights — inside (floor plan)
+
+A top view of the 44W, front cab on the right, driver side on top, with each
+light drawn where it physically is. Lights with several fixtures (the four
+Center Spots, the eight Bedroom Ceiling cans) show every fixture; tapping any
+of them switches the whole load. Tap toggles, hold ramps, and a fixture turns
+gold only when the bus reports the load on, the same as every other button.
+**OUTSIDE** and **ALL LIGHTS** sit bottom-right. The geometry is panel data
+(`PANEL_PLAN_RECTS` / `_ITEMS` / `_LIGHTS` in `panels/main_cabinet.h`), laid
+out by `main/ui/ui_plan.c`.
+
+![main cabinet lights](images/main-cabinet-lights.png)
+
+### Lights — outside
+
+Awnings, porch, under-slide, cargo bays, hitch/patio and motion, placed
+around a coach outline.
+
+![main cabinet outside](images/main-cabinet-outside.png)
 
 ### Climate
 
-One card per zone, as on `bedroom_remote`, plus the **ALL COOL / ALL AQUA /
-ALL OFF** row (#106): one tap sets every zone's mode and leaves each zone's
-setpoints alone. A pending change shows amber and is re-sent every 5 s until
-the thermostat confirms it.
+One card per zone plus the **ALL COOL / ALL AQUA / ALL OFF** row (#106). A
+pending change shows amber and is re-sent every 5 s until the thermostat
+confirms it.
 
 ![main cabinet climate](images/main-cabinet-climate.png)
 
-### Power (the default section)
+### Power
 
-Battery bank and shore power side by side: everything you'd want to know
-about the coach's electrical state without touching anything.
+Battery bank and shore power side by side.
 
 ![main cabinet power](images/main-cabinet-power.png)
 
 ### Solar
 
-The Renogy MPPT charge controller, read over BLE by the basement proxy and
-broadcast. PV watts, volts and amps on the top row; battery volts and the
-controller/battery temperatures beneath.
+The Renogy MPPT controller: PV watts, volts and amps, battery volts, the
+controller/battery temperatures and the charge state (which is what tells
+"0 W, dark" from "0 W, battery full").
 
 ![main cabinet solar](images/main-cabinet-solar.png)
 
-The charge state sits top-right (`float` here; also `mppt`, `boost`,
-`equalize`, `current-limit`, `on`, `off`). It earns its place because a bare
-wattage cannot distinguish **0 W because it is dark** from **0 W because the
-battery is already full** — the first is night, the second is a healthy
-array with nothing left to do.
-
-PV amps carry two decimals where everything else carries one: near dawn and
-dusk the whole reading lives below 1 A, where a single decimal would round a
-real trickle to a flat `0.00`. Temperatures are °F, converted **on the
-proxy** rather than here — one producer and several consumers, so converting
-once at the source is the only arrangement in which two panels cannot
-disagree about units.
-
-Solar gets its own rail section rather than a third card on POWER because
-the simulator showed POWER is genuinely out of room: the battery bank's SOC
-arc alone is 210 px and the content pane is under 700. A side-nav panel pays
-nothing for another section — the rail navigates by target screen, not by
-position.
-
 ### Tanks
 
-The three SeeLevel gauges, plus three controls that are **deliberately
-inert**: they flip their caption and drive nothing. The dump valves and the
-gravity/macerator selector aren't wired yet; the control surface is here so
-the layout is settled when they are.
+Each gauge in its own colour: fresh blue, grey slate, black brown. GREY and
+BLACK turn orange at 80 % and red at 89 %. Under them, the dump-valve
+OPEN / CLOSE controls are drawn but **inert** ("NOT CONNECTED YET") until
+epic #98 step E puts valve control on the gateway.
 
 ![main cabinet tanks](images/main-cabinet-tanks.png)
-
-### Lights
-
-A three-column grid — the extra width over a portrait panel pays for a
-third column. MASTER leads: it lights whenever any light is on anywhere on
-the bus, and switching it off sweeps every instance currently reporting on,
-including lights this panel has no button for.
-
-![main cabinet lights](images/main-cabinet-lights.png)
-
-⚠️ MASTER's **on** direction is a declared scene (instances 24, 26, 27, 35,
-13, 17 at 100 %), not a broadcast: RV-C has no all-on command, and the G6's
-own LIGHT MASTER DGN has never been captured.
 
 ---
 

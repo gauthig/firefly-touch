@@ -160,6 +160,11 @@ loads:
     source: [SW4-E7 Ent. Center, mid_coach]
     verified: true
     notes: Live in panels/mid_coach.h ("MID COACH"). Driven as a pair.
+      Owner, 2026-12-18 (#119) -- these are two DIFFERENT lights: 26 is the
+      living-room ceiling (the two diamond fixtures), 27 is the kitchen
+      counter accent. main_cabinet's floor plan drives 26 alone as
+      "Ceiling" and 27 together with Sink/Counter (34). mid_coach's ACCENT
+      button still sends both (follow-up).
 
   - name: Side Ceiling Light
     instances: [30, 31]
