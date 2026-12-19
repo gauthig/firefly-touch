@@ -74,8 +74,8 @@ It is also on the first line of the boot log. Scheme (`main/firefly_version.h`):
 
 ## Current flash status
 
-**`main_cabinet` is on v1.00 (2026-09-07), and `mid_coach` (v1.03) and
-`bedroom_remote` (v1.02) moved to the gateway on 2026-12-18 (#115).** `hvac_panel`
+**`mid_coach` (v1.03), `bedroom_remote` (v1.02) and `main_cabinet` (v1.01)
+moved to the gateway on 2026-12-18 (#115, #117).** `hvac_panel`
 and the basement proxy are unplugged: the gateway holds all six BLE links (epic #98).
 
 **Read this table to decide what to reflash**: if *Last validated* is behind
@@ -87,7 +87,7 @@ and MACs are machine-specific — see *Local machine setup* below.
 |---|---|---|---|---|
 | `mid_coach` ("MID COACH") | 4.3B | **v1.03** (2026-12-18) | **v1.03** | ✅ up to date (#115). Battery / shore / solar now read from the gateway's DGNs on CAN; coach-verified, valves unchanged. Still the valve node's ESP-NOW peer until step E. USB-JTAG port, no console: boot confirmed via the gateway's counters. Lights / tanks+valves / battery+solar / shore |
 | `hvac_panel` ("HVAC") | 4.3B | **v1.00** (2026-09-07) | **v1.00** | ⏸ unplugged since #98 step 2c: the gateway holds the thermostat link. Retired in step E |
-| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v1.00** (2026-09-07) | **v1.00** | ✅ up to date. Nav rail: Climate / Power / Solar / Tanks / Lights. Boot confirms `USB/CAN mux OK: EXIO5=1` |
+| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v1.01** (2026-12-18) | **v1.01** | ✅ up to date (#117). CAN-only, no Wi-Fi: power / solar / climate from the gateway's DGNs, thermostat commands as `0FFCA`, ALL COOL/AQUA/OFF row. 20 s boot clean, `USB/CAN mux OK: EXIO5=1`, ~158 KB internal heap free. Coach-verified. Flash via the CH343 **UART** port (Windows may give it a number that clashes with a virtual port) |
 | `bedroom_remote` ("BED REMOTE") | 4.3B | **v1.02** (2026-12-18) | **v1.02** | ✅ up to date (#115). Signed ESP-NOW only, bridged by the gateway; needs the local network key in its sdkconfig. Lights, thermostat (resend until confirmed, ALL COOL/AQUA/OFF row) and every readout coach-verified. Lights / battery+solar / shore / thermostat |
 | Stool-room gateway | S3-RS485-CAN | **v1.2** (2026-12-18) | **v1.2** | Separate project (`gateway/`), own version (`GW_FW_*` in `gw_publish.h`). Six BLE links, CAN at `0x85`, signed ESP-NOW. v1.2 broadcasts thermostat zones right after each read |
 | Basement BLE proxy | classic ESP32 | *unversioned* | *unversioned* | ⏸ unplugged since #98 step 2c: its links moved to the gateway. Separate project (`proxy/`), not on this scheme |

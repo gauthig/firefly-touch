@@ -5,6 +5,19 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Changed — main_cabinet goes CAN-only (#117, epic #98 step D)
+
+- **`main_cabinet` v1.01** reads battery, shore, solar and now the **thermostat zones** from the gateway's custom
+  DGNs on CAN. `main/dgn_convert.c` rebuilds the zone status from `0FFC0`/`0FFC1` (host-tested), and a zone the
+  gateway has not read recently shows as missing.
+- Its thermostat changes go out as **`0FFCA`** frames on CAN (`twai_enqueue_raw()`, `main/bridge_tx.c`); the
+  gateway has accepted them since #111.
+- **No Wi-Fi or ESP-NOW** on this panel any more (`PANEL_WANTS_TELEMETRY` off). The image is ~0.73 MB, down from
+  ~1.3 MB, and free internal RAM rose from ~125 KB to ~158 KB.
+- **ALL COOL / ALL AQUA / ALL OFF** on CLIMATE (#106).
+
+Coach-verified 2026-12-18: power, solar, climate (including the ALL row), tanks and lights.
+
 ### Changed — mid_coach reads the gateway's DGNs; bedroom_remote goes signed (#115, epic #98 step B/C)
 
 - **`mid_coach` v1.03:** battery, shore power and solar come from the gateway's custom DGNs on CAN

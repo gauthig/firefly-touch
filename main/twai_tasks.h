@@ -14,6 +14,11 @@
  */
 esp_err_t twai_tasks_start(void);
 
+/* Queues one 8-byte frame on `dgn` from this panel's source address
+ * (non-blocking, drop-if-full like the dimmer commands). For the gateway's
+ * custom DGNs -- see components/firefly_dgn. */
+bool twai_enqueue_raw(uint32_t dgn, const uint8_t data[8]);
+
 /*
  * Enqueue one dimmer command for transmit. Safe from any task including the
  * LVGL task (non-blocking; drops with a warning if the TX queue is full so

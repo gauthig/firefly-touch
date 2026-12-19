@@ -155,10 +155,19 @@ tank glass, more generous padding. It is a single build-time switch
 unchanged. On POWER the battery bank and shore power now sit side by side
 rather than needing separate sections.
 
-Hardwired to the RV-C bus, and additionally listens to the ESP-NOW broadcast
-channel — the battery packs, the Power Watchdog and the solar charge
-controller are on BLE links held by the basement proxy, which no amount of
-CAN wiring reaches.
+**CAN-only** since v1.01 (#117): no Wi-Fi or ESP-NOW at all. The battery bank,
+shore power, solar and the thermostat zones arrive as the stool-room gateway's
+custom DGNs on the RV-C bus, and thermostat changes go back to it the same way
+(`0FFCA`). Before that it listened to ESP-NOW broadcasts from the basement proxy.
+
+### Climate
+
+One card per zone, as on `bedroom_remote`, plus the **ALL COOL / ALL AQUA /
+ALL OFF** row (#106): one tap sets every zone's mode and leaves each zone's
+setpoints alone. A pending change shows amber and is re-sent every 5 s until
+the thermostat confirms it.
+
+![main cabinet climate](images/main-cabinet-climate.png)
 
 ### Power (the default section)
 

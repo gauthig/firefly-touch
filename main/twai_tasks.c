@@ -144,6 +144,21 @@ static void twai_tx_task(void *arg)
             continue;
         }
 
+        if (cmd.raw_dgn != 0) {
+            twai_message_t raw = {
+                .identifier = rvc_id_pack(RVC_PRIORITY_DEFAULT, cmd.raw_dgn, PANEL_SOURCE_ADDR),
+                .extd = 1,
+                .data_length_code = 8,
+            };
+            memcpy(raw.data, cmd.raw, sizeof(raw.data));
+            const esp_err_t rerr = twai_transmit(&raw, pdMS_TO_TICKS(100));
+            if (rerr != ESP_OK) {
+                ESP_LOGW(TAG, "TX failed (%s): DGN %05" PRIX32, esp_err_to_name(rerr), cmd.raw_dgn);
+                recover_if_bus_off();
+            }
+            continue;
+        }
+
         const rvc_dimmer_command_t rc = {
             .instance = cmd.instance,
             .group = cmd.group,
@@ -174,6 +189,20 @@ static void twai_tx_task(void *arg)
 }
 
 /* ----------------------------------------------------------------- API -- */
+
+bool twai_enqueue_raw(uint32_t dgn, const uint8_t data[8])
+{
+    if (s_tx_queue == NULL || dgn == 0 || data == NULL) {
+        return false;
+    }
+    dimmer_cmd_msg_t msg = { .raw_dgn = dgn };
+    memcpy(msg.raw, data, sizeof(msg.raw));
+    if (xQueueSend(s_tx_queue, &msg, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "TX queue full, dropped DGN %05" PRIX32, dgn);
+        return false;
+    }
+    return true;
+}
 
 bool twai_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
                              uint8_t level, uint8_t duration)
