@@ -559,7 +559,7 @@ DrainMaster Premium dump valves. Separate ESP-IDF project, headless. Wiring and 
 | Part | State |
 |---|---|
 | Relay interlock, 2 s watchdog, sense circuits, sensed position | ✅ verified on both valves 2026-10-16 |
-| Control through the gateway (`0FFCE`, #124) | written and host-tested; ⚠️ **not tried with the valve node yet**, which is flashed last |
+| Control through the gateway (`0FFCE`, #124) | ✅ both valves from both wired panels, 2026-12-20 |
 | OPEN did nothing once, 2026-12-13 | #123; the 50-day clock fault (#131) fits but is not proven |
 
 ⚠️ **Check `git branch -a` and `gh pr list` before concluding a feature is
@@ -640,7 +640,7 @@ command replaces an older one.
 - **Restart** (#137): types 8 / 9. After each start of its own the gateway asks the node to restart until it answers
   "just started"; the node refuses while a valve is in use. Rules: `valve_restart_*` in `components/valve_relay`.
 - ⚠️ **NO STATUS is not OFFLINE.** The gateway publishes a silent node as offline only if it has ever heard one
-  (NVS `gw_valve`/`known`), so panels read NO STATUS until the node is flashed with signed firmware.
+  (NVS `gw_valve`/`known`), so panels read NO STATUS if none was ever heard.
 - Wireless panels hear positions from the node or from the gateway's copy. One that gets valve buttons must send
   `VALVE_CMD` itself and must **not** be relayed: the node would get the command twice, with two ids.
 

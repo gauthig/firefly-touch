@@ -81,9 +81,7 @@ Bluetooth or direct wiring.
 
 **Valves go through the gateway.** A wired panel puts a valve command on the bus, the
 gateway passes it to the valve node by signed radio, and the position comes back the same
-way. ⚠️ The valve node is flashed last. Until then it speaks the old format, the gateway
-doesn't hear it, and the panels read **NO STATUS** for both valves. The factory switches
-work throughout.
+way. The factory switches work whatever happens to the gateway or the radio.
 
 ## Equipment
 
@@ -219,7 +217,7 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 
 ### RAM: free on the hardware
 
-Read from each device's boot log. **The v2 panels have not been flashed yet**, so
+Read from each device's boot log. **The v2 panels are flashed, but not all rows have been measured again**, so
 these are the last measured versions; capture them again when v2 goes on.
 
 | Device | Internal RAM free | PSRAM free | Measured |
@@ -227,7 +225,7 @@ these are the last measured versions; capture them again when v2 goes on.
 | `mid_coach` | 183,011 B | 3,678,100 B | v2.07, 2026-12-19 |
 | `bedroom_remote` | 142,455 B | 3,126,440 B | v2.05, 2026-12-19 |
 | `main_cabinet` | 156,939 B | 4,840,724 B | v2.05, 2026-12-19 |
-| `gateway` | 109,459 B, lowest 76,520 B | 8,288,252 B | v2.04, 90 s after start with 6 links, 2026-12-19 |
+| `gateway` | 109,255 B, lowest 76,316 B | 8,288,272 B | v2.05, 90 s after start with 6 links, 2026-12-20 |
 
 On the gateway, Wi-Fi costs about 120 KB of internal RAM. Anything large added there
 should go in PSRAM.

@@ -40,10 +40,9 @@ professional audit or a radio penetration test.
 
 1. **Firmware from before this change still accepts unsigned radio commands.** The current
    code of every device in use accepts signed messages only, but a device is fixed only
-   once it has been reflashed. The dump-valve node is the last one. Until then, someone in
-   radio range who studied the older code could operate a dump valve.
-   *Until it is reflashed:* cap the sewer outlet when no hose is attached, and unplug the
-   valve node if you don't need panel control. The factory valve switches keep working.
+   once it has been reflashed. On this coach that is done for all of them (2026-12-20). On a
+   device still running older firmware, someone in radio range who studied that code could
+   operate a dump valve.
    Fix: [#129](https://github.com/gauthig/firefly-touch/issues/129) and
    [#124](https://github.com/gauthig/firefly-touch/issues/124).
 2. **The keys in this repository are for testing only.** They are public and protect

@@ -5,7 +5,7 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
-⚠️ Built and checked with host tests and the simulator. The gateway and all three panels have run on the coach; the valve node has not been flashed.
+All five devices run this on the coach and were confirmed there by 2026-12-20. Not merged yet.
 
 | Device | Version |
 |---|---|
@@ -13,7 +13,7 @@ Notable changes to firefly-touch. Format follows
 | `bedroom_remote` | v2.05 |
 | `main_cabinet` | v2.05 |
 | Gateway | v2.05 |
-| Valve node | unversioned, needs reflashing |
+| Valve node | unversioned, flashed 2026-12-20 |
 
 ### Added
 
@@ -26,7 +26,7 @@ Notable changes to firefly-touch. Format follows
 ### Security
 
 - **Valve commands exist only as signed messages**, and the gateway no longer sends or accepts the old unsigned
-  ones (#124, #129). The valve node is open to them until it is reflashed.
+  ones (#124, #129).
 
 ### Fixed
 

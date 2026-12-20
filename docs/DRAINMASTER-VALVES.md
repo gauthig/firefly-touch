@@ -169,6 +169,11 @@ DI COM ── +12 V (WAGO P1)
   and floated LOW with nothing connected, which looked exactly like a dead
   input. A DI that reads `0` with its board LED off is floating, not broken.
 
+⚠️ **Both valves stuck on "not closed" at once means the shared ground.** Found 2026-12-20: the wire from the
+breadboard's `–` rail to ground had come off. The panels then read both valves as open and offer only CLOSE. The test
+that found it: with the valves closed, jumper `DGND` to `DI1`. If the input's light comes on, the board and `COM` are
+good. Here grounding either input switched **both**, which pointed at the shared rail.
+
 ⚠️ **Do not wire the reed pair directly to a digital input.** The board's DI
 channels are opto-isolated and want a few milliamps; that current flows
 through DrainMaster's own indicator LED and lights it whenever the valve is
@@ -490,7 +495,7 @@ Radio messages get lost, so (`components/valve_relay`, host-tested):
 ### Restart by the gateway
 
 The node has its own 12 V supply, so the coach's main switch does not restart it. The gateway does
-([#137](https://github.com/gauthig/firefly-touch/issues/137), gateway v2.05). ⚠️ Not yet tried on the coach.
+([#137](https://github.com/gauthig/firefly-touch/issues/137), gateway v2.05). Confirmed on the coach 2026-12-20: asked 11 s after the gateway started, restart confirmed at 17 s.
 
 - From 10 s after **every** start of its own, the gateway asks the node to restart, every 5 s, until the node answers
   that it has only just started. It stops asking after 5 minutes, and does not ask while a valve command is waiting.
@@ -580,7 +585,7 @@ the real valve. The v1.02 toggle was then confirmed on **both** valves.
 - [x] ~~ESP-NOW valve command frame~~ — signed, types 5/6
 - [ ] **A valve did not open from the panel** (2026-12-13): the cause is not known —
       [#123](https://github.com/gauthig/firefly-touch/issues/123)
-- [ ] Valves through the gateway: written, **not yet tried with the valve node** —
+- [x] Valves through the gateway: confirmed on the coach 2026-12-20 —
       [#124](https://github.com/gauthig/firefly-touch/issues/124)
 - [x] ~~Exercise the v1.02 toggle on both valves from the panel~~ — confirmed 2026-10-16
 

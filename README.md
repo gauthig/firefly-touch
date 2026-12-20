@@ -75,7 +75,7 @@ wiring: **[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md)**
 | Floor-plan lights and home dashboard on `main_cabinet` | Confirmed on the coach, 2026-12-18 |
 | **New v2 screens** on all three panels | ⚠️ Checked in the simulator only, **not yet run on the hardware** ([#126](https://github.com/gauthig/firefly-touch/issues/126)) |
 | Dump valves | Worked from `mid_coach` 2026-10-16, over its own radio link. A failure to **open** was seen 2026-12-13 and is not explained yet ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
-| Dump valves through the gateway, from both wired panels | ⚠️ Written, **not yet tried with the valve node** ([#124](https://github.com/gauthig/firefly-touch/issues/124)) |
+| Dump valves through the gateway, from both wired panels | ✅ Confirmed on the coach 2026-12-20 ([#124](https://github.com/gauthig/firefly-touch/issues/124)) |
 
 All open work is in the [issue list](https://github.com/gauthig/firefly-touch/issues).
 
