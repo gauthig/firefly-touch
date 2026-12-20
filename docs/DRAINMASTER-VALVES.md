@@ -24,6 +24,10 @@ See also: [SYSTEM.md](SYSTEM.md) for where this node sits in the coach,
 
 ![Complete wiring diagram: the ESP32-S3-ETH-8DI-8RO drawn as photographed, every wire landed on its terminal — power spliced from the DrainMaster switch feed, all 8 relay channels, both sense front-ends, both valve harnesses](images/drainmaster-wiring-overview.svg)
 
+⚠️ **The drawing has both terminal strips in reverse order** (found 2026-12-20). Which wire goes to which *name* is
+right; the *position* of the screws is not. Go by the labels on the case, or by
+[Board access](#board-access). `COM` carries 12 V and sits at the USB end, not next to `7~36V`.
+
 Every connection on one drawing, using the board's own terminal names
 (`CH1`–`CH8`, `COM`/`DGND`/`DI1`–`DI8`). A filled dot means wires connect; a
 plain crossing does not. Source of truth for §5–§7 below — if a table and
@@ -354,9 +358,10 @@ W-GY→W-BK · R-GY→R-BK`.
 | Status RGB LED | `GPIO38` (WS2812) |
 | Buzzer | present; pin not published in the vendor wiki — confirm in the demo |
 
-**Enclosure terminal names** (what is actually silkscreened, top strip left to
-right): `RS485` · `7~36V` (`−` `+`) · `COM` `DGND` `DI1`…`DI8` · `USB` · `ETH`
-· `ANT`. Bottom strip: `CH1`…`CH8`, three screws each. Only `7~36V`, the DI
+**Terminal order**, with the case turned so the Waveshare logo reads the right way up (checked against Waveshare's
+photos 2026-12-20). Top strip, left to right: `RS485` · `7~36V` (`−` `+`) · `DI8`…`DI1` `DGND` `COM` · `USB` · `ETH` ·
+`ANT`. So from the USB end: `COM` is 1st, `DGND` 2nd, `DI1` 3rd, `DI2` 4th. The labels on this strip are printed
+upside down in that position. Bottom strip, left to right: `CH8`…`CH1`, three screws each. Only `7~36V`, the DI
 block and `CH1`–`CH8` are used; RS485, Ethernet and USB stay empty.
 
 ### Rule 1 — one choke point with an interlock
