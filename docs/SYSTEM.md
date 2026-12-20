@@ -226,7 +226,7 @@ these are the last measured versions; capture them again when v2 goes on.
 |---|---|---|---|
 | `mid_coach` | 183,011 B | 3,678,100 B | v2.07, 2026-12-19 |
 | `bedroom_remote` | 142,455 B | 3,126,440 B | v2.05, 2026-12-19 |
-| `main_cabinet` | about 158 KB | not recorded | v1.02, 2026-12-18 |
+| `main_cabinet` | 156,939 B | 4,840,724 B | v2.05, 2026-12-19 |
 | `gateway` | 109,459 B, lowest 76,520 B | 8,288,252 B | v2.04, 90 s after start with 6 links, 2026-12-19 |
 
 On the gateway, Wi-Fi costs about 120 KB of internal RAM. Anything large added there
@@ -277,6 +277,10 @@ Regenerating the file wipes the network key.
   [instance_map.yaml](instance_map.yaml) under `light_master`.
 
 ## After a power cut, and when something goes quiet
+
+**Tested on the coach 2026-12-19:** main switch off and on, and everything was running again after about 15 seconds,
+Bluetooth links included. ⚠️ **The valve node is on a different 12 V supply and stays on**, so the main switch does
+not restart it.
 
 The main switch powers the G6, the panels and the gateway together, so they start in no
 fixed order.

@@ -409,6 +409,9 @@ machine believes. It must **not** be a `vTaskDelay` inside the drive routine —
 if that task blocks, the motor stays energised. The timer is armed **before** the
 relays are switched on, and it keeps firing until the relay chip reads back "all off".
 
+⚠️ **The main power switch does not restart this board** (checked on the coach 2026-12-19): it stays on from its own
+12 V supply. A power cycle means removing that supply.
+
 ⚠️ **Count time in 64 bits here.** The lockout once compared 32-bit ticks, which wrap
 after 49.7 days of uptime and could then refuse every command until a power cycle
 ([#131](https://github.com/gauthig/firefly-touch/issues/131)). `valve_lockout_t` uses
