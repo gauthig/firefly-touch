@@ -69,8 +69,8 @@ machine setup* below.
 | `mid_coach` ("MID COACH") | 4.3B | **v2.07** (2026-12-19) | **v2.07** | ✅ Confirmed on the coach. Its valves read NO STATUS until the valve node is flashed |
 | `bedroom_remote` ("BEDROOM") | 4.3B | **v2.05** (2026-12-19) | **v2.05** | ✅ Confirmed on the coach. Needs the coach's network key in its sdkconfig |
 | `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.05** (2026-12-19) | **v2.05** | ✅ Confirmed on the coach. Flash through the **UART** port |
-| Stool-room gateway | S3-RS485-CAN | **v2.04** (2026-12-19) | **v2.04** | ✅ Clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors. v2.03 was confirmed from all three panels the same day; v2.04 adds the valve relay, not yet used by a valve node. Own version in `gateway/main/gw_publish.h` |
-| Dump-valve node | S3-ETH-8DI-8RO | 2026-10-16 | *unversioned* | ⬆️ Due, **last**, at the bay: the 50-day clock fault (#131) and signed messages from the gateway (#124). Until then, power-cycle it about once a month |
+| Stool-room gateway | S3-RS485-CAN | **v2.04** (2026-12-19) | **v2.05** | ⬆️ Due: v2.05 restarts the valve node when the gateway starts (#137). v2.04 runs clean and passed the overnight run. Own version in `gateway/main/gw_publish.h` |
+| Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | Flashed with the #124, #131 and #137 changes, clean boot. ⚠️ Not validated: no valve has been moved with this build yet |
 | `hvac_panel` ("HVAC") | 4.3B | **v1.00** (2026-09-07) | *retired* | Unplugged; the gateway has the thermostat link |
 | Basement Bluetooth proxy | classic ESP32 | *unversioned* | *retired* | Unplugged; its links are on the gateway |
 

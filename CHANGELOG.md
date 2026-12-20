@@ -12,7 +12,7 @@ Notable changes to firefly-touch. Format follows
 | `mid_coach` | v2.07 |
 | `bedroom_remote` | v2.05 |
 | `main_cabinet` | v2.05 |
-| Gateway | v2.04 |
+| Gateway | v2.05 |
 | Valve node | unversioned, needs reflashing |
 
 ### Added
@@ -20,6 +20,8 @@ Notable changes to firefly-touch. Format follows
 - **Dump valves through the gateway** (#124), from `mid_coach` and `main_cabinet`. Lost radio messages are sent
   again for up to 1.5 seconds, and the valve acts once.
 - **`bedroom_remote` shows an open dump valve** in its header.
+- **The gateway restarts the valve node when it starts up itself** (#137), because the main switch does not reach the
+  node's supply. Never while a valve is in use.
 
 ### Security
 

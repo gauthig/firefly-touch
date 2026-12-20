@@ -482,6 +482,19 @@ Radio messages get lost, so (`components/valve_relay`, host-tested):
 - A newer command replaces the older one at once, so a late OPEN can't undo a CLOSE.
 - After 45 s without a report the gateway tells the panels the node is offline.
 
+### Restart by the gateway
+
+The node has its own 12 V supply, so the coach's main switch does not restart it. The gateway does
+([#137](https://github.com/gauthig/firefly-touch/issues/137), gateway v2.05). ⚠️ Not yet tried on the coach.
+
+- From 10 s after **every** start of its own, the gateway asks the node to restart, every 5 s, until the node answers
+  that it has only just started. It stops asking after 5 minutes, and does not ask while a valve command is waiting.
+- **The node decides.** It refuses while a valve is moving and for 10 s after a valve command. It also refuses when it
+  has been up for less than 2 minutes, so one gateway start causes one restart, and a gateway that keeps crashing
+  can't keep the node down.
+- The node releases all relays first. A restart does not move a valve, and the positions are read from the sensors again.
+- ⚠️ A tap on a valve button in the few seconds the node needs to start is lost. Tap again.
+
 ---
 
 ## 9. Parts

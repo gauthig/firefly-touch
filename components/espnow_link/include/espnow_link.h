@@ -250,6 +250,13 @@ typedef struct {
     uint16_t cmd_id;   /* last command received for this valve, 0 = none */
 } espnow_valve_status_msg_t;
 
+/* Gateway asks the valve node to restart, and the node's answer (#137). */
+typedef struct {
+    uint8_t code;          /* valve_restart_code_t (components/valve_relay) */
+    uint8_t reserved[3];
+} espnow_valve_restart_msg_t;
+
+typedef void (*espnow_valve_restart_rx_cb_t)(const espnow_valve_restart_msg_t *msg, void *ctx);
 typedef void (*espnow_cmd_rx_cb_t)(const espnow_cmd_msg_t *msg, void *ctx);
 typedef void (*espnow_status_rx_cb_t)(const espnow_status_msg_t *msg, void *ctx);
 typedef void (*espnow_telem_rx_cb_t)(const espnow_telem_msg_t *msg, void *ctx);
@@ -324,6 +331,14 @@ bool espnow_link_send_valve_cmd(const espnow_valve_cmd_msg_t *msg);
 
 /* Valve node -> everyone; the gateway also repeats it for wireless panels. */
 bool espnow_link_send_valve_status(const espnow_valve_status_msg_t *msg);
+
+/* Restart request to the valve node, and its answer. */
+bool espnow_link_send_valve_restart(const espnow_valve_restart_msg_t *msg);
+bool espnow_link_send_valve_restart_answer(const espnow_valve_restart_msg_t *msg);
+
+/* Called from espnow_rx_task: requests on the node, answers on the gateway. */
+void espnow_link_set_valve_restart_rx_cb(espnow_valve_restart_rx_cb_t cb, void *ctx);
+void espnow_link_set_valve_restart_answer_rx_cb(espnow_valve_restart_rx_cb_t cb, void *ctx);
 
 /* Both are called from espnow_rx_task. */
 void espnow_link_set_valve_cmd_rx_cb(espnow_valve_cmd_rx_cb_t cb, void *ctx);

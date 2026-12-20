@@ -38,6 +38,7 @@ _Static_assert((int)FDGN_VALVE_ACT_OPEN == (int)ESPNOW_VALVE_ACTION_OPEN &&
 
 typedef struct {
     bool     is_cmd;
+    bool     is_restart;   /* the node's answer, in `value` */
     uint8_t  valve;
     uint8_t  value;     /* action or position */
     uint8_t  source;    /* CAN source address of a command */
@@ -45,6 +46,7 @@ typedef struct {
 } event_t;
 
 static QueueHandle_t s_q;
+static valve_restart_t s_restart;      /* zero at every start, so each start asks once */
 static valve_relay_t s_relay;          /* gw_valve task only; the report reads counters */
 static bool          s_known;          /* a valve node has been heard, ever (NVS) */
 static volatile bool s_fresh;
@@ -73,6 +75,13 @@ static void radio_status(const espnow_valve_status_msg_t *msg, void *ctx)
 {
     (void)ctx;
     const event_t e = { .valve = msg->valve, .value = msg->position, .id = msg->cmd_id };
+    post(&e);
+}
+
+static void radio_restart(const espnow_valve_restart_msg_t *msg, void *ctx)
+{
+    (void)ctx;
+    const event_t e = { .is_restart = true, .value = msg->code };
     post(&e);
 }
 
@@ -119,6 +128,16 @@ static void publish(uint32_t now)
 
 static bool handle(const event_t *e, uint32_t now)
 {
+    if (e->is_restart) {
+        if (valve_restart_answer(&s_restart, e->value)) {
+            ESP_LOGI(TAG, "valve node %s", s_restart.starting ? "has restarted"
+                                                             : "had only just started itself");
+        } else if (!s_restart.done) {
+            ESP_LOGI(TAG, "valve node: %s", e->value == VALVE_RESTART_STARTING
+                                                ? "restarting" : "busy, asking again");
+        }
+        return false;
+    }
     if (e->is_cmd) {
         const bool ok = valve_relay_submit(&s_relay, e->valve, e->value, now);
         ESP_LOGI(TAG, "valve %u %s from CAN 0x%02X%s", e->valve,
@@ -167,6 +186,15 @@ static void valve_task(void *arg)
             ESP_LOGW(TAG, "no answer from the valve node -- command dropped");
         }
 
+        const bool settled = s_restart.done;
+        if (valve_restart_poll(&s_restart, now, valve_relay_pending(&s_relay))) {
+            const espnow_valve_restart_msg_t m = { .code = VALVE_RESTART_ASK };
+            espnow_link_send_valve_restart(&m);
+        }
+        if (s_restart.done && !settled) {
+            ESP_LOGW(TAG, "no restart confirmed by the valve node -- no longer asking");
+        }
+
         if (valve_relay_expire(&s_relay, now)) {
             ESP_LOGW(TAG, "valve node silent for %u s", (unsigned)(VALVE_RELAY_FRESH_MS / 1000u));
             news = true;
@@ -196,6 +224,7 @@ esp_err_t gw_valve_start(void)
     }
     gw_can_set_valve_cmd_cb(can_cmd, NULL);
     espnow_link_set_valve_status_rx_cb(radio_status, NULL);
+    espnow_link_set_valve_restart_answer_rx_cb(radio_restart, NULL);
     ESP_LOGI(TAG, "valve relay on: 0FFCE -> valve node, positions -> 0FFCD (valve node %s)",
              s_known ? "known" : "not heard yet");
     return ESP_OK;

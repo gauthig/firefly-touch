@@ -64,7 +64,46 @@ bool valve_relay_status(valve_relay_t *r, uint8_t valve, uint8_t position, uint1
 /* Call at least every few seconds. True if a valve just went silent. */
 bool valve_relay_expire(valve_relay_t *r, uint32_t now_ms);
 
+/* ---------------------------------------------- restart the valve node -- *
+ *
+ * The valve node is on its own 12 V supply, so the main switch restarts the
+ * gateway and not the node (#137). After each start of its own the gateway
+ * therefore asks the node to restart, and goes on asking until the node says
+ * it has only just started. The node decides whether it is safe.
+ */
+#define VALVE_RESTART_FIRST_MS   10000u   /* after the gateway's own start */
+#define VALVE_RESTART_GAP_MS      5000u
+#define VALVE_RESTART_WINDOW_MS 300000u   /* then give up: the node is off or out of reach */
+#define VALVE_RESTART_MIN_UP_MS 120000    /* node: up for less than this, no restart */
+#define VALVE_RESTART_QUIET_MS   10000    /* node: none this soon after a valve command */
+
+typedef enum {
+    VALVE_RESTART_ASK          = 0,   /* gateway -> node */
+    VALVE_RESTART_STARTING     = 1,   /* node: restarting now */
+    VALVE_RESTART_JUST_STARTED = 2,   /* node: up for less than VALVE_RESTART_MIN_UP_MS */
+    VALVE_RESTART_BUSY         = 3,   /* node: a valve is in use, ask again */
+} valve_restart_code_t;
+
+/* Gateway side. Zero-initialise at start. */
+typedef struct {
+    bool     done;       /* latched, so a clock wrap cannot start it again */
+    bool     asked;
+    bool     starting;   /* the node said it would */
+    uint32_t sent_ms;
+} valve_restart_t;
+
+/* Call at least every few seconds with milliseconds since boot. True: ask
+ * now. `hold`: a valve command is waiting, which goes first. */
+bool valve_restart_poll(valve_restart_t *r, uint32_t up_ms, bool hold);
+
+/* The node's answer. True when that settles it. */
+bool valve_restart_answer(valve_restart_t *r, uint8_t code);
+
 /* ------------------------------------------------------- valve node ---- */
+
+/* What to answer a restart request, and so whether to restart. `quiet_ms`:
+ * since the last valve command, or since boot if there was none. */
+valve_restart_code_t valve_restart_decide(int64_t up_ms, int64_t quiet_ms, bool driving);
 
 /* Zero-initialise, one per valve. 64-bit milliseconds since boot. */
 typedef struct {

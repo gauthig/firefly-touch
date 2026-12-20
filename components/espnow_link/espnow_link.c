@@ -85,6 +85,9 @@ typedef enum {
      * case label. Nothing was deployed with the valve frames yet. */
     ESPNOW_FRAME_VALVE_CMD = 5,
     ESPNOW_FRAME_VALVE_STATUS = 6,
+    /* 7 is ESPNOW_AUTH_TYPE_HELLO. */
+    ESPNOW_FRAME_VALVE_RESTART = 8,
+    ESPNOW_FRAME_VALVE_RESTART_ANSWER = 9,
 } espnow_frame_type_t;
 
 /*
@@ -149,7 +152,8 @@ _Static_assert(sizeof(espnow_hvac_cmd_msg_t) <= sizeof(espnow_cmd_msg_t),
                "espnow_hvac_cmd_msg_t must fit the existing control-frame union");
 
 /* Valve frames exist only signed (#124); the payload size is checked there. */
-_Static_assert(sizeof(espnow_valve_cmd_msg_t) == 4 && sizeof(espnow_valve_status_msg_t) == 4,
+_Static_assert(sizeof(espnow_valve_cmd_msg_t) == 4 && sizeof(espnow_valve_status_msg_t) == 4 &&
+               sizeof(espnow_valve_restart_msg_t) == 4,
                "valve frame size changed -- the gateway, the valve node and the "
                "wireless panels must be reflashed together");
 
@@ -219,6 +223,10 @@ static espnow_valve_cmd_rx_cb_t s_valve_cmd_cb;
 static void *s_valve_cmd_cb_ctx;
 static espnow_valve_status_rx_cb_t s_valve_status_cb;
 static void *s_valve_status_cb_ctx;
+static espnow_valve_restart_rx_cb_t s_valve_restart_cb;
+static void *s_valve_restart_cb_ctx;
+static espnow_valve_restart_rx_cb_t s_valve_restart_answer_cb;
+static void *s_valve_restart_answer_cb_ctx;
 
 /* 32-bit aligned tick write/read is atomic on Xtensa; no lock needed
  * (same pattern as state_manager_bus_healthy()). */
@@ -310,6 +318,8 @@ static size_t payload_len_for(uint8_t type)
     case ESPNOW_FRAME_TELEMETRY:    return sizeof(espnow_telem_msg_t);
     case ESPNOW_FRAME_VALVE_CMD:    return sizeof(espnow_valve_cmd_msg_t);
     case ESPNOW_FRAME_VALVE_STATUS: return sizeof(espnow_valve_status_msg_t);
+    case ESPNOW_FRAME_VALVE_RESTART:
+    case ESPNOW_FRAME_VALVE_RESTART_ANSWER: return sizeof(espnow_valve_restart_msg_t);
     default:                        return 0;
     }
 }
@@ -409,6 +419,20 @@ static void dispatch(uint8_t type, const uint8_t *payload)
             s_valve_status_cb(&m, s_valve_status_cb_ctx);
         }
         break;
+    case ESPNOW_FRAME_VALVE_RESTART:
+        if (s_valve_restart_cb != NULL) {
+            espnow_valve_restart_msg_t m;
+            memcpy(&m, payload, sizeof(m));
+            s_valve_restart_cb(&m, s_valve_restart_cb_ctx);
+        }
+        break;
+    case ESPNOW_FRAME_VALVE_RESTART_ANSWER:
+        if (s_valve_restart_answer_cb != NULL) {
+            espnow_valve_restart_msg_t m;
+            memcpy(&m, payload, sizeof(m));
+            s_valve_restart_answer_cb(&m, s_valve_restart_answer_cb_ctx);
+        }
+        break;
     case ESPNOW_FRAME_CMD:
         if (s_cmd_cb != NULL) {
             espnow_cmd_msg_t m;
@@ -441,11 +465,11 @@ static uint32_t now_ms(void)
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
-/* Frames that move something. Only these demand a recently synced sender. */
+/* Frames that make a node do something. Only these demand a recently synced sender. */
 static bool is_actuating(uint8_t type)
 {
     return type == ESPNOW_FRAME_CMD || type == ESPNOW_FRAME_HVAC_CMD ||
-           type == ESPNOW_FRAME_VALVE_CMD;
+           type == ESPNOW_FRAME_VALVE_CMD || type == ESPNOW_FRAME_VALVE_RESTART;
 }
 
 static void handle_signed(const rx_item_t *item)
@@ -696,6 +720,18 @@ bool espnow_link_send_valve_status(const espnow_valve_status_msg_t *msg)
     return SEND_SIGNED(ESPNOW_FRAME_VALVE_STATUS, msg);
 }
 
+bool espnow_link_send_valve_restart(const espnow_valve_restart_msg_t *msg)
+{
+    (void)msg;
+    return SEND_SIGNED(ESPNOW_FRAME_VALVE_RESTART, msg);
+}
+
+bool espnow_link_send_valve_restart_answer(const espnow_valve_restart_msg_t *msg)
+{
+    (void)msg;
+    return SEND_SIGNED(ESPNOW_FRAME_VALVE_RESTART_ANSWER, msg);
+}
+
 void espnow_link_get_auth_stats(espnow_link_auth_stats_t *out)
 {
     if (out == NULL) {
@@ -751,6 +787,18 @@ void espnow_link_set_valve_status_rx_cb(espnow_valve_status_rx_cb_t cb, void *ct
 {
     s_valve_status_cb = cb;
     s_valve_status_cb_ctx = ctx;
+}
+
+void espnow_link_set_valve_restart_rx_cb(espnow_valve_restart_rx_cb_t cb, void *ctx)
+{
+    s_valve_restart_cb = cb;
+    s_valve_restart_cb_ctx = ctx;
+}
+
+void espnow_link_set_valve_restart_answer_rx_cb(espnow_valve_restart_rx_cb_t cb, void *ctx)
+{
+    s_valve_restart_answer_cb = cb;
+    s_valve_restart_answer_cb_ctx = ctx;
 }
 
 static const char *role_str(espnow_role_t role)

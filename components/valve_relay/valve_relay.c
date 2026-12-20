@@ -110,3 +110,45 @@ void valve_relay_note(valve_relay_last_t *l, uint16_t id, int64_t now_ms)
     l->id = id;
     l->ms = now_ms;
 }
+
+bool valve_restart_poll(valve_restart_t *r, uint32_t up_ms, bool hold)
+{
+    if (r->done) {
+        return false;
+    }
+    if (up_ms >= VALVE_RESTART_WINDOW_MS) {
+        r->done = true;
+        return false;
+    }
+    if (hold || up_ms < VALVE_RESTART_FIRST_MS ||
+        (r->asked && up_ms - r->sent_ms < VALVE_RESTART_GAP_MS)) {
+        return false;
+    }
+    r->asked = true;
+    r->sent_ms = up_ms;
+    return true;
+}
+
+bool valve_restart_answer(valve_restart_t *r, uint8_t code)
+{
+    if (r->done || !r->asked) {
+        return false;
+    }
+    if (code == VALVE_RESTART_STARTING) {
+        r->starting = true;   /* ask on: JUST_STARTED is the proof */
+    } else if (code == VALVE_RESTART_JUST_STARTED) {
+        r->done = true;
+    }
+    return r->done;
+}
+
+valve_restart_code_t valve_restart_decide(int64_t up_ms, int64_t quiet_ms, bool driving)
+{
+    if (up_ms < VALVE_RESTART_MIN_UP_MS) {
+        return VALVE_RESTART_JUST_STARTED;
+    }
+    if (driving || quiet_ms < VALVE_RESTART_QUIET_MS) {
+        return VALVE_RESTART_BUSY;
+    }
+    return VALVE_RESTART_STARTING;
+}

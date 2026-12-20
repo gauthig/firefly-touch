@@ -637,6 +637,8 @@ The facts most likely to be re-derived the hard way:
 repeat every 150 ms for 1.5 s until a status carries the command's id, the node acts on an id once, a newer
 command replaces an older one.
 
+- **Restart** (#137): types 8 / 9. After each start of its own the gateway asks the node to restart until it answers
+  "just started"; the node refuses while a valve is in use. Rules: `valve_restart_*` in `components/valve_relay`.
 - ⚠️ **NO STATUS is not OFFLINE.** The gateway publishes a silent node as offline only if it has ever heard one
   (NVS `gw_valve`/`known`), so panels read NO STATUS until the node is flashed with signed firmware.
 - Wireless panels hear positions from the node or from the gateway's copy. One that gets valve buttons must send

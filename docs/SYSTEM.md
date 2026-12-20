@@ -211,8 +211,8 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 | `main_cabinet` v2.05 | 964,224 B (0.92 MiB) | 77 % |
 | `mid_coach` v2.07 | 916,768 B (0.87 MiB) | 78 % |
 | `bedroom_remote` v2.05 | 1,467,200 B (1.40 MiB) | 65 % |
-| `gateway` v2.04 | 1,151,824 B (1.10 MiB) | 73 % |
-| valve node | 765,648 B (0.73 MiB) | 76 % of 3 MiB |
+| `gateway` v2.05 | 1,152,688 B (1.10 MiB) | 73 % |
+| valve node | 766,304 B (0.73 MiB) | 76 % of 3 MiB |
 | `hvac_panel` v2.01 (retired) | 1,554,320 B (1.48 MiB) | 63 % |
 
 `main_cabinet` and `mid_coach` are the small ones because they have no Wi-Fi code at all.
@@ -280,7 +280,9 @@ Regenerating the file wipes the network key.
 
 **Tested on the coach 2026-12-19:** main switch off and on, and everything was running again after about 15 seconds,
 Bluetooth links included. ⚠️ **The valve node is on a different 12 V supply and stays on**, so the main switch does
-not restart it.
+not restart it. From gateway v2.05 the gateway does that instead
+([#137](https://github.com/gauthig/firefly-touch/issues/137)): after each start of its own it asks the valve node to
+restart. Details: [DRAINMASTER-VALVES.md](DRAINMASTER-VALVES.md#restart-by-the-gateway).
 
 The main switch powers the G6, the panels and the gateway together, so they start in no
 fixed order.

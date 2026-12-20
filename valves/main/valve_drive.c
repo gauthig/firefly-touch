@@ -7,6 +7,7 @@
 
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 
 #include "espnow_link.h"
@@ -75,6 +76,39 @@ static void valve_cmd_rx(const espnow_valve_cmd_msg_t *msg, void *ctx)
         s_cmd_id[msg->valve] = msg->id;
     }
     send_status((valve_id_t)msg->valve);
+}
+
+/*
+ * The gateway has just started and asks this node to do the same (#137): the
+ * main switch does not reach this board's supply. Runs in espnow_rx_task, the
+ * one that queues valve commands, so none can slip in before the restart.
+ */
+static void valve_restart_rx(const espnow_valve_restart_msg_t *msg, void *ctx)
+{
+    (void)ctx;
+    if (msg->code != VALVE_RESTART_ASK) {
+        return;
+    }
+    const int64_t up = now_ms();
+    int64_t quiet = up;
+    for (valve_id_t v = 0; v < VALVE_COUNT; v++) {
+        if (s_last_cmd[v].seen && up - s_last_cmd[v].ms < quiet) {
+            quiet = up - s_last_cmd[v].ms;
+        }
+    }
+    const bool driving = s_driving || uxQueueMessagesWaiting(s_cmd_queue) > 0;
+    const valve_restart_code_t code = valve_restart_decide(up, quiet, driving);
+    const espnow_valve_restart_msg_t answer = { .code = (uint8_t)code };
+    espnow_link_send_valve_restart_answer(&answer);
+    ESP_LOGW(TAG, "gateway asks for a restart: %s",
+             code == VALVE_RESTART_STARTING ? "restarting now"
+             : code == VALVE_RESTART_BUSY   ? "not now, a valve is in use"
+                                            : "not needed, only just started");
+    if (code == VALVE_RESTART_STARTING) {
+        valve_control_release_all();
+        vTaskDelay(pdMS_TO_TICKS(200));   /* let the answer reach the air */
+        esp_restart();
+    }
 }
 
 static const char *position_str(uint8_t position)
@@ -361,6 +395,7 @@ esp_err_t valve_drive_init(void)
     }
 
     espnow_link_set_valve_cmd_rx_cb(valve_cmd_rx, NULL);
+    espnow_link_set_valve_restart_rx_cb(valve_restart_rx, NULL);
 
     if (xTaskCreate(valve_drive_task, "valve_drive", DRIVE_TASK_STACK, NULL,
                     DRIVE_TASK_PRIO, NULL) != pdPASS) {
