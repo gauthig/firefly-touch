@@ -3,15 +3,11 @@
  * cabinet touchscreen.
  * Build: idf.py -B build_main_cabinet -DPANEL=main_cabinet build
  *
- * FIRST PANEL ON A DIFFERENT BOARD: a Waveshare ESP32-S3-Touch-LCD-7B
- * (1024x600), not the 4.3B the other three use. The root CMakeLists.txt
- * maps PANEL -> BOARD, so nothing here selects it; see
- * components/board/board_lcd7b for why that mapping matters (CAN moves to
- * GPIO20/19, where the 4.3B has RS485, and it is muxed against native USB).
- * It was previously the non-B 800x480 7" (components/board/board_lcd7),
- * kept as an unused reference.
+ * On a Waveshare ESP32-S3-Touch-LCD-7B (1024x600), not the 4.3B the other
+ * panels use. The root CMakeLists.txt maps PANEL -> BOARD, so nothing here
+ * selects it; CAN is on other pins there (components/board/board_lcd7b.h).
  *
- * HOME DASHBOARD + PLAN SCREENS (#119, replacing the side-nav rail):
+ * HOME DASHBOARD + PLAN SCREENS (#119):
  *
  *   HOME    -> screen 0   dashboard: tanks, battery, shore, solar, zones, and
  *                         the colour tiles below (PANEL_DEFAULT_SCREEN)
@@ -40,43 +36,28 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 5   /* 1.03: live dump-valve buttons on CAN (#121)
+#define PANEL_VERSION_MINOR 6   /* 1.03: live dump-valve buttons on CAN (#121)
                                  * 2.04: inside-only all lights, NO CONNECTION, CAN recovery (#132-#134)
-                                 * 2.05: a silent valve controller reads offline at once (#124) */
+                                 * 2.05: a silent valve controller reads offline at once (#124)
+                                 * 2.06: retired code removed (#124) */
 
 /* Hardwired to the RV-C bus (source address 0x83 = 0x80 + 3). */
 
-/* CAN-only since #98 step D (#117): battery, shore, solar and the
- * thermostat zones arrive as the gateway's custom DGNs on the bus
- * (main/dgn_rx.c), so this panel runs no Wi-Fi / ESP-NOW at all. It used to
- * listen to the basement proxy's ESP-NOW broadcasts. */
+/* Battery, shore, solar, thermostat and valves arrive as the gateway's custom
+ * DGNs on the bus (main/dgn_rx.c). This panel runs no Wi-Fi. */
 #define PANEL_DGN_RX 1
 
-#define PANEL_HAS_SCREEN_2 1
 #define PANEL_HAS_SCREEN_3 1
 #define PANEL_HAS_SCREEN_4 1
 #define PANEL_HAS_SCREEN_5 1
 #define PANEL_HAS_HOME_DASHBOARD 1
-/* GREY / BLACK dump valves: 0FFCE commands out, 0FFCD positions in. The
- * gateway does not relay them yet (epic #98 step E), so nothing moves. */
+/* GREY / BLACK dump valves: 0FFCE commands out, 0FFCD positions in. */
 #define PANEL_HAS_VALVE_CONTROL 1
 #define PANEL_PLAN_SCREEN_COUNT  2   /* inside floor plan, outside */
 
-/*
- * Thermostat: the stool-room gateway holds the BLE link. This panel shows a
- * CLIMATE rail section from the gateway's HVAC DGNs and sends changes as
- * 0FFCA thermostat-command frames on CAN (main/bridge_tx.c).
- */
+/* The CLIMATE screen; changes go out as 0FFCA (main/bridge_tx.c). */
 #define PANEL_HAS_THERMOSTAT 1
-#define PANEL_WANTS_HVAC_CONTROL 1
 
-/* ALL COOL / ALL AQUA / ALL OFF row under the zone cards (#106). */
-#define PANEL_THERMOSTAT_ALL_ZONES 1
-
-/* Carries the MASTER and ALL LIGHTS buttons, both of which switch every
- * inside light. */
-#define PANEL_HAS_LIGHT_MASTER 1
-#define PANEL_HAS_LIGHT_SWEEP  1
 #define PANEL_DEFAULT_SCREEN 0   /* boot into (and idle back to) the dashboard */
 
 /* Waveshare ESP32-S3-Touch-LCD-7B, run in its native landscape orientation
@@ -105,12 +86,11 @@ static const panel_btn_def_t PANEL_BUTTONS[] = {
 
 /*
  * Screen 1 — POWER. The battery bank (combined across the three parallel
- * packs) beside the Hughes Power Watchdog's Line 1 / Line 2 readout. Both
- * arrive as broadcasts; neither takes an RV-C instance.
+ * packs) beside the Hughes Power Watchdog's Line 1 / Line 2 readout. Neither
+ * takes an RV-C instance.
  */
 static const panel_btn_def_t PANEL_BUTTONS_2[] = {
     { .label = "BANK", .type = PANEL_BTN_BATTERY_SUMMARY, .instances = {0}, .instance_count = 0 },
-    { .label = "SHORE", .type = PANEL_BTN_SHORE_POWER, .instances = {0}, .instance_count = 0 },
 };
 
 #define PANEL_BUTTON_COUNT_2 (sizeof(PANEL_BUTTONS_2) / sizeof(PANEL_BUTTONS_2[0]))
@@ -119,12 +99,11 @@ static const panel_btn_def_t PANEL_BUTTONS_2[] = {
  * Screen 2 — TANKS. The three SeeLevel gauges, each in its own colour, laid
  * out by main/ui/ui_dashboard.c (ui_tanks_build). GREY and BLACK get a
  * dump-valve card (#121): OPEN takes two taps, CLOSE one, sent to the gateway
- * as 0FFCE with the position read back from 0FFCD. The gateway starts
- * relaying them in epic #98 step E; until then the card reports no reply.
+ * as 0FFCE with the position read back from 0FFCD.
  *
  * Tank instances are bus-confirmed: 0 = fresh, 1 = black, 2 = grey. The
- * GREY/BLACK labels are load-bearing — ui.c finds them by name to drive the
- * status bar's "Grey-Black OK/Warn/FULL" readout.
+ * GREY/BLACK labels are load-bearing — ui.c finds them by name for the
+ * tank warning in the status bar.
  */
 static const panel_btn_def_t PANEL_BUTTONS_3[] = {
     { .label = "FRESH", .type = PANEL_BTN_TANK_LEVEL, .instances = {0}, .instance_count = 1 },
@@ -139,10 +118,7 @@ static const panel_btn_def_t PANEL_BUTTONS_3[] = {
  * battery volts, and controller/battery temperature in F, with the charging
  * state (mppt / boost / float) in the header.
  *
- * Arrives as an ESP-NOW broadcast from the basement proxy, which holds the
- * BLE link to the controller's BT-2 module — this panel has no link to it
- * and needs none, exactly like the battery bank and shore power above.
- * Takes no instances: the controller is a BLE peer, not an RV-C node.
+ * Takes no instances: the controller is not an RV-C node.
  */
 static const panel_btn_def_t PANEL_BUTTONS_4[] = {
     { .label = "SOLAR", .type = PANEL_BTN_SOLAR, .instances = {0}, .instance_count = 0 },

@@ -23,12 +23,12 @@ CONFIG_BT_BLUEDROID_ENABLED=y
 CONFIG_BT_GATTC_ENABLE=y
 CONFIG_BT_GATTS_ENABLE=n
 # ble_host's scan arbiter uses the legacy 4.2 GAP scan API, which is not linked
-# when BLE 5.0 features are on (same fix as panels/sdkconfig.hvac_panel.defaults).
+# when BLE 5.0 features are on.
 CONFIG_BT_BLE_42_FEATURES_SUPPORTED=y
 CONFIG_BT_BLE_50_FEATURES_SUPPORTED=n
 # Six devices (3 packs, Watchdog, solar, thermostat) plus scanning. Host and
-# controller limits must agree -- the classic proxy's lesson, where only the host
-# value was raised and the 4th link failed. S3 controller symbol is MAX_ACT.
+# controller limits must agree: with only
+# the host value raised, the 4th link fails. S3 controller symbol is MAX_ACT.
 CONFIG_BT_ACL_CONNECTIONS=7
 CONFIG_BT_CTRL_BLE_MAX_ACT=8
 CONFIG_BT_ALLOCATION_FROM_SPIRAM_FIRST=y
@@ -37,5 +37,6 @@ CONFIG_TWAI_ISR_IN_IRAM=y
 
 # ESP-NOW (#98 step 2c): WiFi shares the radio with BLE through IDF's software
 # coexistence manager (on by default once both are enabled). WiFi/LWIP buffers
-# go to PSRAM to keep internal RAM for Bluedroid, as on hvac_panel.
+# go to PSRAM to keep internal RAM for Bluedroid. Do not add
+# CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY: it makes Bluedroid's start-up allocation fail.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y

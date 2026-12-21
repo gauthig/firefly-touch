@@ -67,7 +67,7 @@
  * register map, Utils.py for the CRC table and the temperature sign flag).
  *
  * **BYTE LAYOUT VERIFIED ON THIS COACH'S CONTROLLER, 2026-08-26.** A real
- * 73-byte response captured from the basement proxy is committed as the
+ * 73-byte response captured from the real controller is committed as the
  * regression vector `k_real_response` in the host test, and it decodes
  * self-consistently across every field at once: byte 2 declares 0x44 = 68
  * data bytes for the 34 words requested, the frame's own trailing CRC

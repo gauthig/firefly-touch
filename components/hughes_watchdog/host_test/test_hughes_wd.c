@@ -115,7 +115,7 @@ static void test_name_matching(void)
     assert(hughes_wd_name_matches("PMS9999"));
 
     /* Gen 2 units speak a different protocol entirely -- must NOT match, or
-     * the proxy would connect and then never decode anything. */
+     * the client would connect and then never decode anything. */
     assert(!hughes_wd_name_matches("WD_V5_1234"));
     assert(!hughes_wd_name_matches("WD_E6_ABCD"));
 

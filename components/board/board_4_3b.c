@@ -35,13 +35,10 @@
 static const char *TAG = "board_4_3b";
 
 /*
- * LVGL task stack. 8 KiB is fine for the button-grid / single-readout screens
- * the installed 4.3B panels carry. hvac_panel's thermostat screen has a far
- * deeper object tree (3 zone cards of nested flex rows + a mode-picker
- * overlay) and blows 8 KiB during render -- "stack overflow in task taskLVGL".
- * Its build overrides these via components/board/CMakeLists.txt:
- * a big stack, placed in PSRAM so it costs no internal DRAM (which is already
- * tight there with Bluedroid + WiFi + the LVGL heap).
+ * LVGL task stack. 8 KiB is fine for lights and readouts. A climate screen has
+ * a far deeper object tree and overflows it ("stack overflow in task
+ * taskLVGL"), so components/board/CMakeLists.txt gives that panel 24 KiB in
+ * PSRAM, which costs no internal RAM.
  */
 #ifndef BOARD_LVGL_TASK_STACK
 #define BOARD_LVGL_TASK_STACK 8192

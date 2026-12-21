@@ -143,7 +143,7 @@ void app_main(void)
     run_test_mode();
 #endif
 
-    ESP_ERROR_CHECK(espnow_link_init(ESPNOW_ROLE_VALVE_NODE));
+    ESP_ERROR_CHECK(espnow_link_init());
     ESP_ERROR_CHECK(valve_drive_init());
 
     ESP_LOGI(TAG, "up");

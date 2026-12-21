@@ -4,7 +4,7 @@ idf_component_register(
          "ui/ui_plan.c" "ui/ui_tabs.c" "ui/ui_valve_card.c" "ui/valve_tap.c"
          "bus_survey_task.c" "dgn_rx.c" "dgn_convert.c"
     INCLUDE_DIRS "." "ui" "${CMAKE_SOURCE_DIR}/panels"
-    REQUIRES rvc_protocol board ui_common espnow_link jbd_bms easytouch driver
+    REQUIRES rvc_protocol board ui_common espnow_link jbd_bms renogy_solar easytouch driver
              bus_survey can_recovery esp_timer firefly_dgn
 )
 

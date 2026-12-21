@@ -262,7 +262,7 @@ its stage 2 now replays these rates (about 5 fps, with the commands once per 10 
 ## 6. Source addresses
 
 Panels keep `0x80 + PANEL_INDEX`. The gateway joins the bus as a headless node, so `panels/REGISTRY.md`
-gains a *headless CAN nodes* table: **gateway = index 5, `0x85`**. Index 4 (`hvac_panel`) is retired, not
+gains a *headless CAN nodes* table: **gateway = index 5, `0x85`**. Index 4 (`hvac_panel`, retired) is not
 reused. Observed on this coach, never to be used: `0x8F` (G6), `0x9C`–`0x9F` (wall switch panels), `0xAF`
 (tank sensor). So indices must stay below 15.
 
@@ -275,7 +275,6 @@ reused. Observed on this coach, never to be used: `0x8F` (G6), `0x9C`–`0x9F` (
 | `mid_coach` | reads everything; sends `0FFCE`. CAN only |
 | `bedroom_remote` | not on the bus. Gets the same data from the gateway in signed ESP-NOW messages |
 | valve node | not on the bus. Signed messages to and from the gateway; its own limits stay as they are |
-| `proxy`, `hvac_panel` | retired, code kept until the cleanup in #124 |
 
 CAN panels pass these frames from `twai_rx_task` to a queue (`main/dgn_rx.c`), convert them in
 `main/dgn_convert.c`, and call the same

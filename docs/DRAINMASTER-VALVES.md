@@ -24,10 +24,6 @@ See also: [SYSTEM.md](SYSTEM.md) for where this node sits in the coach,
 
 ![Complete wiring diagram: the ESP32-S3-ETH-8DI-8RO drawn as photographed, every wire landed on its terminal — power spliced from the DrainMaster switch feed, all 8 relay channels, both sense front-ends, both valve harnesses](images/drainmaster-wiring-overview.svg)
 
-⚠️ **The drawing has both terminal strips in reverse order** (found 2026-12-20). Which wire goes to which *name* is
-right; the *position* of the screws is not. Go by the labels on the case, or by
-[Board access](#board-access). `COM` carries 12 V and sits at the USB end, not next to `7~36V`.
-
 Every connection on one drawing, using the board's own terminal names
 (`CH1`–`CH8`, `COM`/`DGND`/`DI1`–`DI8`). A filled dot means wires connect; a
 plain crossing does not. Source of truth for §5–§7 below — if a table and

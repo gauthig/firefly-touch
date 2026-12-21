@@ -2,22 +2,17 @@
 
 #include "panel_config.h"
 
-#if PANEL_HAS_EASYTOUCH
-#include "easytouch_client.h"
-#endif
-#if PANEL_WANTS_HVAC_CONTROL && PANEL_HAS_CAN
+#if PANEL_HAS_CAN
 #include "firefly_dgn.h"
 #include "twai_tasks.h"
-#elif PANEL_WANTS_HVAC_CONTROL
+#else
 #include "espnow_link.h"
 #endif
 
 #if PANEL_HAS_THERMOSTAT
 bool bridge_enqueue_hvac_change(const easytouch_change_t *change)
 {
-#if PANEL_HAS_EASYTOUCH
-    return easytouch_client_submit_change(change);
-#elif PANEL_WANTS_HVAC_CONTROL && PANEL_HAS_CAN
+#if PANEL_HAS_CAN
     /* A CAN panel: the gateway's thermostat-command DGN (0FFCA), one frame
      * per field, exactly as the ESP-NOW path splits them (#117). */
     bool sent = false;
@@ -39,7 +34,7 @@ bool bridge_enqueue_hvac_change(const easytouch_change_t *change)
         sent |= twai_enqueue_raw(FDGN_HVAC_CMD, f);
     }
     return sent;
-#elif PANEL_WANTS_HVAC_CONTROL
+#else
     bool sent = false;
     espnow_hvac_cmd_msg_t m = { .zone = change->zone };
     if (change->set_mode) {
@@ -55,16 +50,11 @@ bool bridge_enqueue_hvac_change(const easytouch_change_t *change)
         sent |= espnow_link_send_hvac_cmd(&m);
     }
     return sent;
-#else
-    (void)change;
-    return false;
 #endif
 }
 #endif
 
 #if PANEL_HAS_CAN
-
-#include "twai_tasks.h"
 
 bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
                                uint8_t level, uint8_t duration)
@@ -72,9 +62,7 @@ bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
     return twai_enqueue_dimmer_cmd(instance, cmd, level, duration);
 }
 
-#else /* !PANEL_HAS_CAN — relay to the bridge panel over ESP-NOW */
-
-#include "espnow_link.h"
+#else
 
 bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
                                uint8_t level, uint8_t duration)
@@ -92,8 +80,6 @@ bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
 
 #if PANEL_HAS_VALVE_CONTROL
 /* The gateway passes it to the valve node (#124). */
-#include "firefly_dgn.h"
-
 _Static_assert((int)FDGN_VALVE_ACT_CLOSE == (int)BRIDGE_VALVE_ACTION_CLOSE &&
                (int)FDGN_VALVE_ACT_OPEN == (int)BRIDGE_VALVE_ACTION_OPEN,
                "valve actions must match the 0FFCE encoding");

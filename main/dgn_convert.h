@@ -39,8 +39,8 @@ typedef struct {
     float solar_batt_v, solar_pv_v;
     float solar_pv_a, solar_pv_w, solar_ctrl_f, solar_batt_f;
 
-    /* Thermostat: rebuilt zone by zone, the same shape hvac_panel's client
-     * produced, so the widget cannot tell the difference. */
+    /* Thermostat: rebuilt zone by zone, as the wireless panel does in
+     * main.c. */
     easytouch_status_t hvac;
 } dgn_conv_t;
 

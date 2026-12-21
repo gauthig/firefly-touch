@@ -2,7 +2,7 @@
 # board: ESP32-S3, 16 MB flash, 8 MB embedded PSRAM. Same chip family as the
 # panels, but this scaffold uses none of PSRAM/TWAI/BLE/Bluetooth — no
 # display, no CAN wiring (ESP-NOW only per docs/DRAINMASTER-VALVES.md §1),
-# no BLE client. Left disabled rather than copied from the panel/proxy
+# no BLE client. Left disabled rather than copied from the panel
 # defaults so an unused peripheral doesn't quietly cost RAM or flash here.
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y

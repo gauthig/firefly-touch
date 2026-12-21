@@ -16,12 +16,10 @@
  *
  * Wire format (all signed frames are broadcast):
  *
- *   [0]      ESPNOW_AUTH_MARKER (0xA1) -- marker + format version; distinct
- *            from the legacy frame types 1..6 so both can share the air
- *            during the changeover
- *   [1]      inner type (the legacy ESPNOW_FRAME_* value, or HELLO)
+ *   [0]      ESPNOW_AUTH_MARKER (0xA1) -- marker + format version
+ *   [1]      inner type (ESPNOW_FRAME_* in espnow_link.c, or HELLO)
  *   [2..5]   sender counter, u32 little-endian, never goes backwards
- *   [6..n)   payload, the legacy struct for that type, unchanged
+ *   [6..n)   payload, that type's struct
  *   [n..n+8) tag = HMAC-SHA256(key, sender_mac || bytes[0..n)) truncated
  *
  * The sender MAC is covered by the tag but not sent (the radio supplies it),

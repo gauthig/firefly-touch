@@ -120,9 +120,7 @@ menu "Firefly gateway"
             default y
             help
                 Poll-and-release: connect, authenticate, read status, then
-                disconnect, so the phone app stays usable. While hvac_panel
-                still runs its own client, only one of the two should be
-                powered: both polling the thermostat would collide.
+                disconnect, so the phone app stays usable.
 
         config FIREFLY_EASYTOUCH_PASSWORD
             string "Micro-Air account password"
@@ -176,8 +174,7 @@ menu "Firefly gateway"
             help
                 Dimmer commands from ESP-NOW go onto the bus as
                 DC_DIMMER_COMMAND_2; real DC_DIMMER_STATUS_3 changes (and a
-                full resync every 30 s) go back out over ESP-NOW. Takes over
-                the job mid_coach did as PANEL_IS_BRIDGE.
+                full resync every 30 s) go back out over ESP-NOW.
 
     endmenu
 
@@ -199,18 +196,9 @@ menu "Firefly gateway"
                 MUST match every panel's channel -- there is no AP to
                 negotiate one, so a mismatch is silently invisible.
 
-        config FIREFLY_ESPNOW_SIGNED
-            bool "Signed frames on one network key"
-            default y
-            help
-                Every frame carries an HMAC tag made with FIREFLY_ESPNOW_NET_KEY
-                and goes out as a broadcast; any frame that verifies is
-                accepted, from any keyed node (components/espnow_auth).
-
         config FIREFLY_ESPNOW_NET_KEY
             string "Network key (SET LOCALLY -- the default is a public TEST key)"
             default "TEST-ONLY-firefly-touch-public-key-rekey-locally"
-            depends on FIREFLY_ESPNOW_SIGNED
             help
                 FOR TESTING ONLY. This default is committed to a public
                 repository, so it protects nothing. Anyone using this code
@@ -221,61 +209,12 @@ menu "Firefly gateway"
                 generator. Every node of one coach must carry the same key.
                 CI fails if a tracked file sets anything but this default.
 
-        config FIREFLY_ESPNOW_SEND_LEGACY
-            bool "Also send the old unsigned frames (changeover)"
-            default n
-            depends on FIREFLY_ESPNOW_SIGNED
-            help
-                Off: every node that talks to the gateway is signed. Deleted
-                with the rest of the old format (#124).
-
-        config FIREFLY_ESPNOW_ACCEPT_LEGACY
-            bool "Still act on old unsigned frames (changeover)"
-            default n
-            depends on FIREFLY_ESPNOW_SIGNED
-            help
-                Off, and must stay off: unsigned frames carry no proof of who
-                sent them.
-
-        config FIREFLY_ESPNOW_PEER_MAC
-            string "Legacy unicast peer MAC (leave the placeholder)"
-            default "AA:BB:CC:DD:EE:FF"
-            help
-                Legacy encrypted unicast only. Leave the placeholder: until
-                bedroom_remote is reflashed with signed frames (#98 step B/C)
-                its old-format frames go to mid_coach, which stays the lights
-                bridge for it, and afterwards it needs no unicast at all.
-
-        config FIREFLY_ESPNOW_PMK
-            string "Legacy ESP-NOW primary master key (TEST ONLY)"
-            default "firefly-pmk-0001"
-            help
-                Legacy encrypted unicast only, removed in #98 step E. This
-                default is public (issue #86): for testing only.
-
-        config FIREFLY_ESPNOW_LMK
-            string "Legacy ESP-NOW local master key (TEST ONLY)"
-            default "firefly-lmk-0001"
-            help
-                As FIREFLY_ESPNOW_PMK.
-
-        config FIREFLY_ESPNOW_VALVE_PEER_MAC
-            string "Valve node MAC (unused until step E)"
-            default "AA:BB:CC:DD:EE:FF"
-            help
-                Unused: the valve node's frames are signed. Deleted with the
-                rest of the old format (#124).
-
-        config FIREFLY_ESPNOW_VALVE_LMK
-            string "Valve node local master key (unused until step E)"
-            default "firefly-lmk-0001"
-
         config FIREFLY_TELEMETRY_INTERVAL_MS
             int "Shore-power / tank broadcast interval (ms)"
             default 5000
             range 1000 60000
             help
-                Same default as the proxy. Batteries and solar go out once
+                Batteries and solar go out once
                 per poll interval, the thermostat once per
                 FIREFLY_HVAC_BROADCAST_INTERVAL_MS.
 
@@ -284,7 +223,7 @@ menu "Firefly gateway"
             default 30000
             range 5000 120000
             help
-                Same default as hvac_panel. A viewing panel ages zones out
+                A viewing panel ages zones out
                 after 3x this.
 
         config FIREFLY_GW_ESPNOW_STRESS_HZ

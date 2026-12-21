@@ -95,15 +95,9 @@ way. The factory switches work whatever happens to the gateway or the radio.
 | **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, climate, power. No CAN wiring. | ESP-NOW (signed) |
 | **valve node** | Waveshare ESP32-S3-ETH-8DI-8RO | Headless, in the bay. Drives the two dump valves and reports their position from reed sensors, so a valve moved with the wall rocker shows too. Relay interlock and an independent 2 s cut-off. Own project: `valves/`. | ESP-NOW |
 
-**Retired, code kept until the cleanup in [#124](https://github.com/gauthig/firefly-touch/issues/124):**
-
-| Device | Was | Replaced by |
-|---|---|---|
-| `hvac_panel` (4.3B) | Panel holding the EasyTouch link | `gateway` |
-| Basement proxy (classic ESP32, `proxy/`) | Held the battery, Watchdog and solar links | `gateway` |
-
-⚠️ Keep both unplugged. Most of the Bluetooth devices accept one connection at a
-time, so a retired node that is powered takes links away from the gateway.
+**Retired:** `hvac_panel` (a 4.3B that held the thermostat link) and the basement Bluetooth
+proxy (a classic ESP32). The gateway does both jobs; their code is in tag `v2.00`. ⚠️ Keep them
+unplugged: most of the Bluetooth devices accept one connection at a time.
 
 Panel boards: ESP32-S3-WROOM-1, 16 MB flash / 8 MB octal PSRAM, GT911 touch on I²C,
 TJA1051 CAN transceiver, 7–36 V input. The 4.3B panels are 800×480 turned to
@@ -211,7 +205,6 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 | `bedroom_remote` v2.05 | 1,467,200 B (1.40 MiB) | 65 % |
 | `gateway` v2.05 | 1,152,688 B (1.10 MiB) | 73 % |
 | valve node | 766,304 B (0.73 MiB) | 76 % of 3 MiB |
-| `hvac_panel` v2.01 (retired) | 1,554,320 B (1.48 MiB) | 63 % |
 
 `main_cabinet` and `mid_coach` are the small ones because they have no Wi-Fi code at all.
 

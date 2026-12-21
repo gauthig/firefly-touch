@@ -2,7 +2,7 @@
  * renogy_solar_client — Bluedroid GATT-client for a Renogy MPPT charge
  * controller reached through a Renogy BT-1/BT-2 BLE module.
  *
- * Third BLE client on the basement proxy, after components/jbd_bms (the
+ * Runs on the gateway, beside components/jbd_bms (the
  * three battery packs) and components/hughes_watchdog (shore power). How it
  * differs from those two:
  *

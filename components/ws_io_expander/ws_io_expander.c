@@ -34,8 +34,7 @@ esp_err_t ws_io_expander_init(i2c_master_bus_handle_t bus)
     };
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(bus, &cfg, &s_dev), TAG, "add dev");
 
-    /* All EXIO to output; start every line low (matches board_lcd7.c's
-     * CH422G bring-up -- USB_SEL low so native USB stays alive until
+    /* All EXIO to output; start every line low (USB_SEL low so native USB stays alive until
      * board_twai_init(), backlight off until the panel is up). */
     ESP_RETURN_ON_ERROR(wr_reg(WS_IOEXP_REG_MODE, 0xFF), TAG, "mode=output");
     s_io_shadow = 0x00;

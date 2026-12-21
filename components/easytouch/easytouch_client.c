@@ -12,6 +12,12 @@
  */
 #include "easytouch_client.h"
 
+#include "sdkconfig.h"
+
+/* Compiled only where the option exists, i.e. on the gateway; a panel uses
+ * only easytouch_protocol.c. */
+#if CONFIG_FIREFLY_EASYTOUCH_ENABLED
+
 #include <string.h>
 
 #include "ble_host.h"
@@ -23,7 +29,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "sdkconfig.h"
 
 #include "easytouch_protocol.h"
 
@@ -573,3 +578,5 @@ bool easytouch_client_submit_change(const easytouch_change_t *change)
     xSemaphoreGive(s_lock);
     return true;
 }
+
+#endif /* CONFIG_FIREFLY_EASYTOUCH_ENABLED */

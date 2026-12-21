@@ -2,16 +2,12 @@
 #   .\build.ps1                        # build mid_coach
 #   .\build.ps1 -Panel bedroom_remote -Run
 #   .\build.ps1 -Shot preview.bmp      # headless screenshot (home screen)
-#   .\build.ps1 -Shot preview.bmp -Screen2   # ...of screen 2 instead
 #   .\build.ps1 -Panel main_cabinet -Shot p.bmp -Section LIGHTS
 param(
     [string]$Panel = "mid_coach",
     [switch]$Run,
     [string]$Shot = "",
-    [switch]$Screen2,
-    [switch]$Popup,     # with -Screen2: also open the per-pack detail popup
-    # Tap a section button by name before the shot. Needed on a side-nav
-    # panel, which has more sections than -Screen2/-Screen3 can name.
+    # Buttons to tap before the shot, by label: "TANKS,@1500" (@ms = wait).
     [string]$Section = ""
 )
 
@@ -40,8 +36,6 @@ $exe = Join-Path $build "sim_$Panel.exe"
 Write-Host "Built $exe"
 if ($Shot -ne "") {
     if ($Section -ne "")      { & $exe --shot $Shot "section:$Section" }
-    elseif ($Screen2 -and $Popup) { & $exe --shot $Shot screen2 popup }
-    elseif ($Screen2)         { & $exe --shot $Shot screen2 }
     else                      { & $exe --shot $Shot }
 }
 elseif ($Run)    { & $exe }

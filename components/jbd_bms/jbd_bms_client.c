@@ -476,8 +476,8 @@ esp_err_t jbd_bms_client_start(void)
         ESP_LOGI(TAG, "no batteries configured -- BLE client idle until MACs are set");
     }
 
-    /* The Bluedroid stack may already be up: on the basement proxy the
-     * Power Watchdog client shares it. ble_host owns the one-shot bring-up
+    /* The Bluedroid stack may already be up: the other BLE
+     * clients share it. ble_host owns the one-shot bring-up
      * and the single GAP/GATTC callback slots, and fans events out to every
      * client -- registering our own callbacks directly here would silently
      * unhook whichever client registered first. */

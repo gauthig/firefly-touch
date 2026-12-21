@@ -12,8 +12,7 @@ It is a personal project, provided without warranty.
   short-range radio links: ESP-NOW and Bluetooth Low Energy.
 - **Updates are by USB cable only.** There is no over-the-air update.
 - **An attacker has to be near the coach**, within radio range, or inside it.
-- **One weakness is open:** devices that have not been reflashed still accept an older,
-  unsigned kind of radio command. See [Known weaknesses](#known-weaknesses).
+- **Every radio command is signed.** The older unsigned kind is gone from the code.
 
 ## How each connection is protected
 
@@ -38,13 +37,9 @@ professional audit or a radio penetration test.
 
 ### In this project
 
-1. **Firmware from before this change still accepts unsigned radio commands.** The current
-   code of every device in use accepts signed messages only, but a device is fixed only
-   once it has been reflashed. On this coach that is done for all of them (2026-12-20). On a
-   device still running older firmware, someone in radio range who studied that code could
-   operate a dump valve.
-   Fix: [#129](https://github.com/gauthig/firefly-touch/issues/129) and
-   [#124](https://github.com/gauthig/firefly-touch/issues/124).
+1. **Firmware older than v2.06 (gateway) accepted unsigned radio commands.** The code no
+   longer has them at all ([#124](https://github.com/gauthig/firefly-touch/issues/124)). A
+   device still running an older build is fixed only once it is reflashed.
 2. **The keys in this repository are for testing only.** They are public and protect
    nothing. Ready-made release images contain them too. Set your own key and build from
    source, as described in [docs/FLASHING.md](docs/FLASHING.md).
@@ -67,7 +62,7 @@ against the versions in use:
 | LVGL 9.5.0 | [Font files](https://github.com/lvgl/lvgl/security/advisories/GHSA-ppfh-jjp4-qwpr), [image files](https://github.com/lvgl/lvgl/security/advisories/GHSA-7v3h-5xf7-w737), [cached files](https://github.com/lvgl/lvgl/security/advisories/GHSA-j4m6-rm4m-6j95), [GIF](https://github.com/lvgl/lvgl/security/advisories/GHSA-727h-pcmp-4wh2) | The panels load no font, image or GIF files |
 
 The 2025 ESP-NOW flaw, [CVE-2025-52471](https://github.com/espressif/esp-idf/security/advisories/GHSA-hqhh-cp47-fv5g),
-was fixed before the ESP-IDF version used here. Updating both libraries is part of
+was fixed before the ESP-IDF version used here. Updating both libraries is
 [#129](https://github.com/gauthig/firefly-touch/issues/129).
 
 ## Supported versions

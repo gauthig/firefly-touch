@@ -46,7 +46,7 @@ static const char k_status_8c_cooling[] =
 
 /*
  * REAL 410-byte "Get Status" response, captured verbatim off this coach's
- * 355 thermostat via easytouch_client on hvac_panel (COM23, 2026-09-06).
+ * 355 thermostat via easytouch_client, 2026-09-06.
  * ⚠️ The thermostat PRETTY-PRINTS: a TAB after every ':' and a NEWLINE
  * between entries ("Z_sts":\t{ ... "0":\t[ ... ]). The parser was rejecting
  * this until it learned to skip \t and \n, not just ':' and ' ' -- this

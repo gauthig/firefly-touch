@@ -16,13 +16,13 @@ on:
 # them together, deliberately, after a green run on the new image.
 jobs:
   # Two lanes. The fast lane (lint, panels, host-tests, secrets) always runs
-  # and costs ~20 s all told. The heavy lane -- six ESP-IDF builds at 3-5
+  # and costs ~20 s all told. The heavy lane -- five ESP-IDF builds at 3-5
   # minutes each -- is skipped when a push touches only documentation.
   #
   # Measured before writing this: Lint is 0.2 min, the builds are 2.9-4.8 min
   # each. Around 40% of non-merge commits on main are .md-only, because the
   # project's workflow deliberately exempts doc edits from the branch/PR
-  # cycle, so they land straight here and used to trigger all six builds.
+  # cycle, so they land straight here and used to trigger every build.
   #
   # Fails SAFE: anything it cannot classify builds everything.
   changes:
@@ -137,19 +137,11 @@ jobs:
             components/espnow_auth components/can_recovery \
             components/valve_relay
 
-  # The coach's real hardware identity -- device MACs, ESP-NOW PMK/LMK, BLE
-  # peer addresses, the EasyTouch account password -- lives only in the
-  # gitignored DEVICES.local.md and each build_<panel>/sdkconfig. Committed
-  # files name devices by role.
-  #
-  # That rule was previously enforced by remembering to run this grep by
-  # hand before a docs commit. A credential reaching a public repo is not
-  # undoable by a later commit, so it is checked mechanically instead.
-  # ⚠️ This job prevents the NEXT leak. It cannot undo issue #86, where the
-  # ESP-NOW keys actually in use are committed Kconfig defaults in a public
-  # repo -- those are allow-listed below precisely so this job does not fail
-  # red on a known, tracked problem. Remove the allow-list entry when #86 is
-  # resolved and the real keys move to build_<panel>/sdkconfig.
+  # The coach's real hardware identity -- device MACs, the ESP-NOW network
+  # key, BLE peer addresses, the EasyTouch account password -- lives only in
+  # the gitignored DEVICES.local.md and each local sdkconfig. Committed files
+  # name devices by role. A credential reaching a public repo is not undoable
+  # by a later commit, so it is checked mechanically.
   secrets:
     name: No credentials in tracked files
     runs-on: ubuntu-24.04
@@ -195,15 +187,10 @@ jobs:
             exit 1
           fi
 
-          # ESP-NOW keys. The two firefly-*-0001 strings are the currently
-          # deployed defaults and are the subject of issue #86 -- allow-listed
-          # so this job reports new leaks rather than re-reporting a known
-          # one. Any OTHER key value here means a real key was committed.
-          if git grep -nEi '(PMK|LMK)[^\n]*"[^"]{8,}"' \
-               | grep -viE 'firefly-(pmk|lmk)-0001|firefly-valve-lmk-01|CHANGE THIS' \
-               > /tmp/hits; then
-            echo "::error::An ESP-NOW key value appears in a tracked file."
-            echo "Keys belong in build_<panel>/sdkconfig -- see issue #86."
+          # The old ESP-NOW PMK/LMK settings are gone (#124); a value for
+          # one in a tracked file is a leftover or a leak either way.
+          if git grep -nEi '(PMK|LMK)[^\n]*"[^"]{8,}"' > /tmp/hits; then
+            echo "::error::An ESP-NOW PMK/LMK value appears in a tracked file."
             cat /tmp/hits
             exit 1
           fi
@@ -213,7 +200,7 @@ jobs:
         run: |
           # The signed-frame network key (components/espnow_auth, epic #98)
           # authorises every command on the coach -- lights, thermostat and
-          # eventually the dump valves. The committed Kconfig default starts
+          # the dump valves. The committed Kconfig default starts
           # "TEST-ONLY" and protects nothing; the real key lives only in each
           # device's local sdkconfig and DEVICES.local.md. Any other value in
           # a tracked file is a leak. "..." and "<...>" are allowed so the
@@ -361,27 +348,8 @@ jobs:
           gcc -Wall -Wextra -Werror -I../include ../espnow_auth_hmac.c ../espnow_auth.c test_espnow_auth.c -o test_espnow_auth
           ./test_espnow_auth
 
-  # The basement BLE proxy is a separate project on a different chip
-  # (classic ESP32, not the panels' S3), so the panel matrix above cannot
-  # cover it — without this job it would build on nobody's machine but the
-  # author's.
-  proxy:
-    name: Build ble proxy
-    needs: [changes, lint, host-tests]
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-      - name: idf.py build
-        uses: espressif/esp-idf-ci-action@v1
-        with:
-          esp_idf_version: v5.5.5
-          target: esp32
-          command: idf.py -C proxy -B proxy/build build
-
-  # Basement dump-valve controller — also a separate project (see
-  # valves/CMakeLists.txt), but on the panels' own ESP32-S3 target rather
-  # than proxy's classic ESP32.
+  # Basement dump-valve controller -- a separate project (see
+  # valves/CMakeLists.txt) on the panels' ESP32-S3.
   valves:
     name: Build valve node
     needs: [changes, lint, host-tests]
