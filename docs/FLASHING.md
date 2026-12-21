@@ -56,8 +56,8 @@ It is also on the first line of the boot log. Scheme (`main/firefly_version.h`):
 ## Current flash status
 
 ⚠️ **The cleanup of #124 changed every device.** Reflash them one at a time and check each on
-the coach before the pull request is merged; the valve node and `bedroom_remote` matter most,
-because their radio code changed.
+the coach before the pull request is merged. **The valve node is the exception**: nothing it does
+changed, so the 2026-12-20 build stays.
 
 **This table says what to reflash.** If *Last validated* is behind *Recommended*, the device is
 due. *Recommended* is what `main` builds. Ports and MAC addresses differ per computer; see *Local
@@ -69,7 +69,7 @@ machine setup* below.
 | `bedroom_remote` ("BEDROOM") | 4.3B | **v2.05** (2026-12-19) | **v2.06** | Due: signed radio only. Needs the coach's network key in its sdkconfig |
 | `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.05** (2026-12-19) | **v2.06** | Due: retired code removed. Flash through the **UART** port |
 | Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.06** | Due: signed radio only. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
-| Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | Due: signed radio only. The 2026-12-20 build was confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
+| Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | ✅ Current: the #124 cleanup changes nothing it does, so no reflash is needed. The 2026-12-20 build was confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
 
 ## Local machine setup
 

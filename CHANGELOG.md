@@ -7,7 +7,8 @@ Notable changes to firefly-touch. Format follows
 
 ### Removed (cleanup, #124)
 
-New builds for all five devices; each still has to be flashed and checked on the coach.
+New builds for the four devices below; each still has to be flashed and checked on the coach. The valve node
+keeps its 2026-12-20 build: only code it never used was removed.
 
 | Device | Version |
 |---|---|
@@ -15,7 +16,6 @@ New builds for all five devices; each still has to be flashed and checked on the
 | `bedroom_remote` | v2.06 |
 | `main_cabinet` | v2.06 |
 | Gateway | v2.06 |
-| Valve node | unversioned |
 
 - **The old unsigned radio frames** and their settings (PMK, LMK, partner addresses). Every radio message is
   signed now (#86, #95).
