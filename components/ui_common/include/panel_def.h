@@ -69,12 +69,9 @@ typedef enum {
      */
     PANEL_BTN_LOCAL_TOGGLE,
     /*
-     * All-lights master. Takes no instances: it reads "is any light on?"
-     * from the state manager and sweeps every instance currently reporting
-     * on when switched off. Turning ON uses the panel header's
-     * PANEL_MASTER_ON[] list, because RV-C has no all-on command and the
-     * G6's own LIGHT MASTER DGN has never been captured (see
-     * docs/instance_map.yaml). No dimming or ramp -- tap only.
+     * All lights in the coach, inside only: off, or on if none is lit. Takes
+     * no instances; ui.c walks the list in main/ui/coach_lights.c and sends
+     * each light an explicit ON / OFF 100 ms apart. Tap only.
      */
     PANEL_BTN_LIGHT_MASTER,
     /*
@@ -92,15 +89,7 @@ typedef enum {
      * every dimmer button -- never by the tap itself.
      */
     PANEL_BTN_VALVE,
-    /*
-     * All-lights SEQUENTIAL sweep. Like PANEL_BTN_LIGHT_MASTER it takes no
-     * instances and shows "is any light on?", tap only, no ramp. Unlike the
-     * master (which replays the factory rocker's six group frames at once,
-     * restoring each load's remembered level), this walks every DIMMER/SWITCH
-     * instance on the panel's main grid and sends it an explicit ON/OFF one
-     * at a time, 100 ms apart -- a literal all-on/all-off that also lights
-     * loads that were off. ui.c owns the walk and the spacing.
-     */
+    /* The same action as PANEL_BTN_LIGHT_MASTER, for a second button. */
     PANEL_BTN_LIGHT_SWEEP,
     PANEL_BTN_SPACER,         /* empty grid cell -- no widget, just holds the layout */
 } panel_btn_type_t;

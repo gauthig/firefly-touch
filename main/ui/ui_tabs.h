@@ -36,7 +36,7 @@ void ui_tabs_bar_build(lv_obj_t *scr, const ui_tab_t *kinds, uint8_t count,
 void ui_tabs_bar_active(uint8_t screen);
 
 /* Lights: `defs` are ordinary dimmer / switch buttons; label_alt is the
- * second line. The count is every light in the coach (coach_lights.h). */
+ * second line. The count is every inside light (coach_lights.h). */
 void ui_tabs_lights_build(lv_obj_t *pane, const panel_btn_def_t *defs, uint32_t count,
                           lv_obj_t **out, ui_dimmer_send_cb_t send_cb, bool night);
 void ui_tabs_lights_count(bool heard, uint8_t on);

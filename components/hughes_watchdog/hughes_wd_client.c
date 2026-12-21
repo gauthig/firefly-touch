@@ -23,6 +23,7 @@
 #include "esp_gatt_defs.h"
 #include "esp_gattc_api.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -38,6 +39,10 @@ static const char *TAG = "hughes_wd";
  * line stale. */
 #define WD_STALE_WINDOW_MS 15000
 #define WD_ATTR_RESULT_MAX 4
+/* Time limits on getting connected (#135): waiting for a turn can take
+ * ble_host's 35 s limit for each client ahead; setup once linked, seconds. */
+#define WD_CONNECT_LIMIT_MS 180000
+#define WD_SETUP_LIMIT_MS   20000
 
 /* Log this many complete raw packets at boot so a bench run can confirm the
  * documented byte layout against the Watchdog's own display. See the
@@ -97,6 +102,9 @@ static hughes_wd_reading_t s_reading[HUGHES_WD_MAX_LINES];
 static bool       s_reading_valid[HUGHES_WD_MAX_LINES];
 static TickType_t s_reading_tick[HUGHES_WD_MAX_LINES];
 
+static esp_timer_handle_t s_limit;     /* runs only while WD_CONNECTING */
+static bool s_linked;                  /* the peer answered, setup is running */
+
 /* Handle into ble_host's shared scanner; -1 until registered. */
 static int s_scan_handle = -1;
 
@@ -123,15 +131,40 @@ static const esp_bt_uuid_t k_cccd_uuid = {
  */
 static void start_scan(void)
 {
+    esp_timer_stop(s_limit);
     s_state = WD_SCANNING;
+    s_linked = false;
     s_buf_len = 0;
     ble_host_scan_want(s_scan_handle, true);
+}
+
+static void limit_start(uint32_t ms)
+{
+    esp_timer_stop(s_limit);
+    esp_timer_start_once(s_limit, (uint64_t)ms * 1000u);
+}
+
+static void limit_cb(void *arg)
+{
+    (void)arg;
+    if (s_state != WD_CONNECTING) {
+        return;
+    }
+    ESP_LOGW(TAG, "%s took too long -- starting over", s_linked ? "setup" : "connecting");
+    if (s_linked) {
+        esp_ble_gattc_close(s_gattc_if, s_conn_id);
+    } else {
+        ble_host_open_cancel(s_gattc_if, s_bda);
+    }
+    start_scan();
 }
 
 static void try_connect(void)
 {
     ESP_LOGI(TAG, "connecting to %s", s_peer_str);
+    s_linked = false;
     s_state = WD_CONNECTING;
+    limit_start(WD_CONNECT_LIMIT_MS);
 
     /* Through ble_host's connect arbiter (one LE attempt per node), which
      * also owns the BLE 4.2/5.0 open-API choice that used to live here. */
@@ -301,7 +334,12 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
         if (memcmp(p->connect.remote_bda, s_bda, sizeof(esp_bd_addr_t)) != 0) {
             return;
         }
+        /* Also when it answers after being given up on: take the link. */
+        ble_host_scan_want(s_scan_handle, false);
         s_conn_id = p->connect.conn_id;
+        s_linked = true;
+        s_state = WD_CONNECTING;
+        limit_start(WD_SETUP_LIMIT_MS);
         s_svc_start = s_svc_end = s_notify_handle = 0;
         s_buf_len = 0;
         esp_ble_gattc_send_mtu_req(gattc_if, s_conn_id);
@@ -313,6 +351,7 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
         }
         if (p->dis_srvc_cmpl.status != ESP_GATT_OK) {
             ESP_LOGW(TAG, "service discovery failed, status %d", p->dis_srvc_cmpl.status);
+            esp_ble_gattc_close(gattc_if, s_conn_id);
             break;
         }
         esp_ble_gattc_search_service(gattc_if, s_conn_id, (esp_bt_uuid_t *)&k_svc_uuid);
@@ -357,6 +396,7 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
     case ESP_GATTC_REG_FOR_NOTIFY_EVT: {
         if (p->reg_for_notify.status != ESP_GATT_OK) {
             ESP_LOGW(TAG, "notify registration failed, status %d", p->reg_for_notify.status);
+            esp_ble_gattc_close(gattc_if, s_conn_id);
             break;
         }
         esp_gattc_descr_elem_t descrs[WD_ATTR_RESULT_MAX];
@@ -374,6 +414,7 @@ static void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_
                                        sizeof(enable), enable,
                                        ESP_GATT_WRITE_TYPE_RSP, ESP_GATT_AUTH_REQ_NONE);
         s_state = WD_READY;
+        esp_timer_stop(s_limit);
         ESP_LOGI(TAG, "subscribed -- streaming telemetry from %s", s_peer_str);
         break;
     }
@@ -411,6 +452,9 @@ esp_err_t hughes_wd_client_start(void)
     if (s_lock == NULL) {
         return ESP_ERR_NO_MEM;
     }
+
+    const esp_timer_create_args_t limit = { .callback = limit_cb, .name = "wd_limit" };
+    ESP_ERROR_CHECK(esp_timer_create(&limit, &s_limit));
 
     s_pin_valid = parse_pin(CONFIG_FIREFLY_WD_MAC, s_pin_bda);
     if (s_pin_valid) {

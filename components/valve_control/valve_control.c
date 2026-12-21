@@ -53,3 +53,18 @@ valve_step_result_t valve_decide_step(valve_action_t action, uint32_t elapsed_ms
     }
     return VALVE_STEP_CONTINUE;
 }
+
+void valve_lockout_note(valve_lockout_t *l, valve_action_t action, int64_t now_ms)
+{
+    l->driven = true;
+    l->last = action;
+    l->ended_ms = now_ms;
+}
+
+bool valve_lockout_allows(const valve_lockout_t *l, valve_action_t action, int64_t now_ms)
+{
+    if (!l->driven || (action == VALVE_ACTION_CLOSE && l->last == VALVE_ACTION_OPEN)) {
+        return true;
+    }
+    return now_ms - l->ended_ms >= (int64_t)VALVE_REDRIVE_LOCKOUT_MS;
+}

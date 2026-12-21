@@ -6,8 +6,8 @@
  *                            DC_DIMMER_STATUS_3 and posts to the status
  *                            queue for the state manager.
  *   twai_tx_task  (prio 11): drains the TX queue and transmits, so nothing
- *                            else ever blocks on the bus. Handles bus-off
- *                            recovery.
+ *                            else ever blocks on the bus. Checks the
+ *                            controller every second and recovers it.
  */
 #include "twai_tasks.h"
 
@@ -20,8 +20,10 @@
 
 #include "driver/twai.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "sdkconfig.h"
 
+#include "can_recovery.h"
 #include "panel_config.h"
 #include "rvc_protocol.h"
 #include "state_manager.h"
@@ -63,8 +65,6 @@ static void twai_rx_task(void *arg)
             continue;
         }
 
-        state_manager_note_rx();
-
 #if CONFIG_FIREFLY_BUS_SURVEY
         bus_survey_on_frame(&msg);   /* diagnostic build only; never logs here */
 #endif
@@ -74,6 +74,9 @@ static void twai_rx_task(void *arg)
         }
 
         const rvc_id_t id = rvc_id_unpack(msg.identifier);
+        if (id.source_addr == RVC_SA_G6) {
+            state_manager_note_rx();
+        }
 
 #if CONFIG_FIREFLY_SNIFFER_MODE
         ESP_LOGI(TAG,
@@ -122,15 +125,41 @@ static void twai_rx_task(void *arg)
 
 /* ------------------------------------------------------------------ TX -- */
 
-static void recover_if_bus_off(void)
+/* Runs every second whether or not anything is being sent, so a panel that
+ * only listens recovers too. The schedule is can_recovery.c's. */
+static void check_controller(void)
 {
+    static can_recovery_t s_rec;
+    static bool s_was_down;
     twai_status_info_t info;
-    if (twai_get_status_info(&info) == ESP_OK && info.state == TWAI_STATE_BUS_OFF) {
-        ESP_LOGE(TAG, "bus-off — initiating recovery");
+    if (twai_get_status_info(&info) != ESP_OK) {
+        return;
+    }
+    can_link_state_t st = CAN_LINK_RUNNING;
+    switch (info.state) {
+    case TWAI_STATE_BUS_OFF:    st = CAN_LINK_BUS_OFF; break;
+    case TWAI_STATE_RECOVERING: st = CAN_LINK_RECOVERING; break;
+    case TWAI_STATE_STOPPED:    st = CAN_LINK_STOPPED; break;
+    default: break;
+    }
+    if ((st != CAN_LINK_RUNNING) != s_was_down) {
+        s_was_down = st != CAN_LINK_RUNNING;
+        if (s_was_down) {
+            ESP_LOGE(TAG, "CAN controller is off the bus");
+        } else {
+            ESP_LOGI(TAG, "CAN controller is back on the bus");
+        }
+    }
+    switch (can_recovery_step(&s_rec, st, (uint32_t)(esp_timer_get_time() / 1000))) {
+    case CAN_DO_RECOVER:
+        ESP_LOGW(TAG, "bus-off -- recovery try");
         twai_initiate_recovery();
-        /* Driver returns to stopped state once recovered. */
-        vTaskDelay(pdMS_TO_TICKS(100));
+        break;
+    case CAN_DO_START:
         twai_start();
+        break;
+    default:
+        break;
     }
 }
 
@@ -140,7 +169,9 @@ static void twai_tx_task(void *arg)
     dimmer_cmd_msg_t cmd;
 
     for (;;) {
-        if (xQueueReceive(s_tx_queue, &cmd, portMAX_DELAY) != pdTRUE) {
+        const bool have = xQueueReceive(s_tx_queue, &cmd, pdMS_TO_TICKS(1000)) == pdTRUE;
+        check_controller();
+        if (!have) {
             continue;
         }
 
@@ -154,7 +185,6 @@ static void twai_tx_task(void *arg)
             const esp_err_t rerr = twai_transmit(&raw, pdMS_TO_TICKS(100));
             if (rerr != ESP_OK) {
                 ESP_LOGW(TAG, "TX failed (%s): DGN %05" PRIX32, esp_err_to_name(rerr), cmd.raw_dgn);
-                recover_if_bus_off();
             }
             continue;
         }
@@ -180,7 +210,6 @@ static void twai_tx_task(void *arg)
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "TX failed (%s): inst=%u cmd=%u",
                      esp_err_to_name(err), cmd.instance, cmd.command);
-            recover_if_bus_off();
         } else {
             ESP_LOGD(TAG, "TX inst=%u cmd=%u level=%u",
                      cmd.instance, cmd.command, cmd.level);
@@ -219,26 +248,6 @@ bool twai_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
     };
     if (xQueueSend(s_tx_queue, &msg, 0) != pdTRUE) {
         ESP_LOGW(TAG, "TX queue full, dropped cmd %u for instance %u", cmd, instance);
-        return false;
-    }
-    return true;
-}
-
-bool twai_enqueue_dimmer_group_cmd(uint8_t group, rvc_dimmer_cmd_t cmd,
-                                   uint8_t level)
-{
-    if (s_tx_queue == NULL) {
-        return false;
-    }
-    const dimmer_cmd_msg_t msg = {
-        .instance = RVC_INSTANCE_ALL,
-        .command = cmd,
-        .level = level,
-        .duration = RVC_FIELD_NA,
-        .group = group,
-    };
-    if (xQueueSend(s_tx_queue, &msg, 0) != pdTRUE) {
-        ESP_LOGW(TAG, "TX queue full, dropped cmd %u for group 0x%02X", cmd, group);
         return false;
     }
     return true;

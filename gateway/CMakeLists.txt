@@ -25,6 +25,7 @@ cmake_minimum_required(VERSION 3.16)
 set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/ble_host"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/bus_survey"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/can_recovery"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/easytouch"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_auth"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_link"
@@ -33,6 +34,7 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/jbd_bms"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/renogy_solar"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/rvc_protocol"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/valve_relay"
 )
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

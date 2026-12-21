@@ -135,6 +135,15 @@ static void remote_status_rx(const espnow_status_msg_t *msg, void *ctx)
     (void)ctx;
     ui_on_status(msg->instance, msg->level, msg->on);
 }
+
+/* A dump-valve position, from the valve node itself or repeated by the
+ * gateway: this panel has no valve buttons, only the header's warning. */
+static void remote_valve_rx(const espnow_valve_status_msg_t *msg, void *ctx)
+{
+    (void)ctx;
+    const ui_valve_status_t vs = { .valve = msg->valve, .position = msg->position };
+    ui_on_valve_status(&vs);
+}
 #endif
 
 #if !PANEL_HAS_CAN || PANEL_WANTS_TELEMETRY || PANEL_IS_BRIDGE
@@ -312,18 +321,6 @@ static void bridge_resync_timer_cb(TimerHandle_t t)
     state_manager_for_each_known(bridge_forward_status, NULL);
 }
 
-#if PANEL_HAS_VALVE_CONTROL
-/* Valve node -> mid_coach: forward into the UI cache. Runs in
- * espnow_rx_task context, same as every other rx callback here -- ui.c's
- * ui_on_valve_status() takes the LVGL lock itself. */
-static void bridge_valve_status_rx(const espnow_valve_status_msg_t *msg, void *ctx)
-{
-    (void)ctx;
-    const ui_valve_status_t vs = { .valve = msg->valve, .position = msg->position };
-    ui_on_valve_status(&vs);
-}
-#endif
-
 #if PANEL_HAS_SCREEN_2
 #define TANK_TELEMETRY_PERIOD_MS 5000
 
@@ -392,15 +389,6 @@ void app_main(void)
      * already arriving — they just had nowhere to go until now. */
     espnow_link_set_telem_rx_cb(remote_telem_rx, NULL);
     state_manager_register_status_sink(bridge_forward_status, NULL);
-#if PANEL_HAS_VALVE_CONTROL
-    /* Not ESP_ERROR_CHECK: a bad or placeholder CONFIG_FIREFLY_ESPNOW_VALVE_
-     * PEER_MAC (it lives in a gitignored per-machine sdkconfig) must degrade
-     * to "valve control off", never boot-loop an installed panel. */
-    if (espnow_link_add_valve_peer() != ESP_OK) {
-        ESP_LOGW(TAG, "valve peer not added -- valve buttons will not actuate");
-    }
-    espnow_link_set_valve_status_rx_cb(bridge_valve_status_rx, NULL);
-#endif
     TimerHandle_t resync_timer = xTimerCreate(
         "espnow_resync", pdMS_TO_TICKS(ESPNOW_RESYNC_PERIOD_MS), pdTRUE, NULL,
         bridge_resync_timer_cb);
@@ -437,6 +425,7 @@ void app_main(void)
 #elif !PANEL_HAS_CAN
     ESP_ERROR_CHECK(espnow_link_init(ESPNOW_ROLE_REMOTE));
     espnow_link_set_status_rx_cb(remote_status_rx, NULL);
+    espnow_link_set_valve_status_rx_cb(remote_valve_rx, NULL);
     espnow_link_set_telem_rx_cb(remote_telem_rx, NULL);
 #elif PANEL_WANTS_TELEMETRY
     /* Telemetry role = no unicast peer at all: this panel drives its own

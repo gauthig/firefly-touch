@@ -156,10 +156,12 @@ loads:
     source: [SW4-E7 Ent. Center, mid_coach]
     verified: true
     notes: >
-      Owner, 2026-12-18 (#119) -- these are two DIFFERENT lights: 26 is the
-      living-room ceiling (the two diamond fixtures), 27 is the kitchen
-      counter accent. Every panel drives 26 alone as "Ceiling" and 27
-      together with Sink/Counter (34).
+      "Ceiling" on the panels. ONE button must drive both: the living-room
+      ceiling (the two diamond fixtures) is dim on 26 alone and full with 27
+      on too, while the G6 reports 26 at 100 % either way. 27 also lights the
+      kitchen counter accent. Confirmed on the coach 2026-12-19. They were
+      split on 2026-12-18 (27 moved to Sink/Counter), which was wrong: turning
+      the sink off dimmed the ceiling.
 
   - name: Side Ceiling Light
     instances: [30, 31]
@@ -193,7 +195,7 @@ loads:
     source: [SW4-E7 Ent. Center, mid_coach]
     verified: true
     notes: >
-      Driven together with the counter accent (27).
+      Sink only. The counter accent beside it is 27, on the Ceiling button.
 
   - name: Midship / Hall-Midship Light
     instances: [35]
@@ -384,7 +386,9 @@ light_master:
     2026-08-28 (coach-verified). It previously synthesised the action -- a
     fixed 100% scene for on, a state-manager sweep for off -- which lit
     loads that had been off and could not reach a load quiet since boot.
-    Groups live in PANEL_MASTER_GROUPS (main/panel_config.h).
+    NO LONGER SENT BY ANY PANEL since 2026-12-19 (#132): the owner wants "all
+    lights" to mean inside lights only, and these groups may reach outside
+    ones. MASTER now sends each inside light its own ON / OFF.
     WATCH OUT: level 251 is a sentinel, and the encoder's brightness clamp
     ate it on the first attempt, turning master-on into "set everything to
     100%" -- indistinguishable from the old scene behaviour. Guarded now by

@@ -1,7 +1,7 @@
 # Custom RV-C DGN family — climate, batteries, shore power, solar
 
-**Status: in use since 2026-12-18**, except the two valve messages (`0FFCD`, `0FFCE`), which wait for
-[#124](https://github.com/gauthig/firefly-touch/issues/124). The gateway publishes these messages, and
+**Status: in use since 2026-12-18.** The two valve messages (`0FFCD`, `0FFCE`) came later, with gateway
+v2.04 ([#124](https://github.com/gauthig/firefly-touch/issues/124)). The gateway publishes these messages, and
 `mid_coach` and `main_cabinet` read them. The layouts are implemented once, in
 [`components/firefly_dgn`](../components/firefly_dgn), with host tests. They rest on the bus survey and
 probe ([BUS-SURVEY.md](BUS-SURVEY.md)), which showed that this coach's bus is nearly idle and that the
@@ -15,11 +15,10 @@ The RV-C bus becomes the source of truth for everything an RV-C panel can reach.
   Bluetooth device — the three battery packs, the Power Watchdog, the Renogy solar controller and the
   EasyTouch thermostat — and publishes them as the DGNs below. It is also the ESP-NOW side of the system.
 - **Two kinds of LCD panel:** *CAN panels* (`mid_coach`, `main_cabinet`) use only the bus, with no WiFi
-  at all (`mid_coach` keeps its radio for the valve link until #124); *wireless panels*
-  (`bedroom_remote`) use only ESP-NOW, to and from the gateway, in messages signed with the coach's
+  at all; *wireless panels* (`bedroom_remote`) use only ESP-NOW, to and from the gateway, in messages signed with the coach's
   network key.
-- **Valves (#124, not built):** any panel can control the dump valves. CAN panels send `0FFCE`, wireless
-  panels a signed message, and the gateway passes it to the valve node as a signed message.
+- **Valves:** CAN panels send `0FFCE`, and the gateway passes it to the valve node as a signed message.
+  The wireless panel has no valve buttons; it only shows an open valve.
 
 These DGNs are **our own, for this coach**: they are not added to the G6's world, and they follow the
 RV-C *conventions* (8-byte frames, instance in byte 0, `0xFF` for not-available) but not its message
@@ -53,7 +52,8 @@ Priority 6 (as the existing panels), DLC always 8.
 - **Freshness.** A producer sends periodically even when nothing changed. A consumer keeps feeding the
   same `ui_on_*()` entry points the ESP-NOW telemetry uses today, so the existing per-widget staleness
   rules (shore 20 s, batteries 3× poll, HVAC 3×) are unchanged. Silence means the producer is gone; a
-  producer that is alive but cannot reach its source sends `online = 0` instead.
+  producer that is alive but cannot reach its source sends `online = 0` instead. The gateway sends
+  nothing at all until it has heard the G6 (#134).
 - **No repeats or de-duplication.** CAN frames are acknowledged and retransmitted by hardware, which
   is what the ESP-NOW broadcast design had to emulate in software.
 
@@ -199,9 +199,11 @@ Line A and line B, so the load split is visible. Byte 0 is the line.
 | 6 | battery temperature, `°F = raw − 40` |
 | 7 | reserved |
 
-### 0FFCD — valve status (gateway, on change + 15 s; not sent yet, #124)
+### 0FFCD — valve status (gateway, on change + 15 s)
 
-The gateway relays what the valve node reports over ESP-NOW. Byte 0 is the valve.
+The gateway relays what the valve node reports over ESP-NOW. Byte 0 is the valve. After 45 s without a
+report it sends position 0 with bit0 of byte 3 clear, and the panels read OFFLINE. A gateway that has
+never heard a valve node sends nothing, and the panels read NO STATUS.
 
 | byte | field |
 |---|---|
@@ -213,7 +215,8 @@ The gateway relays what the valve node reports over ESP-NOW. Byte 0 is the valve
 
 ### 0FFCE — valve command (any CAN panel → gateway, event driven)
 
-`main_cabinet` already sends this; the gateway does not act on it until #124.
+The gateway repeats the command by radio every 150 ms until the valve node answers, for 1.5 s at most
+(`components/valve_relay`). The node acts on it once.
 
 | byte | field |
 |---|---|
@@ -267,12 +270,12 @@ reused. Observed on this coach, never to be used: `0x8F` (G6), `0x9C`–`0x9F` (
 
 | node | role |
 |---|---|
-| **gateway** | **sends** everything in the block except the two commands; **acts on** `0FFCA`, and on `0FFCE` after #124. Passes lights, tanks and all readings to wireless panels |
+| **gateway** | **sends** everything in the block except the two commands; **acts on** `0FFCA` and `0FFCE`. Passes lights, tanks and all readings to wireless panels |
 | `main_cabinet` | reads everything; sends `0FFCA` and `0FFCE`. CAN only |
-| `mid_coach` | reads everything; sends nothing from this block yet. Its valve link is still direct ESP-NOW to the valve node until #124 |
+| `mid_coach` | reads everything; sends `0FFCE`. CAN only |
 | `bedroom_remote` | not on the bus. Gets the same data from the gateway in signed ESP-NOW messages |
-| valve node | not on the bus. Signed messages to and from the gateway after #124; its own limits stay as they are |
-| `proxy`, `hvac_panel` | retired, kept as a fallback until #124 |
+| valve node | not on the bus. Signed messages to and from the gateway; its own limits stay as they are |
+| `proxy`, `hvac_panel` | retired, code kept until the cleanup in #124 |
 
 CAN panels pass these frames from `twai_rx_task` to a queue (`main/dgn_rx.c`), convert them in
 `main/dgn_convert.c`, and call the same
@@ -286,12 +289,13 @@ CAN panels pass these frames from `twai_rx_task` to a queue (`main/dgn_rx.c`), c
 | Encode and decode every layout, limits and rounding | `components/firefly_dgn` (host-tested) |
 | Bus send/receive, light and tank tables | `gateway/main/gw_can.c` |
 | What is published, and how often | `gateway/main/gw_publish.c` |
+| Valve commands and positions | `gateway/main/gw_valve.c`, `components/valve_relay` (host-tested) |
 | Receiving on a panel | `main/dgn_rx.c`, `main/dgn_convert.c` (host-tested) |
 | Sending from a panel | `main/bridge_tx.c` |
 
 ## 9. Tests
 
-What was planned and done for the messages in use. The valve lines apply to #124.
+What was planned and done.
 
 **Host (in CI):** one golden byte vector per DGN; round trip encode→decode; n/a, saturation both ways,
 negative current, temperature rounding at the scale boundaries, 30 A single line, pack offline, bank with
@@ -301,11 +305,11 @@ probe's `0xFF` instance.
 TANKS next to the ESP-NOW-fed originals.
 **Bench:** the gateway holds six BLE links with the connect arbiter; `mid_coach`'s survey build confirms each
 frame at its rate and byte values; a CAN panel sends `0FFCA` and the real thermostat changes; unplugging the
-thermostat link clears the fresh flag; the valve node rejects a valve frame from a non-peer board.
+thermostat link clears the fresh flag; the valve node ignores an unsigned valve frame.
 **G6 safety:** survey baseline taken before each producer is enabled and `d` shows 0 deltas with it running;
 abort rules as in the probe.
 **Regression:** a broadcast panel shows the same data it does today; light control from every panel unchanged.
 
 ## 10. Open items
 
-1. Valve status and command through the gateway (#124).
+1. The valve messages on the coach: the valve node is the last device to be flashed (#124).

@@ -115,19 +115,9 @@
  * button. Declared rather than inferred: the preprocessor cannot look inside
  * PANEL_BUTTONS[] to see whether one is there, and the guard below needs to
  * know at compile time.
- *
- * (This replaced an older trick of testing for PANEL_MASTER_ON_COUNT, which
- * worked only while the master needed a declared scene list. It no longer
- * does — see PANEL_MASTER_GROUPS below.)
  */
 #ifndef PANEL_HAS_LIGHT_MASTER
 #define PANEL_HAS_LIGHT_MASTER 0
-#endif
-
-#if PANEL_HAS_LIGHT_MASTER && !PANEL_HAS_CAN
-#error "PANEL_BTN_LIGHT_MASTER needs a CAN bus: its displayed state reads the \
-local state manager, which only a PANEL_HAS_CAN panel populates, and its \
-group-addressed frames have no room in the ESP-NOW command format."
 #endif
 
 /*
@@ -159,34 +149,6 @@ group-addressed frames have no room in the ESP-NOW command format."
  */
 #ifndef PANEL_HAS_LIGHT_SWEEP
 #define PANEL_HAS_LIGHT_SWEEP 0
-#endif
-
-#if PANEL_HAS_LIGHT_SWEEP && !PANEL_HAS_CAN && !PANEL_HAS_TAB_BAR
-#error "PANEL_BTN_LIGHT_SWEEP needs a CAN bus: its displayed state reads the \
-local state manager, and it sends per-instance DC_DIMMER_COMMAND_2 frames \
-straight onto the bus."
-#endif
-
-/*
- * The RV-C groups a PANEL_BTN_LIGHT_MASTER button drives.
- *
- * Bus-confirmed 2026-08-28: this coach's factory LIGHT MASTER rocker sends
- * one DC_DIMMER_COMMAND_2 per group across exactly these six, addressed to
- * instance 0xFF. Replaying them is what makes our master behave identically
- * to the coach's own switch — including restoring each load's remembered
- * level rather than forcing a scene. Full capture in
- * docs/instance_map.yaml -> light_master.
- *
- * This is a property of the COACH, not of any one panel, so it lives here
- * rather than in an individual panel header — but a panel may override it if
- * a different rig ever needs to.
- *
- * ⚠️ The list is known to be what this rocker sends, which is the behaviour
- * being matched. A load in some other group is not covered by these frames,
- * and is not covered by the factory master either.
- */
-#ifndef PANEL_MASTER_GROUPS
-#define PANEL_MASTER_GROUPS { 0x84, 0x85, 0x86, 0x87, 0x88, 0x89 }
 #endif
 
 /*
@@ -354,6 +316,13 @@ straight onto the bus."
 /* The redesigned screens (ui_kit.h) and the one-line tank alert. */
 #define PANEL_HAS_NEW_SCREENS (PANEL_HAS_HOME_DASHBOARD || PANEL_HAS_TAB_BAR)
 
+#if PANEL_HAS_LIGHT_MASTER && !PANEL_HAS_LIGHT_SWEEP
+#error "PANEL_BTN_LIGHT_MASTER runs the all-lights sweep: set PANEL_HAS_LIGHT_SWEEP too"
+#endif
+#if PANEL_HAS_LIGHT_SWEEP && !PANEL_HAS_NEW_SCREENS
+#error "PANEL_HAS_LIGHT_SWEEP needs PANEL_HAS_HOME_DASHBOARD or PANEL_HAS_TAB_BAR"
+#endif
+
 #if PANEL_HAS_HOME_DASHBOARD && PANEL_HAS_NAV_RAIL
 #error "PANEL_HAS_HOME_DASHBOARD replaces the nav rail; set only one"
 #endif
@@ -381,21 +350,15 @@ straight onto the bus."
 
 /*
  * PANEL_HAS_VALVE_CONTROL 1 = this panel commands the DrainMaster dump
- * valves. A bridge panel (mid_coach) reaches the valve node (valves/) over
- * its own second ESP-NOW peer; a CAN-only panel (main_cabinet, #121) sends
- * the gateway's valve-command DGN 0FFCE and reads 0FFCD. Declared rather than inferred, same reason as PANEL_HAS_LIGHT_MASTER
- * -- the preprocessor cannot look inside PANEL_BUTTONS[] to see whether one
- * is there, and main.c's peer setup needs to know at compile time.
- *
- * The gateway does not act on 0FFCE until epic #98 step E, so on a CAN-only
- * panel the commands go out and nothing answers -- the tanks screen says so.
+ * valves: it sends the gateway's valve-command DGN 0FFCE and reads 0FFCD
+ * (#124). The gateway talks to the valve node (valves/).
  */
 #ifndef PANEL_HAS_VALVE_CONTROL
 #define PANEL_HAS_VALVE_CONTROL 0
 #endif
 
-#if PANEL_HAS_VALVE_CONTROL && !PANEL_IS_BRIDGE && !PANEL_DGN_RX
-#error "PANEL_HAS_VALVE_CONTROL needs PANEL_IS_BRIDGE (ESP-NOW valve peer) or PANEL_DGN_RX (the gateway's valve DGNs)"
+#if PANEL_HAS_VALVE_CONTROL && !PANEL_DGN_RX
+#error "PANEL_HAS_VALVE_CONTROL needs PANEL_DGN_RX (the gateway's valve DGNs)"
 #endif
 
 /*

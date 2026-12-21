@@ -32,7 +32,7 @@ esp_err_t valve_control_driver_init(i2c_master_bus_handle_t bus);
  * valve_mask_is_safe(), logs it, and drops to all-off instead of writing
  * it. Nothing else may write the expander directly.
  *
- * Arms (or re-arms) the independent 2 s watchdog whenever mask != 0;
+ * Arms the independent 2 s watchdog before the relays whenever mask != 0;
  * disarms it when mask == 0. The watchdog runs on esp_timer, not a
  * vTaskDelay in the caller's task, so it still fires even if the calling
  * task is blocked (Rule 3) — see valve_control_release_all().

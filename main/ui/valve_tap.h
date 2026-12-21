@@ -22,7 +22,25 @@ typedef enum {
     VALVE_TAP_POS_UNKNOWN = 0,
     VALVE_TAP_POS_CLOSED  = 1,
     VALVE_TAP_POS_OPEN    = 2,
+    /* Not on the wire: worked out by valve_seen_pos(). */
+    VALVE_TAP_POS_FAULT   = 3,   /* the valve node answers, and cannot say closed */
+    VALVE_TAP_POS_OFFLINE = 4,   /* the valve node has gone silent */
 } valve_tap_pos_t;
+
+/* What the valve node last said about one valve. Zero-initialise. */
+typedef struct {
+    bool     seen;
+    bool     lost;         /* the gateway said it no longer hears the valve node */
+    bool     not_closed;   /* the alarm: set by anything but closed, cleared only by closed */
+    uint8_t  pos;          /* wire value */
+    uint32_t ms;
+} valve_seen_t;
+
+void valve_seen_note(valve_seen_t *s, uint8_t wire_pos, uint32_t now_ms);
+
+/* A valve_tap_pos_t. Never heard is unknown, not offline: there may be no
+ * valve node in this coach yet. */
+uint8_t valve_seen_pos(const valve_seen_t *s, uint32_t now_ms, uint32_t stale_ms);
 
 typedef enum {
     VALVE_TAP_SEND_NONE = 0,
@@ -38,11 +56,13 @@ typedef enum {
     VALVE_VIEW_OPENING,      /* command sent, position not confirmed yet */
     VALVE_VIEW_CLOSING,
     VALVE_VIEW_NO_REPLY,     /* command sent and never confirmed */
+    VALVE_VIEW_FAULT,        /* a close that did not finish */
+    VALVE_VIEW_OFFLINE,
 } valve_view_t;
 
 /* Zero-initialise: reads unknown, nothing armed. */
 typedef struct {
-    uint8_t          pos;       /* valve_tap_pos_t; unknown when stale */
+    uint8_t          pos;       /* valve_tap_pos_t */
     bool             armed;
     uint32_t         armed_ms;
     valve_tap_send_t waiting;
@@ -64,7 +84,7 @@ valve_tap_send_t valve_tap_open(valve_tap_t *v, uint32_t now_ms);
 valve_tap_send_t valve_tap_close(valve_tap_t *v);
 void valve_tap_sent(valve_tap_t *v, valve_tap_send_t what, bool queued, uint32_t now_ms);
 
-/* Feed the sensed position (unknown when stale) and run the timeouts. */
+/* Feed the position from valve_seen_pos() and run the timeouts. */
 void valve_tap_update(valve_tap_t *v, uint8_t pos, uint32_t now_ms);
 
 valve_view_t valve_tap_view(const valve_tap_t *v);

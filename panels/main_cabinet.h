@@ -40,7 +40,9 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 3   /* 1.03: live dump-valve buttons on CAN (#121) */
+#define PANEL_VERSION_MINOR 5   /* 1.03: live dump-valve buttons on CAN (#121)
+                                 * 2.04: inside-only all lights, NO CONNECTION, CAN recovery (#132-#134)
+                                 * 2.05: a silent valve controller reads offline at once (#124) */
 
 /* Hardwired to the RV-C bus (source address 0x83 = 0x80 + 3). */
 
@@ -71,8 +73,8 @@
 /* ALL COOL / ALL AQUA / ALL OFF row under the zone cards (#106). */
 #define PANEL_THERMOSTAT_ALL_ZONES 1
 
-/* Carries the MASTER and ALL LIGHTS buttons, so panel_config.h can check
- * both against PANEL_HAS_CAN. */
+/* Carries the MASTER and ALL LIGHTS buttons, both of which switch every
+ * inside light. */
 #define PANEL_HAS_LIGHT_MASTER 1
 #define PANEL_HAS_LIGHT_SWEEP  1
 #define PANEL_DEFAULT_SCREEN 0   /* boot into (and idle back to) the dashboard */
@@ -85,10 +87,9 @@
 
 /*
  * Screen 0 -- HOME. The dashboard's readouts are drawn by main/ui/
- * ui_dashboard.c; these are the tiles along its bottom. MASTER replays the
- * coach's factory LIGHT MASTER rocker (six group frames, restoring each
- * load's remembered level); the rest are nav tiles, instances[0] = target
- * screen. ui_dashboard.c colours them by label.
+ * ui_dashboard.c; these are the tiles along its bottom. MASTER turns
+ * every inside light off, or on if none is (main/ui/coach_lights.c); the rest
+ * are nav tiles, instances[0] = target screen. ui_dashboard.c colours them by label.
  */
 static const panel_btn_def_t PANEL_BUTTONS[] = {
     { .label = "MASTER", .type = PANEL_BTN_LIGHT_MASTER, .instances = {0}, .instance_count = 0 },
@@ -101,15 +102,6 @@ static const panel_btn_def_t PANEL_BUTTONS[] = {
 };
 
 #define PANEL_BUTTON_COUNT (sizeof(PANEL_BUTTONS) / sizeof(PANEL_BUTTONS[0]))
-
-/*
- * MASTER needs no scene list any more. It used to declare one because the
- * factory rocker's frames were unknown; they were captured 2026-08-28, so
- * ui.c now replays exactly what the rocker sends — six group-addressed
- * frames, MEMORY_OFF for off and "restore remembered level" for on. The
- * groups live in main/panel_config.h (PANEL_MASTER_GROUPS) because they are
- * a property of the coach, not of this panel.
- */
 
 /*
  * Screen 1 — POWER. The battery bank (combined across the three parallel
@@ -178,20 +170,20 @@ static const panel_btn_def_t PANEL_BUTTONS_5[] = {
  *
  * PANEL_PLAN_LIGHTS: the inside lights are labelled by number -- the label
  * is what shows on each fixture -- with the full name beside each. Owner-
- * confirmed 2026-12-18: 26 alone is the ceiling diamond pair, and 27 is the
- * counter accent, so it rides with Sink/Counter. Side Ceiling is two lights:
+ * confirmed on the coach 2026-12-19: the ceiling diamond pair needs 26 AND 27
+ * (26 alone is dim), and 27 also lights the counter accent. Side Ceiling is two lights:
  * theater seats 30, sofa 31. Rear Bath Ceiling is 13 and 14 together, as
  * the wall switch drives them; Bathroom Accent (16) sits on the driver-side wall.
  */
 static const panel_btn_def_t PANEL_PLAN_LIGHTS[] = {
     { .label = "1", .type = PANEL_BTN_DIMMER, .instances = {24}, .instance_count = 1 },   /* Entry -- bar across the cab */
     { .label = "2", .type = PANEL_BTN_DIMMER, .instances = {25}, .instance_count = 1 },   /* Center Spots -- 4 spots, one switch */
-    { .label = "3", .type = PANEL_BTN_DIMMER, .instances = {26}, .instance_count = 1 },   /* Ceiling -- the two stretched diamonds */
+    { .label = "3", .type = PANEL_BTN_DIMMER, .instances = {26, 27}, .instance_count = 2 },   /* Ceiling -- the two stretched diamonds */
     { .label = "4", .type = PANEL_BTN_DIMMER, .instances = {30}, .instance_count = 1 },   /* Side Ceiling, theater seats */
     { .label = "5", .type = PANEL_BTN_DIMMER, .instances = {31}, .instance_count = 1 },   /* Side Ceiling, sofa */
     { .label = "6", .type = PANEL_BTN_DIMMER, .instances = {32}, .instance_count = 1 },   /* Theater Seating Lights */
     { .label = "7", .type = PANEL_BTN_DIMMER, .instances = {33}, .instance_count = 1 },   /* Dinette */
-    { .label = "8", .type = PANEL_BTN_DIMMER, .instances = {34, 27}, .instance_count = 2 },   /* Sink / Counter + counter accent (27) */
+    { .label = "8", .type = PANEL_BTN_DIMMER, .instances = {34}, .instance_count = 1 },   /* Sink / Counter */
     { .label = "9", .type = PANEL_BTN_DIMMER, .instances = {35}, .instance_count = 1 },   /* Midship / Hall */
     { .label = "10", .type = PANEL_BTN_DIMMER, .instances = {22}, .instance_count = 1 },   /* Stool Room */
     { .label = "11", .type = PANEL_BTN_DIMMER, .instances = {17}, .instance_count = 1 },   /* Bedroom Ceiling -- 8 spots, one switch */

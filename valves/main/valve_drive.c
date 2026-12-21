@@ -7,10 +7,13 @@
 
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 
 #include "espnow_link.h"
 #include "valve_control.h"
 #include "valve_control_driver.h"
+#include "valve_relay.h"
 
 static const char *TAG = "valve_drive";
 
@@ -29,12 +32,22 @@ static const char *TAG = "valve_drive";
 
 static QueueHandle_t s_cmd_queue;
 static uint8_t s_position[VALVE_COUNT];          /* espnow_valve_position_t */
-static TickType_t s_lockout_until[VALVE_COUNT];  /* 0 = not locked out */
+static valve_lockout_t s_lockout[VALVE_COUNT];
+static valve_relay_last_t s_last_cmd[VALVE_COUNT];   /* espnow_rx_task only */
+static volatile uint16_t s_cmd_id[VALVE_COUNT];      /* reported back as received */
 static volatile bool s_driving;                  /* a drive is in progress */
-static TickType_t s_settle_until;                /* sensor ignored until then */
+/* Sensor ignored until then. Written by the drive task before it clears
+ * s_driving, read by the sensor task only after that. */
+static int64_t s_settle_until_ms;
 static bool s_close_fault[VALVE_COUNT];          /* a CLOSE failed to reach the sensor */
 
 static void send_status(valve_id_t valve);
+
+/* Milliseconds since boot, 64-bit: ticks wrap after 49.7 days (#131). */
+static int64_t now_ms(void)
+{
+    return esp_timer_get_time() / 1000;
+}
 
 static void valve_cmd_rx(const espnow_valve_cmd_msg_t *msg, void *ctx)
 {
@@ -45,13 +58,56 @@ static void valve_cmd_rx(const espnow_valve_cmd_msg_t *msg, void *ctx)
              (unsigned)msg->valve, (unsigned)msg->action);
     return;
 #endif
-    /* Runs in espnow_rx_task context -- never blocks. A full queue means
-     * commands are arriving faster than they can be driven, which the
-     * re-drive lockout below should already be preventing; drop and log
-     * rather than pdMS_TO_TICKS(anything). */
-    if (xQueueSend(s_cmd_queue, msg, 0) != pdTRUE) {
-        ESP_LOGW(TAG, "cmd queue full, dropped valve %u action %u",
-                 (unsigned)msg->valve, (unsigned)msg->action);
+    if (msg->valve >= VALVE_COUNT || msg->action > ESPNOW_VALVE_ACTION_OPEN) {
+        ESP_LOGW(TAG, "ignoring command %u for valve %u", (unsigned)msg->action,
+                 (unsigned)msg->valve);
+        return;
+    }
+    /* Runs in espnow_rx_task context -- never blocks. The gateway repeats a
+     * command until it hears it was received: act on the first copy, answer
+     * them all. A full queue gets no answer, so the gateway tries again. */
+    if (!valve_relay_is_repeat(&s_last_cmd[msg->valve], msg->id, now_ms())) {
+        if (xQueueSend(s_cmd_queue, msg, 0) != pdTRUE) {
+            ESP_LOGW(TAG, "cmd queue full, dropped valve %u action %u",
+                     (unsigned)msg->valve, (unsigned)msg->action);
+            return;
+        }
+        valve_relay_note(&s_last_cmd[msg->valve], msg->id, now_ms());
+        s_cmd_id[msg->valve] = msg->id;
+    }
+    send_status((valve_id_t)msg->valve);
+}
+
+/*
+ * The gateway has just started and asks this node to do the same (#137): the
+ * main switch does not reach this board's supply. Runs in espnow_rx_task, the
+ * one that queues valve commands, so none can slip in before the restart.
+ */
+static void valve_restart_rx(const espnow_valve_restart_msg_t *msg, void *ctx)
+{
+    (void)ctx;
+    if (msg->code != VALVE_RESTART_ASK) {
+        return;
+    }
+    const int64_t up = now_ms();
+    int64_t quiet = up;
+    for (valve_id_t v = 0; v < VALVE_COUNT; v++) {
+        if (s_last_cmd[v].seen && up - s_last_cmd[v].ms < quiet) {
+            quiet = up - s_last_cmd[v].ms;
+        }
+    }
+    const bool driving = s_driving || uxQueueMessagesWaiting(s_cmd_queue) > 0;
+    const valve_restart_code_t code = valve_restart_decide(up, quiet, driving);
+    const espnow_valve_restart_msg_t answer = { .code = (uint8_t)code };
+    espnow_link_send_valve_restart_answer(&answer);
+    ESP_LOGW(TAG, "gateway asks for a restart: %s",
+             code == VALVE_RESTART_STARTING ? "restarting now"
+             : code == VALVE_RESTART_BUSY   ? "not now, a valve is in use"
+                                            : "not needed, only just started");
+    if (code == VALVE_RESTART_STARTING) {
+        valve_control_release_all();
+        vTaskDelay(pdMS_TO_TICKS(200));   /* let the answer reach the air */
+        esp_restart();
     }
 }
 
@@ -69,6 +125,7 @@ static void send_status(valve_id_t valve)
     const espnow_valve_status_msg_t status = {
         .valve = (uint8_t)valve,
         .position = s_position[valve],
+        .cmd_id = s_cmd_id[valve],
     };
     espnow_link_send_valve_status(&status);
 }
@@ -89,14 +146,14 @@ static void run_drive(valve_id_t valve, valve_action_t action)
      * pair, even if the previous drive already released cleanly -- this is
      * the one choke point's other half, not just an optimization. */
     s_driving = true;   /* the sensor task must not second-guess a drive in flight */
-    valve_control_release_all();
+    const esp_err_t released = valve_control_release_all();
     vTaskDelay(pdMS_TO_TICKS(VALVE_BREAK_BEFORE_MAKE_MS));
 
     const uint8_t mask = valve_drive_mask(valve, action);
-    if (valve_control_apply(mask) != ESP_OK) {
+    if (released != ESP_OK || valve_control_apply(mask) != ESP_OK) {
         ESP_LOGE(TAG, "valve %u: relay apply failed, aborting drive", (unsigned)valve);
         s_position[valve] = ESPNOW_VALVE_POS_UNKNOWN;
-        s_settle_until = xTaskGetTickCount() + pdMS_TO_TICKS(SENSE_SETTLE_MS);
+        s_settle_until_ms = now_ms() + SENSE_SETTLE_MS;
         s_driving = false;
         send_status(valve);
         return;
@@ -139,13 +196,13 @@ static void run_drive(valve_id_t valve, valve_action_t action)
     case VALVE_STEP_RELEASE_OPEN:    s_position[valve] = ESPNOW_VALVE_POS_OPEN; break;
     default:                         s_position[valve] = ESPNOW_VALVE_POS_UNKNOWN; break;
     }
-    s_lockout_until[valve] = xTaskGetTickCount() + pdMS_TO_TICKS(VALVE_REDRIVE_LOCKOUT_MS);
+    valve_lockout_note(&s_lockout[valve], action, now_ms());
     /* A CLOSE that never reached the sensor is a latched fault, not just
      * "not closed": the sensor task keeps reporting UNKNOWN until the valve
      * is seen closed, so the failure is not silently relabelled OPEN. */
     s_close_fault[valve] = (action == VALVE_ACTION_CLOSE) &&
                            (s_position[valve] == ESPNOW_VALVE_POS_UNKNOWN);
-    s_settle_until = xTaskGetTickCount() + pdMS_TO_TICKS(SENSE_SETTLE_MS);
+    s_settle_until_ms = now_ms() + SENSE_SETTLE_MS;
     s_driving = false;
 
     ESP_LOGI(TAG, "valve %u: %s done -> %s", (unsigned)valve,
@@ -163,31 +220,25 @@ static void valve_drive_task(void *arg)
         if (xQueueReceive(s_cmd_queue, &cmd, portMAX_DELAY) != pdTRUE) {
             continue;
         }
-        if (cmd.valve >= VALVE_COUNT) {
-            ESP_LOGW(TAG, "ignoring command for unknown valve %u", (unsigned)cmd.valve);
-            continue;
-        }
-
         const valve_id_t valve = (valve_id_t)cmd.valve;
-        if (xTaskGetTickCount() < s_lockout_until[valve]) {
+        const valve_action_t action = (cmd.action == ESPNOW_VALVE_ACTION_OPEN)
+            ? VALVE_ACTION_OPEN : VALVE_ACTION_CLOSE;
+        if (!valve_lockout_allows(&s_lockout[valve], action, now_ms())) {
             /* Rule: "stops command spam stalling the motor" -- dropped, not
              * queued for later. A command that arrives during lockout is
              * gone, not deferred; the user (or panel) is expected to tap
-             * again once it clears. */
+             * again once it clears. A CLOSE after an OPEN is never dropped. */
             ESP_LOGW(TAG, "valve %u: command dropped, still in re-drive lockout",
                      (unsigned)valve);
             continue;
         }
 
-        const valve_action_t action = (cmd.action == ESPNOW_VALVE_ACTION_OPEN)
-            ? VALVE_ACTION_OPEN : VALVE_ACTION_CLOSE;
         run_drive(valve, action);
     }
 }
 
-/* Periodic resync, same self-healing reasoning as mid_coach's own
- * bridge_resync_timer_cb (main/main.c): status broadcasts are best-effort
- * with no ack, so a panel that just booted or missed one gets corrected by
+/* Periodic resync: status broadcasts are best-effort with no ack, so a
+ * panel that just booted or missed one gets corrected by
  * the next periodic resend rather than staying stale until the next real
  * state change. */
 static void resync_timer_cb(TimerHandle_t t)
@@ -284,7 +335,7 @@ static void valve_sense_task(void *arg)
             }
 
 #if VALVE_SENSE_LIVE
-            if (!s_driving && now >= s_settle_until) {
+            if (!s_driving && now_ms() >= s_settle_until_ms) {
                 if (stable_closed[v]) {
                     s_close_fault[v] = false;
                 }
@@ -344,6 +395,7 @@ esp_err_t valve_drive_init(void)
     }
 
     espnow_link_set_valve_cmd_rx_cb(valve_cmd_rx, NULL);
+    espnow_link_set_valve_restart_rx_cb(valve_restart_rx, NULL);
 
     if (xTaskCreate(valve_drive_task, "valve_drive", DRIVE_TASK_STACK, NULL,
                     DRIVE_TASK_PRIO, NULL) != pdPASS) {
@@ -362,6 +414,10 @@ esp_err_t valve_drive_init(void)
     } else {
         xTimerStart(resync, 0);
     }
+
+    /* Say where the valves are now, not at the first resync: a panel may have
+     * been showing this node as offline. */
+    resync_timer_cb(NULL);
 
     return ESP_OK;
 }

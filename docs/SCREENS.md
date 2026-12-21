@@ -17,7 +17,13 @@ On every panel:
 - **The top right corner** shows the fuller of the grey and black tanks. It turns
   orange at 80 % ("empty soon") and red with a blinking dot at 89 % ("EMPTY NOW"). An
   open dump valve replaces it with **GREY VALVE OPEN**, **BLACK VALVE OPEN** or
-  **BOTH VALVES OPEN**.
+  **BOTH VALVES OPEN**, and stays until the valve is seen closed, even if its
+  controller goes silent.
+- **"--" means nobody is reporting that value.** When the coach itself goes quiet the
+  top right corner says **NO CONNECTION** and every light reads "--" instead of its
+  last state.
+- **All lights means inside lights.** The all-lights buttons and the *N on* count leave
+  out the awnings, porch, under-slide, cargo, hitch/patio and motion lights.
 - **The screen dims after 2 minutes and goes dark after 5**, then returns to its first
   screen. While it is only dimmed, a tap works normally. Once it is dark, the first
   tap just wakes it. A full tank keeps `mid_coach` and `main_cabinet` lit;
@@ -35,9 +41,9 @@ value.
 | ![Mid coach lights](images/mid-coach-lights.png) | ![Mid coach tanks](images/mid-coach-tanks.png) | ![Mid coach power](images/mid-coach-power.png) |
 
 **Lights.** Eight light groups, the same ones as on `main_cabinet`. The bottom left
-tab counts every light on in the coach, including ones with no button here. On this
-screen it is also the master: with anything on it turns everything off, and with
-nothing on it turns everything on. From another tab, the first tap only brings you
+tab counts every inside light that is on, including ones with no button here. On this
+screen it is also the master: with any inside light on it turns them all off, and with
+none on it turns them all on. From another tab, the first tap only brings you
 back to the lights.
 
 **Tanks.** Grey and black turn orange at 80 % and red at 89 %. Below them is one
@@ -62,6 +68,14 @@ reads:
 - **The position always comes from the sensor**, so a valve moved with the wall rocker
   shows here too. The sensor only knows *fully closed*, so OPEN means "not closed".
 
+| No connection | Valve controller silent | A close that did not finish |
+|---|---|---|
+| ![No connection](images/mid-coach-no-connection.png) | ![Valve controller offline](images/mid-coach-valve-offline.png) | ![Grey valve not closed](images/mid-coach-valve-not-closed.png) |
+
+The valve controller reports every 15 seconds. After about 45 seconds of silence both valves
+read **OFFLINE** and the corner says **VALVE CTRL OFFLINE**. A close that never reaches
+the sensor reads **NOT CLOSED**.
+
 ---
 
 ## `bedroom_remote`: "BEDROOM"
@@ -74,7 +88,7 @@ isn't a lamp at night.
 |---|---|---|
 | ![Bedroom lights](images/bedroom-remote-lights.png) | ![Bedroom climate](images/bedroom-remote-climate.png) | ![Bedroom power](images/bedroom-remote-power.png) |
 
-**Lights.** Ten buttons, plus the same coach-wide count and master at bottom left.
+**Lights.** Ten buttons, plus the same inside-lights count and master at bottom left.
 
 **Climate.** One zone is open at a time; tap another to open it. A change shows at
 once and is sent again every 5 seconds until the thermostat confirms it. ALL COOL, ALL
@@ -98,8 +112,8 @@ home screen has a tile for every section, and every other screen has a HOME butt
 ### Home
 
 Tanks, battery, shore, solar and the three climate zones at a glance. **MASTER**
-repeats the coach's own LIGHT MASTER switch: off remembers each light's level, and on
-brings it back.
+turns every inside light off, or all of them on at full brightness when none is lit. The
+coach's own LIGHT MASTER wall switch still works as before.
 
 ![Main cabinet home](images/main-cabinet-home.png)
 
@@ -107,8 +121,8 @@ brings it back.
 
 A top view of the 44W with the front on the right. Each light is drawn where it is in
 the coach. Lights with several fixtures, such as the four center spots, show all of
-them, and tapping any one switches the whole group. **ALL LIGHTS** turns every light
-off or on, one after another.
+them, and tapping any one switches the whole group. **ALL LIGHTS** does the
+same as MASTER.
 
 ![Main cabinet inside lights](images/main-cabinet-lights.png)
 
@@ -134,10 +148,9 @@ Tap the solar strip to open the solar screen.
 
 The same one-button valve controls as `mid_coach`.
 
-⚠️ **The valve buttons on this panel don't work yet.** They send the command on the
-bus, but the gateway doesn't pass it to the valves until the next step of epic
-[#98](https://github.com/gauthig/firefly-touch/issues/98). On the real panel the
-position therefore reads unknown. The simulator answers as if the gateway did.
+⚠️ Until the valve controller itself is updated, both valves read **NO STATUS** and the
+buttons get no answer ([#124](https://github.com/gauthig/firefly-touch/issues/124)). The
+simulator answers as if it were.
 
 ![Main cabinet tanks](images/main-cabinet-tanks.png)
 
@@ -162,7 +175,9 @@ These environment variables pick the made-up readings:
 | `SIM_BATTERY_START_TICK` | `115` all packs, `62` one pack offline |
 | `SIM_SOLAR_START_TICK` | `45` a sunny reading |
 | `SIM_SHORE` | `lines,error,volts,amps`, for example `2,0,106,47` |
-| `SIM_LOST=1` | nothing arrives from the gateway |
+| `SIM_LOST=1` | nothing is heard from the coach or the gateway |
+| `SIM_VALVE_POS=0` | grey valve: a close that did not finish (`2` = open) |
+| `SIM_VALVE_DIES=1` | the valve node reports once, then goes silent (wait 66 s) |
 | `SIM_VALVE_SILENT=1` | no report from the valve node |
 | `SIM_HVAC_SILENT=1` | the thermostat never confirms a change |
 

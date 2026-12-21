@@ -56,6 +56,7 @@ typedef enum {
 #define VALVE_BREAK_BEFORE_MAKE_MS   50u    /* Rule 2 */
 #define VALVE_SENSE_DEBOUNCE_MS      50u
 #define VALVE_REDRIVE_LOCKOUT_MS     3000u
+#define VALVE_RELEASE_RETRY_MS       100u   /* release not confirmed: try again */
 
 /*
  * Rule 1: refuses a mask that ties either motor wire of either valve to
@@ -102,6 +103,24 @@ typedef enum {
  */
 valve_step_result_t valve_decide_step(valve_action_t action, uint32_t elapsed_ms,
                                       bool di_closed);
+
+/*
+ * Re-drive lockout: after a drive, the same valve ignores commands for
+ * VALVE_REDRIVE_LOCKOUT_MS, so command spam cannot stall the motor. A CLOSE
+ * after an OPEN is never held back: that is someone stopping a spill.
+ *
+ * Times are 64-bit milliseconds since boot on purpose. This used to compare
+ * 32-bit ticks, which wrap after 49.7 days and then refused every command
+ * (#131). Zero-initialise: nothing locked.
+ */
+typedef struct {
+    bool           driven;
+    valve_action_t last;
+    int64_t        ended_ms;
+} valve_lockout_t;
+
+void valve_lockout_note(valve_lockout_t *l, valve_action_t action, int64_t now_ms);
+bool valve_lockout_allows(const valve_lockout_t *l, valve_action_t action, int64_t now_ms);
 
 #ifdef __cplusplus
 }

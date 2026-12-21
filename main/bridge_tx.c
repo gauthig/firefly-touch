@@ -72,12 +72,6 @@ bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
     return twai_enqueue_dimmer_cmd(instance, cmd, level, duration);
 }
 
-bool bridge_enqueue_dimmer_group_cmd(uint8_t group, rvc_dimmer_cmd_t cmd,
-                                     uint8_t level)
-{
-    return twai_enqueue_dimmer_group_cmd(group, cmd, level);
-}
-
 #else /* !PANEL_HAS_CAN — relay to the bridge panel over ESP-NOW */
 
 #include "espnow_link.h"
@@ -94,43 +88,10 @@ bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
     return espnow_link_send_cmd(&msg);
 }
 
-/*
- * Group addressing does not cross the ESP-NOW link: espnow_cmd_msg_t has no
- * group field, and adding one would change a wire format that is pinned by a
- * _Static_assert and shared with panels flashed one at a time.
- *
- * Unreachable in practice — PANEL_BTN_LIGHT_MASTER is #error-guarded against
- * !PANEL_HAS_CAN — so this exists to keep the two branches symmetrical rather
- * than to be called. If a remote panel ever needs a master, relay it as an
- * explicit command the bridge expands, don't widen the frame.
- */
-bool bridge_enqueue_dimmer_group_cmd(uint8_t group, rvc_dimmer_cmd_t cmd,
-                                     uint8_t level)
-{
-    (void)group;
-    (void)cmd;
-    (void)level;
-    return false;
-}
-
 #endif
 
 #if PANEL_HAS_VALVE_CONTROL
-#if PANEL_IS_BRIDGE
-/*
- * mid_coach is PANEL_HAS_CAN=1, but until epic #98 step E it still owns the
- * direct link to the valve node: its own second ESP-NOW peer
- * (espnow_link_add_valve_peer(), wired in main/main.c).
- */
-#include "espnow_link.h"
-
-bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
-{
-    const espnow_valve_cmd_msg_t msg = { .valve = valve, .action = action };
-    return espnow_link_send_valve_cmd(&msg);
-}
-#else
-/* CAN-only panel: the gateway relays it to the valve node (#121). */
+/* The gateway passes it to the valve node (#124). */
 #include "firefly_dgn.h"
 
 _Static_assert((int)FDGN_VALVE_ACT_CLOSE == (int)BRIDGE_VALVE_ACTION_CLOSE &&
@@ -147,5 +108,4 @@ bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
     fdgn_encode_valve_cmd(&m, f);
     return twai_enqueue_raw(FDGN_VALVE_CMD, f);
 }
-#endif
 #endif

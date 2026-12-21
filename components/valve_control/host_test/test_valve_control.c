@@ -118,8 +118,34 @@ static void test_decide_step_open(void)
            == VALVE_STEP_RELEASE_OPEN);
 }
 
+static void test_lockout(void)
+{
+    /* Just started, at any clock: nothing is locked. */
+    valve_lockout_t l = { 0 };
+    assert(valve_lockout_allows(&l, VALVE_ACTION_OPEN, 0));
+    assert(valve_lockout_allows(&l, VALVE_ACTION_CLOSE, 0));
+
+    /* 0xFFFFFFFF ms is where a 32-bit clock wrapped (49.7 days): a drive just
+     * before it must not block the valve afterwards (#131). */
+    const int64_t at[] = { 5000, 0xFFFFFFFFll - 100, 0xFFFFFFFFll * 3 };
+    for (unsigned i = 0; i < sizeof(at) / sizeof(at[0]); i++) {
+        valve_lockout_note(&l, VALVE_ACTION_OPEN, at[i]);
+        assert(!valve_lockout_allows(&l, VALVE_ACTION_OPEN, at[i] + 1));
+        assert(!valve_lockout_allows(&l, VALVE_ACTION_OPEN, at[i] + VALVE_REDRIVE_LOCKOUT_MS - 1));
+        assert(valve_lockout_allows(&l, VALVE_ACTION_OPEN, at[i] + VALVE_REDRIVE_LOCKOUT_MS));
+        /* Closing a valve that was just opened is never held back. */
+        assert(valve_lockout_allows(&l, VALVE_ACTION_CLOSE, at[i]));
+
+        valve_lockout_note(&l, VALVE_ACTION_CLOSE, at[i]);
+        assert(!valve_lockout_allows(&l, VALVE_ACTION_CLOSE, at[i] + 1));
+        assert(!valve_lockout_allows(&l, VALVE_ACTION_OPEN, at[i] + 1));
+        assert(valve_lockout_allows(&l, VALVE_ACTION_OPEN, at[i] + VALVE_REDRIVE_LOCKOUT_MS));
+    }
+}
+
 int main(void)
 {
+    test_lockout();
     test_mask_is_safe_rejects_shorts();
     test_mask_is_safe_accepts_valid_states();
     test_drive_mask_matches_drive_table();

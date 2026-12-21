@@ -48,7 +48,7 @@ code against a pretend coach.
 | Device | Board | Connection |
 |---|---|---|
 | `main_cabinet` panel | Waveshare ESP32-S3-Touch-LCD-7B (7", 1024×600) | RV-C CAN |
-| `mid_coach` panel | Waveshare ESP32-S3-Touch-LCD-4.3B | RV-C CAN, plus ESP-NOW to the valve node |
+| `mid_coach` panel | Waveshare ESP32-S3-Touch-LCD-4.3B | RV-C CAN |
 | `bedroom_remote` panel | Waveshare ESP32-S3-Touch-LCD-4.3B | ESP-NOW to the gateway |
 | Gateway | Waveshare ESP32-S3-RS485-CAN, external antenna | RV-C CAN, Bluetooth × 6, ESP-NOW |
 | Dump-valve node | Waveshare ESP32-S3-ETH-8DI-8RO | ESP-NOW |
@@ -74,8 +74,8 @@ wiring: **[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md)**
 | Panels reading from the gateway instead of the old proxy | Confirmed on the coach, 2026-12-18 |
 | Floor-plan lights and home dashboard on `main_cabinet` | Confirmed on the coach, 2026-12-18 |
 | **New v2 screens** on all three panels | ⚠️ Checked in the simulator only, **not yet run on the hardware** ([#126](https://github.com/gauthig/firefly-touch/issues/126)) |
-| Dump valves from `mid_coach` | Worked 2026-10-16. A failure to **open** was seen 2026-12-13 and is not explained yet ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
-| Dump valves from `main_cabinet` | ⚠️ Buttons are there, but nothing acts on them until valves move to the gateway ([#124](https://github.com/gauthig/firefly-touch/issues/124)) |
+| Dump valves | Worked from `mid_coach` 2026-10-16, over its own radio link. A failure to **open** was seen 2026-12-13 and is not explained yet ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
+| Dump valves through the gateway, from both wired panels | ✅ Confirmed on the coach 2026-12-20 ([#124](https://github.com/gauthig/firefly-touch/issues/124)) |
 
 All open work is in the [issue list](https://github.com/gauthig/firefly-touch/issues).
 
@@ -109,7 +109,8 @@ firefly-touch/
 │   ├── hughes_watchdog/   # shore power                           │ a PC
 │   ├── renogy_solar/      # solar controller                      │ (host_test/)
 │   ├── easytouch/         # thermostat                            │
-│   ├── valve_control/     # relay interlock for the dump valves   ┘
+│   ├── valve_control/     # relay interlock for the dump valves   │
+│   ├── valve_relay/       # valve commands over a lossy radio      ┘
 │   ├── ble_host/          # shares one Bluetooth stack between four clients
 │   ├── espnow_link/       # radio link between our devices
 │   ├── board/             # display, touch and CAN start-up per board
@@ -185,7 +186,7 @@ idf.py -C valves -B valves/build -p COM20 flash monitor
 > ⚠️ Keys, device addresses and passwords live in each build's own `sdkconfig`, which
 > isn't in git. Always pass `-DSDKCONFIG=`, and never regenerate that file.
 
-The status bar shows the panel's name and version, such as `MID COACH v2.04`. Full
+The status bar shows the panel's name and version, such as `MID COACH v2.05`. Full
 steps for every device: [docs/FLASHING.md](docs/FLASHING.md).
 
 Updates are by USB cable only. There is no over-the-air update, by the owner's
@@ -225,8 +226,8 @@ gcc -Wall -Wextra -Werror -I../include ../rvc_protocol.c test_rvc.c -o test_rvc
 ```
 
 There is a `host_test/` in `bus_survey`, `easytouch`, `espnow_auth`, `firefly_dgn`,
-`hughes_watchdog`, `jbd_bms`, `renogy_solar`, `rvc_protocol`, `valve_control` and
-`main`. The exact command for each is in
+`hughes_watchdog`, `jbd_bms`, `renogy_solar`, `rvc_protocol`, `valve_control`,
+`valve_relay` and `main`. The exact command for each is in
 [the CI workflow](.github/workflows/build.yml), which runs them all on every push.
 Messages captured from the real devices are part of the tests.
 
@@ -251,8 +252,7 @@ panel. Zips carry the **tag's** version; a panel's own version is in its status 
 
 ⚠️ **Use the zips to look at a panel on the bench, not to run a coach.** They are built
 with the public test key, so a released `bedroom_remote` can't talk to a gateway that
-has a real key, and a released `mid_coach` can't reach the valve node. The gateway and
-valve node aren't in the zips. For a coach, build from source with your own key.
+has a real key. The gateway and valve node aren't in the zips. For a coach, build from source with your own key.
 
 ## License
 

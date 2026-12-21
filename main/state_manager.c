@@ -130,10 +130,14 @@ esp_err_t state_manager_start(QueueHandle_t status_queue)
  * namespace, must never collide with a dimmer instance number. */
 #define TANK_INSTANCE_SLOTS 32
 
+/* The SeeLevel repeats every couple of seconds; silent this long = no reading. */
+#define TANK_STALE_MS 60000
+
 typedef struct {
     uint8_t percent;
     bool    valid;
     bool    known;
+    TickType_t tick;
 } tank_state_t;
 
 static tank_state_t s_tank_states[TANK_INSTANCE_SLOTS];
@@ -153,13 +157,30 @@ bool state_manager_get_tank(uint8_t instance, uint8_t *percent)
     return st.valid;
 }
 
+/* A level nobody has confirmed for a minute is dropped, through the same call
+ * a "no reading" frame takes. */
+static void expire_tanks(void)
+{
+    for (uint8_t i = 0; i < TANK_INSTANCE_SLOTS; i++) {
+        tank_state_t *st = &s_tank_states[i];
+        if (st->known && st->valid &&
+            (xTaskGetTickCount() - st->tick) >= pdMS_TO_TICKS(TANK_STALE_MS)) {
+            st->valid = false;
+            ESP_LOGW(TAG, "tank instance %u silent, reading dropped", i);
+            ui_on_tank_status(i, st->percent, false);
+        }
+    }
+}
+
 static void tank_state_task(void *arg)
 {
     QueueHandle_t queue = arg;
     tank_status_msg_t msg;
 
     for (;;) {
-        if (xQueueReceive(queue, &msg, portMAX_DELAY) != pdTRUE) {
+        const bool have = xQueueReceive(queue, &msg, pdMS_TO_TICKS(1000)) == pdTRUE;
+        expire_tanks();
+        if (!have) {
             continue;
         }
         if (msg.instance >= TANK_INSTANCE_SLOTS) {
@@ -172,6 +193,7 @@ static void tank_state_task(void *arg)
         st->percent = msg.percent;
         st->valid = msg.valid;
         st->known = true;
+        st->tick = xTaskGetTickCount();
 
         if (changed) {
             ESP_LOGD(TAG, "tank instance %u -> percent=%u valid=%d",

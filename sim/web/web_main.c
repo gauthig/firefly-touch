@@ -23,7 +23,6 @@
 void  JS(js_blit)(int32_t x, int32_t y, int32_t w, int32_t h);
 void  JS(js_backlight)(int32_t percent);
 void  JS(js_dimmer)(int32_t instance, int32_t cmd, int32_t level);
-void  JS(js_group)(int32_t group, int32_t cmd, int32_t level);
 void  JS(js_valve)(int32_t valve, int32_t action);
 void  JS(js_hvac)(int32_t zone, int32_t mode, int32_t cool, int32_t heat);   /* -1 = unchanged */
 float JS(js_sin)(float x);
@@ -56,12 +55,6 @@ bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd, uint8_t l
 {
     (void)duration;
     js_dimmer(instance, cmd, level);
-    return true;
-}
-
-bool bridge_enqueue_dimmer_group_cmd(uint8_t group, rvc_dimmer_cmd_t cmd, uint8_t level)
-{
-    js_group(group, cmd, level);
     return true;
 }
 

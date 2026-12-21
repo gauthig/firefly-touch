@@ -10,11 +10,10 @@
  *     and puts wireless panels' dimmer commands on the bus.
  *   - ESP-NOW: broadcasts batteries, shore, solar, thermostat and tanks for
  *     the wireless panels, bridges their light and thermostat commands, and
- *     sends light status back. Frames are signed with the one local network
- *     key (components/espnow_auth); the old unsigned frames still go out
- *     alongside during the changeover.
- *
- * The valve link is NOT here yet (it stays on mid_coach until step E).
+ *     sends light status back. Every frame is signed with the one local
+ *     network key (components/espnow_auth).
+ *   - Dump valves (gw_valve.c): commands from CAN (0FFCE) to the valve node by
+ *     signed radio, its positions back as 0FFCD.
  *
  * The basement proxy and hvac_panel must stay POWERED OFF: the Watchdog and
  * the packs accept one central at a time, and two thermostat pollers collide.
@@ -42,6 +41,7 @@
 #include "easytouch_client.h"
 #include "gw_can.h"
 #include "gw_publish.h"
+#include "gw_valve.h"
 #include "espnow_link.h"
 #include "hughes_wd_client.h"
 #include "jbd_bms_client.h"
@@ -574,7 +574,7 @@ static void broadcast_solar(void)
 static void broadcast_hvac(void)
 {
     static easytouch_status_t st;   /* large: keep it off the task stack */
-    if (!easytouch_client_get_status(&st)) {
+    if (!easytouch_client_get_status(&st) || !easytouch_client_healthy()) {
         return;
     }
     for (uint8_t z = 0; z < EASYTOUCH_MAX_ZONES; z++) {
@@ -901,6 +901,9 @@ static void bridge_resync_task(void *arg)
 
 static void control_start(void)
 {
+#if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
+    gw_valve_start();
+#endif
 #if CONFIG_FIREFLY_GW_HVAC_CONTROL
     gw_can_set_hvac_cmd_cb(can_hvac_cmd, NULL);
 #if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
@@ -919,7 +922,7 @@ static void control_start(void)
 
 void app_main(void)
 {
-    ESP_LOGW(TAG, "firefly-gateway v%u.%02u (#98 step 3a): six BLE links, CAN publish + bridge, "
+    ESP_LOGW(TAG, "firefly-gateway v%u.%02u : six BLE links, CAN publish + bridge, valve relay, "
                   "signed ESP-NOW", GW_FW_MAJOR, GW_FW_MINOR);
     report_board();
 
@@ -954,6 +957,7 @@ void app_main(void)
         report_ble();
 #if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
         report_espnow();
+        gw_valve_report();
 #endif
         gw_can_report();
 #if CONFIG_FIREFLY_GW_CAN_PUBLISH

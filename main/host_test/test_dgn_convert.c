@@ -196,10 +196,11 @@ static void test_valve(void)
     assert(feed(&c, FDGN_VALVE_STATUS, f, &o) == DGN_CONV_VALVE);
     assert(o.valve.valve == 1 && o.valve.position == 1);
 
-    /* The node's link is down: its last position is not shown as current. */
+    /* The node's link is down: that, and not a position. */
     v.node_fresh = false;
     fdgn_encode_valve_status(&v, f);
-    assert(feed(&c, FDGN_VALVE_STATUS, f, &o) == DGN_CONV_VALVE && o.valve.position == 0);
+    assert(feed(&c, FDGN_VALVE_STATUS, f, &o) == DGN_CONV_VALVE_LOST);
+    assert(o.valve.valve == 1);
 
     f[0] = 2;   /* no such valve */
     assert(feed(&c, FDGN_VALVE_STATUS, f, &o) == DGN_CONV_NONE);

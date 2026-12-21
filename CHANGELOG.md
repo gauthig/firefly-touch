@@ -5,6 +5,49 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+All five devices run this on the coach and were confirmed there by 2026-12-20. Not merged yet.
+
+| Device | Version |
+|---|---|
+| `mid_coach` | v2.07 |
+| `bedroom_remote` | v2.05 |
+| `main_cabinet` | v2.05 |
+| Gateway | v2.05 |
+| Valve node | unversioned, flashed 2026-12-20 |
+
+### Added
+
+- **Dump valves through the gateway** (#124), from `mid_coach` and `main_cabinet`. Lost radio messages are sent
+  again for up to 1.5 seconds, and the valve acts once.
+- **`bedroom_remote` shows an open dump valve** in its header.
+- **The gateway restarts the valve node when it starts up itself** (#137), because the main switch does not reach the
+  node's supply. Never while a valve is in use.
+
+### Security
+
+- **Valve commands exist only as signed messages**, and the gateway no longer sends or accepts the old unsigned
+  ones (#124, #129).
+
+### Fixed
+
+- **Living-room ceiling came on dim** (`mid_coach`, `main_cabinet`). CEILING drives 26 and 27 again, and SINK only 34.
+  v2.00 had moved 27 to SINK, so the ceiling ran on half its circuits and dimmed when the sink was turned off.
+- **The valve node could refuse every command after 49.7 days of uptime** (#131). Its timing no longer wraps.
+- **CLOSE works right after OPEN.** The 3-second wait between drives no longer holds it back.
+- **The valve cut-off timer** starts before the motor does and keeps trying until the relays confirm they are off.
+- **The valve node reports at start-up** instead of waiting for its first 15-second report.
+- **One stalled battery no longer blocks the others' Bluetooth** (#135). The shore power monitor has the same limit.
+- **Panels recover from a bus fault on their own** even when nobody touches them, and keep trying every minute (#134).
+
+### Changed
+
+- **`mid_coach` runs without Wi-Fi.** It had it only for the valve link.
+- **All lights means inside lights only** (#132), on every panel, for on, off and the *N on* count. MASTER on
+  `main_cabinet` no longer repeats the factory rocker, so on is now full brightness, not the remembered level.
+- **Missing data is shown as missing** (#133): NO CONNECTION, VALVE CTRL OFFLINE, "--" on lights and tanks, and
+  NOT CLOSED for a close that did not finish. An open-valve alert stays until the valve is seen closed.
+- **The gateway stays silent until it has heard the G6** (#134).
+
 ## [2.00] — 2026-12-19
 
 One gateway, two kinds of panel, and new screens everywhere.

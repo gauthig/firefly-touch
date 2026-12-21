@@ -22,25 +22,18 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 4   /* 1.01: GREY/BLACK valve controls driven by the valve node's sensors (#64)
+#define PANEL_VERSION_MINOR 7   /* 1.01: GREY/BLACK valve controls driven by the valve node's sensors (#64)
                                  * 1.02: valve tap is a strict toggle on the sensed state
                                  * 1.03: battery/shore/solar from the gateway's DGNs on CAN (#115)
-                                 * 1.04: tab bar, all-coach light master, new tanks and power screens (#122) */
+                                 * 1.04: tab bar, all-coach light master, new tanks and power screens (#122)
+                                 * 2.05: inside-only all lights, offline states, CAN recovery (#131-#134)
+                                 * 2.06: valves through the gateway, Wi-Fi off (#124) */
 
-/* Was the ESP-NOW bridge between the bus and the remote panels. Since #98
- * step B/C the GATEWAY bridges lights and thermostat with signed frames, and
- * bedroom_remote no longer sends or accepts the legacy frames this bridge
- * speaks, so the dimmer relay here is idle. The role stays for one reason:
- * the valve node's legacy encrypted link hangs off it until step E moves the
- * valves to the gateway, at which point this panel drops ESP-NOW entirely. */
-#define PANEL_IS_BRIDGE 1
-
-/* Battery, shore power and solar come from the gateway's custom DGNs on CAN
- * (main/dgn_rx.c), not from ESP-NOW telemetry. */
+/* Battery, shore power, solar and valve positions come from the gateway's
+ * custom DGNs on CAN (main/dgn_rx.c). This panel runs no Wi-Fi. */
 #define PANEL_DGN_RX 1
 
-/* Commands the DrainMaster valve node (valves/) over a second ESP-NOW peer.
- * See main/panel_config.h and components/espnow_link. */
+/* Dump valves, through the gateway (main/bridge_tx.c). */
 #define PANEL_HAS_VALVE_CONTROL 1
 
 #define PANEL_HAS_TAB_BAR 1
@@ -51,18 +44,18 @@
  * the same button on every panel. */
 static const panel_btn_def_t PANEL_BUTTONS[] = {
     { .label = "CENTER", .label_alt = "spots", .type = PANEL_BTN_DIMMER, .instances = {25}, .instance_count = 1 },
-    { .label = "CEILING", .label_alt = "living room", .type = PANEL_BTN_DIMMER, .instances = {26}, .instance_count = 1 },
+    { .label = "CEILING", .label_alt = "living room", .type = PANEL_BTN_DIMMER, .instances = {26, 27}, .instance_count = 2 },
     { .label = "THEATER", .label_alt = "ceiling", .type = PANEL_BTN_DIMMER, .instances = {30}, .instance_count = 1 },
     { .label = "SOFA", .label_alt = "ceiling", .type = PANEL_BTN_DIMMER, .instances = {31}, .instance_count = 1 },
     { .label = "SEATS", .label_alt = "theater", .type = PANEL_BTN_DIMMER, .instances = {32}, .instance_count = 1 },
     { .label = "DINETTE", .type = PANEL_BTN_DIMMER, .instances = {33}, .instance_count = 1 },
-    { .label = "SINK", .label_alt = "and counter", .type = PANEL_BTN_DIMMER, .instances = {34, 27}, .instance_count = 2 },
+    { .label = "SINK", .label_alt = "and counter", .type = PANEL_BTN_DIMMER, .instances = {34}, .instance_count = 1 },
     { .label = "MIDSHIP", .type = PANEL_BTN_DIMMER, .instances = {35}, .instance_count = 1 },
 };
 
 #define PANEL_BUTTON_COUNT (sizeof(PANEL_BUTTONS) / sizeof(PANEL_BUTTONS[0]))
 
-/* Tanks. main.c broadcasts the tanks listed HERE, and the header alert finds
+/* Tanks. The header alert finds
  * GREY and BLACK by label. The dump-valve cards come with the screen; they
  * drive the real valves through the valve node (docs/DRAINMASTER-VALVES.md). */
 static const panel_btn_def_t PANEL_BUTTONS_2[] = {

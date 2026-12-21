@@ -19,5 +19,5 @@ typedef bool (*ui_valve_cb_t)(uint8_t valve, uint8_t action);
  * the button is CLOSE, the safe direction. cb NULL draws a dead button. */
 void ui_valve_card(lv_obj_t *card, uint8_t valve, ui_valve_cb_t cb, int32_t btn_h);
 
-/* Once a second: the sensed position, 0 = unknown (also when stale). */
+/* Once a second: the position from valve_seen_pos(). */
 void ui_valve_card_update(uint8_t valve, uint8_t position);

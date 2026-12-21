@@ -23,33 +23,13 @@ bool bridge_enqueue_dimmer_cmd(uint8_t instance, rvc_dimmer_cmd_t cmd,
                                uint8_t level, uint8_t duration);
 
 /*
- * Group-addressed variant: instance 0xFF ("every instance in this group")
- * plus the group bitmask, which is how the coach's LIGHT MASTER rocker
- * drives all the lights at once. See docs/instance_map.yaml -> light_master.
- *
- * CAN panels only — it returns false on a remote panel, because group
- * addressing has no room in the ESP-NOW command frame. That is not a
- * limitation in practice: PANEL_BTN_LIGHT_MASTER is #error-guarded against
- * !PANEL_HAS_CAN already.
- */
-bool bridge_enqueue_dimmer_group_cmd(uint8_t group, rvc_dimmer_cmd_t cmd,
-                                     uint8_t level);
-
-/*
- * DrainMaster valve command (PANEL_HAS_VALVE_CONTROL panels only). Split by
- * PANEL_IS_BRIDGE, not PANEL_HAS_CAN: a bridge panel (mid_coach) has CAN but
- * still owns the direct ESP-NOW link to the valve node (valves/), while a
- * CAN-only panel sends the gateway's valve-command DGN, 0FFCE. `action` is an espnow_valve_action_t value; kept as a plain uint8_t
- * here so this header stays free of espnow_link.h, same reason
- * bridge_enqueue_dimmer_cmd() takes rvc_dimmer_cmd_t rather than the wire
- * struct.
+ * DrainMaster valve command (PANEL_HAS_VALVE_CONTROL panels only): the DGN
+ * 0FFCE, which the gateway passes to the valve node. `action` is one of the
+ * two values below.
  */
 bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action);
 
-/* Mirror espnow_valve_action_t's wire values, so a caller (ui.c) doesn't
- * need to include espnow_link.h just to name an action. Must stay in sync
- * with that enum -- both live in this one feature, not spread across
- * unrelated files, so there's one place to remember. */
+/* Same numbers as fdgn_valve_action_t; bridge_tx.c checks. */
 #define BRIDGE_VALVE_ACTION_CLOSE 0u
 #define BRIDGE_VALVE_ACTION_OPEN  1u
 

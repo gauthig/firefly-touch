@@ -35,6 +35,8 @@ static void valve_refresh(valve_ui_t *v)
         [VALVE_VIEW_OPENING]  = { "OPENING...", 0x3a2a08, C_PEND,   0 },
         [VALVE_VIEW_CLOSING]  = { "CLOSING...", 0x3a2a08, C_PEND,   0 },
         [VALVE_VIEW_NO_REPLY] = { "NO REPLY",   0x334155, 0xe2e8f0, 0 },
+        [VALVE_VIEW_FAULT]    = { "NOT CLOSED", C_ERR,    C_INK,    C_ERR },
+        [VALVE_VIEW_OFFLINE]  = { "OFFLINE",    0x334155, C_WARN_TXT, 0 },
     };
     const valve_view_t w = valve_tap_view(&v->tap);
 
@@ -53,7 +55,7 @@ static void valve_refresh(valve_ui_t *v)
         fill(v->btn, 0x33407a);
         ink(v->lbl, C_WHITE);
     } else {
-        const bool open = w == VALVE_VIEW_OPEN;
+        const bool open = w == VALVE_VIEW_OPEN || w == VALVE_VIEW_FAULT;
         put(v->lbl, "CLOSE");
         fill(v->btn, open ? C_POWER : 0x33407a);
         ink(v->lbl, open ? C_INK : C_WHITE);

@@ -24,6 +24,10 @@ See also: [SYSTEM.md](SYSTEM.md) for where this node sits in the coach,
 
 ![Complete wiring diagram: the ESP32-S3-ETH-8DI-8RO drawn as photographed, every wire landed on its terminal — power spliced from the DrainMaster switch feed, all 8 relay channels, both sense front-ends, both valve harnesses](images/drainmaster-wiring-overview.svg)
 
+⚠️ **The drawing has both terminal strips in reverse order** (found 2026-12-20). Which wire goes to which *name* is
+right; the *position* of the screws is not. Go by the labels on the case, or by
+[Board access](#board-access). `COM` carries 12 V and sits at the USB end, not next to `7~36V`.
+
 Every connection on one drawing, using the board's own terminal names
 (`CH1`–`CH8`, `COM`/`DGND`/`DI1`–`DI8`). A filled dot means wires connect; a
 plain crossing does not. Source of truth for §5–§7 below — if a table and
@@ -164,6 +168,11 @@ DI COM ── +12 V (WAGO P1)
   Idle (opto off) must read `1`. DI1 (GPIO4) has no working external pull-up
   and floated LOW with nothing connected, which looked exactly like a dead
   input. A DI that reads `0` with its board LED off is floating, not broken.
+
+⚠️ **Both valves stuck on "not closed" at once means the shared ground.** Found 2026-12-20: the wire from the
+breadboard's `–` rail to ground had come off. The panels then read both valves as open and offer only CLOSE. The test
+that found it: with the valves closed, jumper `DGND` to `DI1`. If the input's light comes on, the board and `COM` are
+good. Here grounding either input switched **both**, which pointed at the shared rail.
 
 ⚠️ **Do not wire the reed pair directly to a digital input.** The board's DI
 channels are opto-isolated and want a few milliamps; that current flows
@@ -354,9 +363,10 @@ W-GY→W-BK · R-GY→R-BK`.
 | Status RGB LED | `GPIO38` (WS2812) |
 | Buzzer | present; pin not published in the vendor wiki — confirm in the demo |
 
-**Enclosure terminal names** (what is actually silkscreened, top strip left to
-right): `RS485` · `7~36V` (`−` `+`) · `COM` `DGND` `DI1`…`DI8` · `USB` · `ETH`
-· `ANT`. Bottom strip: `CH1`…`CH8`, three screws each. Only `7~36V`, the DI
+**Terminal order**, with the case turned so the Waveshare logo reads the right way up (checked against Waveshare's
+photos 2026-12-20). Top strip, left to right: `RS485` · `7~36V` (`−` `+`) · `DI8`…`DI1` `DGND` `COM` · `USB` · `ETH` ·
+`ANT`. So from the USB end: `COM` is 1st, `DGND` 2nd, `DI1` 3rd, `DI2` 4th. The labels on this strip are printed
+upside down in that position. Bottom strip, left to right: `CH8`…`CH1`, three screws each. Only `7~36V`, the DI
 block and `CH1`–`CH8` are used; RS485, Ethernet and USB stay empty.
 
 ### Rule 1 — one choke point with an interlock
@@ -406,7 +416,16 @@ energise the new pair. Never transition directly between OPEN and CLOSE.
 ⚠️ Drive 1.0 s nominal, backed by an **independent 2.0 s hardware-timer
 watchdog** that calls `relays_apply(0x00)` regardless of what the state
 machine believes. It must **not** be a `vTaskDelay` inside the drive routine —
-if that task blocks, the motor stays energised.
+if that task blocks, the motor stays energised. The timer is armed **before** the
+relays are switched on, and it keeps firing until the relay chip reads back "all off".
+
+⚠️ **The main power switch does not restart this board** (checked on the coach 2026-12-19): it stays on from its own
+12 V supply. A power cycle means removing that supply.
+
+⚠️ **Count time in 64 bits here.** The lockout once compared 32-bit ticks, which wrap
+after 49.7 days of uptime and could then refuse every command until a power cycle
+([#131](https://github.com/gauthig/firefly-touch/issues/131)). `valve_lockout_t` uses
+64-bit milliseconds and needs no periodic reboot.
 
 ### Timing
 
@@ -416,7 +435,8 @@ if that task blocks, the motor stays energised.
 | Hard ceiling (watchdog) | 2000 ms | DM73 published limit |
 | Break-before-make dead time | 50 ms | Relay pickup/dropout margin |
 | Sense debounce | 50 ms | C1 gives ~5 ms; the rest in software |
-| Re-drive lockout after a cycle | 3000 ms | Stops command spam stalling the motor |
+| Re-drive lockout after a cycle | 3000 ms | Stops command spam stalling the motor. **A CLOSE after an OPEN is never held back** |
+| Release retry | 100 ms | If the relay chip does not confirm "all off", the timer tries again until it does |
 
 ### Close is verified, open is not
 
@@ -429,7 +449,8 @@ if that task blocks, the motor stays energised.
   (the reed flips early in the stroke). Drive the full nominal time and report
   `OPEN (timed)`, never `OPEN (confirmed)`.
 - **Startup** — read both inputs before any drive and adopt that as the
-  initial state: closed seeds CLOSED, not-closed seeds OPEN.
+  initial state: closed seeds CLOSED, not-closed seeds OPEN. The node sends that
+  state at once, then repeats it every 15 s.
 - **The reported position follows the sensor at all times**, not only after a
   drive, so a valve moved with the wall rocker shows on the panel too. It is
   skipped while a drive is in flight and for 400 ms after it.
@@ -438,9 +459,8 @@ if that task blocks, the motor stays energised.
 
 ## 8. Panel side
 
-`mid_coach` controls the valves. `main_cabinet` has the same buttons and sends its commands on the RV-C
-bus (`0FFCE`), but **nothing acts on those until the valves move to the gateway**
-([#124](https://github.com/gauthig/firefly-touch/issues/124)). Screens:
+`mid_coach` and `main_cabinet` control the valves. They send a command on the RV-C bus (`0FFCE`) and the
+gateway passes it to the valve node ([#124](https://github.com/gauthig/firefly-touch/issues/124)). Screens:
 [SCREENS.md](SCREENS.md#dump-valves).
 
 Each valve has **one button, which offers the opposite of what the sensor reads** (v2; before that it was
@@ -463,9 +483,27 @@ how a part-open valve finishes opening.
 
 ### The radio link
 
-`mid_coach` and the valve node share an older, paired ESP-NOW link with its own 3-byte message. It also
-accepts unsigned commands, a known weakness described in [SECURITY.md](../SECURITY.md). #124 moves it to
-signed messages through the gateway.
+The gateway and the valve node exchange signed ESP-NOW messages, and the node ignores anything unsigned.
+Radio messages get lost, so (`components/valve_relay`, host-tested):
+
+- Each command has a number. The gateway repeats it every 150 ms until a status with that number comes
+  back, for 1.5 s at most. After that the command is dropped, so a valve never moves long after the tap.
+- The node **acts on a number once** and answers every copy.
+- A newer command replaces the older one at once, so a late OPEN can't undo a CLOSE.
+- After 45 s without a report the gateway tells the panels the node is offline.
+
+### Restart by the gateway
+
+The node has its own 12 V supply, so the coach's main switch does not restart it. The gateway does
+([#137](https://github.com/gauthig/firefly-touch/issues/137), gateway v2.05). Confirmed on the coach 2026-12-20: asked 11 s after the gateway started, restart confirmed at 17 s.
+
+- From 10 s after **every** start of its own, the gateway asks the node to restart, every 5 s, until the node answers
+  that it has only just started. It stops asking after 5 minutes, and does not ask while a valve command is waiting.
+- **The node decides.** It refuses while a valve is moving and for 10 s after a valve command. It also refuses when it
+  has been up for less than 2 minutes, so one gateway start causes one restart, and a gateway that keeps crashing
+  can't keep the node down.
+- The node releases all relays first. A restart does not move a valve, and the positions are read from the sensors again.
+- ⚠️ A tap on a valve button in the few seconds the node needs to start is lost. Tap again.
 
 ---
 
@@ -544,11 +582,10 @@ the real valve. The v1.02 toggle was then confirmed on **both** valves.
 - [ ] Per-channel screw order (`NO`/`COM`/`NC`) — confirm with a meter on
       arrival, then annotate this doc
 - [ ] Buzzer GPIO — not in the wiki pin table, pull from the vendor demo
-- [x] ~~ESP-NOW valve command frame~~ — own 3-byte frame, types 5/6
-- [x] ~~Second unicast peer support in `espnow_link`~~ — `espnow_link_add_valve_peer()`
+- [x] ~~ESP-NOW valve command frame~~ — signed, types 5/6
 - [ ] **A valve did not open from the panel** (2026-12-13): the cause is not known —
       [#123](https://github.com/gauthig/firefly-touch/issues/123)
-- [ ] Valves through the gateway, so `main_cabinet` can use them —
+- [x] Valves through the gateway: confirmed on the coach 2026-12-20 —
       [#124](https://github.com/gauthig/firefly-touch/issues/124)
 - [x] ~~Exercise the v1.02 toggle on both valves from the panel~~ — confirmed 2026-10-16
 
