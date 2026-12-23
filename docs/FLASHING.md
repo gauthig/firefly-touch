@@ -55,9 +55,11 @@ It is also on the first line of the boot log. Scheme (`main/firefly_version.h`):
 
 ## Current flash status
 
-⚠️ **The cleanup of #124 changed every device.** Reflash them one at a time and check each on
-the coach before the pull request is merged. **The valve node is the exception**: nothing it does
-changed, so the 2026-12-20 build stays.
+**Optional reflashes (merged 2026-12-23 before a hardware check, by the owner's choice).** The #124
+cleanup only removed unused code, so the devices below keep working on their confirmed builds. Flash
+the new ones with the next real change, one at a time with the checklist. `main_cabinet` v2.06 also
+turns its light screens to match where it hangs (#136); flash it when you want that. The valve node
+needs nothing.
 
 **This table says what to reflash.** If *Last validated* is behind *Recommended*, the device is
 due. *Recommended* is what `main` builds. Ports and MAC addresses differ per computer; see *Local
@@ -65,10 +67,10 @@ machine setup* below.
 
 | Device | Board | Last validated | Recommended | Notes |
 |---|---|---|---|---|
-| `mid_coach` ("MID COACH") | 4.3B | **v2.07** (2026-12-19) | **v2.08** | Due: retired code removed |
-| `bedroom_remote` ("BEDROOM") | 4.3B | **v2.05** (2026-12-19) | **v2.06** | Due: signed radio only. Needs the coach's network key in its sdkconfig |
-| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.05** (2026-12-19) | **v2.06** | Due: retired code removed. Flash through the **UART** port |
-| Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.06** | Due: signed radio only. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
+| `mid_coach` ("MID COACH") | 4.3B | **v2.07** (2026-12-19) | **v2.08** | Optional: retired code removed, no change in behaviour |
+| `bedroom_remote` ("BEDROOM") | 4.3B | **v2.05** (2026-12-19) | **v2.06** | Optional: retired code removed, no change in behaviour. Needs the coach's network key in its sdkconfig |
+| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.05** (2026-12-19) | **v2.06** | Light screens turned to match where it hangs (#136); retired code removed. Flash through the **UART** port |
+| Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.06** | Optional: retired code removed, no change in behaviour. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
 | Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | ✅ Current: the #124 cleanup changes nothing it does, so no reflash is needed. The 2026-12-20 build was confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
 
 ## Local machine setup

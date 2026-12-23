@@ -7,7 +7,8 @@ Notable changes to firefly-touch. Format follows
 
 ### Removed (cleanup, #124)
 
-New builds for the four devices below; each still has to be flashed and checked on the coach. The valve node
+New builds for the four devices below, merged before a hardware check and flashed later (owner's decision
+2026-12-23). Only `main_cabinet` looks different: its light screens are turned (#136). The valve node
 keeps its 2026-12-20 build: only code it never used was removed.
 
 | Device | Version |
@@ -22,6 +23,12 @@ keeps its 2026-12-20 build: only code it never used was removed.
 - **The retired `hvac_panel` and basement proxy** (`proxy/`), the unused 7-inch board (`board_lcd7`), and the
   screen code only they used: the side menu, button grid, second button screen and the old battery, shore,
   solar and thermostat widgets. Tag `v2.00` still has all of it.
+
+### Changed
+
+- **`main_cabinet` light screens turned half round** (#136). The panel is above the door on the passenger side, so
+  the front is now on the left and the passenger side at the top, the way the coach lies in front of you. Only
+  positions moved; every light switches the same fixtures as before.
 
 ### Fixed in the docs
 

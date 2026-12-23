@@ -119,8 +119,9 @@ coach's own LIGHT MASTER wall switch still works as before.
 
 ### Lights, inside
 
-A top view of the 44W with the front on the right. Each light is drawn where it is in
-the coach. Lights with several fixtures, such as the four center spots, show all of
+A top view of the 44W, turned to match where the panel hangs: it is above the door on the
+passenger side, so the front is on the left and the passenger side at the top (#136). Each
+light is drawn where it is in the coach. Lights with several fixtures, such as the four center spots, show all of
 them, and tapping any one switches the whole group. **ALL LIGHTS** does the
 same as MASTER.
 
