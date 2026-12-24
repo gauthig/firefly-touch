@@ -200,7 +200,7 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 
 | Device | App image | Free |
 |---|---|---|
-| `main_cabinet` v2.05 | 964,224 B (0.92 MiB) | 77 % |
+| `main_cabinet` v2.06 | 948,176 B (0.90 MiB) | 77 % |
 | `mid_coach` v2.07 | 916,768 B (0.87 MiB) | 78 % |
 | `bedroom_remote` v2.05 | 1,467,200 B (1.40 MiB) | 65 % |
 | `gateway` v2.05 | 1,152,688 B (1.10 MiB) | 73 % |
@@ -217,7 +217,7 @@ these are the last measured versions; capture them again when v2 goes on.
 |---|---|---|---|
 | `mid_coach` | 183,011 B | 3,678,100 B | v2.07, 2026-12-19 |
 | `bedroom_remote` | 142,455 B | 3,126,440 B | v2.05, 2026-12-19 |
-| `main_cabinet` | 156,939 B | 4,840,724 B | v2.05, 2026-12-19 |
+| `main_cabinet` | 157,003 B | 4,841,524 B | v2.06, 2026-12-24 |
 | `gateway` | 109,255 B, lowest 76,316 B | 8,288,272 B | v2.05, 90 s after start with 6 links, 2026-12-20 |
 
 On the gateway, Wi-Fi costs about 120 KB of internal RAM. Anything large added there
