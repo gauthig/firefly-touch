@@ -322,7 +322,7 @@ static void publish_heartbeat(void)
     espnow_link_get_auth_stats(&as);
     links |= gw_valve_node_fresh() ? FDGN_LINK_VALVE_NODE : 0u;
     health |= GW_HEALTH_ESPNOW_UP;
-    health |= as.signed_enabled ? GW_HEALTH_SIGNED : 0u;
+    health |= as.up ? GW_HEALTH_SIGNED : 0u;
     health |= as.test_key ? GW_HEALTH_TEST_KEY : 0u;
 #endif
 

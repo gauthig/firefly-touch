@@ -24,14 +24,9 @@
  */
 #pragma once
 
-#include "easytouch_protocol.h"
 #include "lvgl.h"
 #include "panel_def.h"
 #include "rvc_protocol.h"
-#include "ui_battery_summary.h"
-#include "ui_shore_panel.h"
-#include "ui_solar_panel.h"
-#include "ui_thermostat.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -74,71 +69,9 @@ void ui_dimmer_button_set_stale(lv_obj_t *btn, bool stale);
 void ui_dimmer_button_update_tank(lv_obj_t *btn, uint8_t instance,
                                   uint8_t percent, bool valid);
 
-/*
- * Feed a combined bank reading to a PANEL_BTN_BATTERY_SUMMARY widget. No-op
- * for any other button type. Caller must hold the LVGL lock.
- *
- * `bank` may be NULL (or carry pack_count == 0) to show "--" rather than a
- * stale reading. `packs`/`packs_len` back the tap-to-reveal per-pack detail
- * popup and are indexed by BLE SLOT, including unconfigured ones.
- * `configured_packs` is the tally of slots holding a real MAC, used for the
- * "N of M" indicator -- deliberately separate from packs_len, since slot 2
- * can be configured while slot 1 is not.
- */
-void ui_dimmer_button_update_bank(lv_obj_t *btn, const jbd_bms_bank_t *bank,
-                                  const ui_battery_pack_info_t *packs,
-                                  uint8_t packs_len, uint8_t configured_packs);
-
-/*
- * Feed a shore-power reading to a PANEL_BTN_SHORE_POWER widget. No-op for
- * any other button type. `valid` false shows "--" everywhere. Caller must
- * hold the LVGL lock.
- */
-/*
- * Feed a solar reading to a PANEL_BTN_SOLAR widget. No-op for any other
- * button type, so callers can sweep every button without checking.
- */
-void ui_dimmer_button_update_solar(lv_obj_t *btn, const ui_solar_reading_t *r,
-                                   bool valid);
-
-void ui_dimmer_button_update_shore(lv_obj_t *btn, const ui_shore_reading_t *r,
-                                   bool valid);
-
-/*
- * Feed an EasyTouch thermostat reading to a PANEL_BTN_THERMOSTAT widget.
- * No-op for any other button type, so callers can sweep every button. `st`
- * may be NULL when `valid` is false. Caller must hold the LVGL lock.
- */
-void ui_dimmer_button_update_thermostat(lv_obj_t *btn,
-                                        const easytouch_status_t *st, bool valid);
-
-/*
- * Set the per-zone on-screen labels on a PANEL_BTN_THERMOSTAT widget. No-op
- * for any other button type. `names` is UI_THERMOSTAT_ZONES entries in
- * zone-index order; any may be NULL. Caller must hold the LVGL lock.
- */
-void ui_dimmer_button_thermostat_zone_names(lv_obj_t *btn,
-                                            const char *const names[UI_THERMOSTAT_ZONES]);
-
-/* Adds the all-zones mode row to a PANEL_BTN_THERMOSTAT widget (#106);
- * ignores any other button type. */
-void ui_dimmer_button_thermostat_all_row(lv_obj_t *btn);
-
-/*
- * Feed "is any light on" to a PANEL_BTN_LIGHT_MASTER widget. No-op for any
- * other button type. ui.c computes this by walking the state manager, so the
- * master button stays status-driven like every other button -- it is never
- * flipped by its own tap. Caller must hold the LVGL lock.
- */
+/* "Is any light on" for a LIGHT_MASTER / LIGHT_SWEEP button; ignored by any
+ * other type. Caller must hold the LVGL lock. */
 void ui_dimmer_button_update_master(lv_obj_t *btn, bool any_light_on);
-
-/*
- * Mark a PANEL_BTN_SCREEN_SWITCH used as a nav-rail entry as the active
- * section, which lights its background. No-op for any other button type,
- * so the plain screen-switch buttons on the non-rail panels are unaffected.
- * Caller must hold the LVGL lock.
- */
-void ui_dimmer_button_set_active(lv_obj_t *btn, bool active);
 
 /* Plan screens (#119): draw this button as a light fixture -- `shape` is a
  * plan_shape_t (DOT / BAR / DIAMOND; CARD leaves it a normal button). Amber
@@ -160,19 +93,6 @@ void ui_dimmer_button_tank_color(lv_obj_t *btn, lv_color_t base, bool warn_level
 
 /* The def a button was created from (NULL if it is not one of ours). */
 const panel_btn_def_t *ui_dimmer_button_get_def(lv_obj_t *btn);
-
-/*
- * Feed a position update to a PANEL_BTN_VALVE widget matching `valve` (0 =
- * grey, 1 = black). No-op for any other button type or a non-matching
- * valve id, so callers can sweep every button unconditionally, same as
- * ui_dimmer_button_update_shore()/_solar(). `position` is an
- * espnow_valve_position_t value (0 unknown, 1 closed, 2 open); `stale`
- * forces the unknown display even if `position` is stale leftover data.
- * Never touches the local arm-then-fire state -- that's UI-only and
- * belongs to the tap, not to real status. Caller must hold the LVGL lock.
- */
-void ui_dimmer_button_update_valve(lv_obj_t *btn, uint8_t valve,
-                                   uint8_t position, bool stale);
 
 #ifdef __cplusplus
 }

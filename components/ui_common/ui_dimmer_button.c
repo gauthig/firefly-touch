@@ -5,13 +5,9 @@
 
 #include "esp_log.h"
 
-#include "ui_battery_summary.h"
 #include "ui_metrics.h"
-#include "ui_shore_panel.h"
-#include "ui_solar_panel.h"
 #include "ui_tank_wave.h"
 #include "ui_theme.h"
-#include "ui_thermostat.h"
 
 static const char *TAG = "ui_dimmer_button";
 
@@ -21,17 +17,6 @@ static const char *TAG = "ui_dimmer_button";
  * to arbitration and resending once. */
 #define CONFIRM_TIMEOUT_MS  800
 #define CONFIRM_MAX_RETRIES 1
-
-/* PANEL_BTN_VALVE OPEN arm-then-fire window, per docs/DRAINMASTER-VALVES.md
- * #8: a first tap arms, a second tap inside this window actually sends it. */
-#define VALVE_ARM_WINDOW_MS 5000
-
-/* Mirror espnow_valve_position_t's wire values without pulling in
- * espnow_link as a dependency -- ui_common stays link-agnostic, same as
- * ui_shore_reading_t/ui_solar_reading_t already do for their producers. */
-#define VALVE_POS_UNKNOWN 0u
-#define VALVE_POS_CLOSED  1u
-#define VALVE_POS_OPEN    2u
 
 typedef struct {
     const panel_btn_def_t *def;
@@ -47,27 +32,10 @@ typedef struct {
     bool ramping;
     bool ramp_up_next;   /* direction for the next hold, alternates */
 
-    /* PANEL_BTN_LOCAL_TOGGLE: the whole state of the button. Nothing on the
-     * bus backs it, so unlike on[]/levels[] this IS written by the tap. */
-    bool local_on;
     /* PANEL_BTN_LIGHT_MASTER: "is any light on", pushed in from ui.c's
      * sweep of the state manager -- still status-driven, just from a
      * different source than a single instance's STATUS_3. */
     bool master_on;
-    /* PANEL_BTN_SCREEN_SWITCH used as a nav-rail entry: whether this is the
-     * section currently being shown. */
-    bool rail_active;
-
-    /* PANEL_BTN_VALVE: position/staleness come ONLY from real
-     * espnow_valve_status_msg_t frames via ui_dimmer_button_update_valve(),
-     * same status-driven-UI invariant as on[]/levels[] above. valve_armed
-     * and valve_arm_timer are the one piece of local UI-only state, for the
-     * OPEN arm-then-fire dance -- not a reflection of the bus/link. */
-    uint8_t   valve_position;   /* espnow_valve_position_t */
-    bool      valve_stale;
-    bool      valve_armed;
-    lv_timer_t *valve_arm_timer;
-
     /* Command confirmation (tap-to-toggle only). */
     lv_timer_t       *confirm_timer;
     rvc_dimmer_cmd_t   pending_cmd;
@@ -78,10 +46,6 @@ typedef struct {
     lv_obj_t *name;
     lv_obj_t *bar;            /* PANEL_BTN_DIMMER only: brightness bar */
     lv_obj_t *tank_wave;      /* PANEL_BTN_TANK_LEVEL only: animated gauge */
-    lv_obj_t *battery_summary;/* PANEL_BTN_BATTERY_SUMMARY only: bank readout */
-    lv_obj_t *shore_panel;    /* PANEL_BTN_SHORE_POWER only: L1/L2 readout */
-    lv_obj_t *solar_panel;    /* PANEL_BTN_SOLAR only: MPPT readout */
-    lv_obj_t *thermostat;     /* PANEL_BTN_THERMOSTAT only: EasyTouch zones */
 
     /* Plan-screen fixture look (#119): 0 = an ordinary card, else
      * 1 + plan_shape_t. Only the colours/shape change; the tap, ramp,
@@ -127,61 +91,18 @@ static uint8_t max_level(const btn_ctx_t *ctx)
     return max;
 }
 
-/*
- * "Lit" state for the background swap. Most buttons take it from the
- * instance status frames; the three exceptions each have their own source,
- * and all of them are still a reflection of state rather than of the tap
- * that caused it.
- */
+/* Whether the button is drawn lit. State that was reported, never the tap. */
 static bool visual_on(const btn_ctx_t *ctx)
 {
     switch (ctx->def->type) {
-    case PANEL_BTN_LOCAL_TOGGLE:
-        return ctx->local_on;
     case PANEL_BTN_LIGHT_MASTER:
     case PANEL_BTN_LIGHT_SWEEP:
         return ctx->master_on;
     case PANEL_BTN_SCREEN_SWITCH:
-        return ctx->rail_active;
+        return false;
     default:
         return any_on(ctx);
     }
-}
-
-/*
- * PANEL_BTN_VALVE has three colors, not two, so it bypasses the shared
- * visual_on()/on-off color logic entirely rather than trying to force a
- * third state through a boolean. Armed takes priority over position: a tap
- * mid-arm-window is asking for confirmation regardless of what the last
- * known position was.
- */
-static void refresh_valve_visuals(btn_ctx_t *ctx)
-{
-    char buf[24];
-    lv_color_t bg = UI_COLOR_CARD;
-    lv_color_t fg = UI_COLOR_TEXT_DIM;
-
-    if (ctx->valve_armed) {
-        snprintf(buf, sizeof(buf), "TAP AGAIN TO OPEN");
-        bg = UI_COLOR_WARN;
-        fg = UI_COLOR_TEXT_ON_LIT;
-    } else if (ctx->valve_stale || ctx->valve_position == VALVE_POS_UNKNOWN) {
-        snprintf(buf, sizeof(buf), "%s --", ctx->def->label);
-        bg = UI_COLOR_WARN;
-        fg = UI_COLOR_TEXT_ON_LIT;
-    } else if (ctx->valve_position == VALVE_POS_OPEN) {
-        snprintf(buf, sizeof(buf), "%s OPEN", ctx->def->label);
-        bg = UI_COLOR_ERR;
-        fg = UI_COLOR_TEXT_ON_LIT;
-    } else {
-        snprintf(buf, sizeof(buf), "%s CLOSED", ctx->def->label);
-        bg = UI_COLOR_CARD;
-        fg = UI_COLOR_TEXT_DIM;
-    }
-
-    lv_label_set_text(ctx->name, buf);
-    lv_obj_set_style_bg_color(ctx->btn, bg, LV_PART_MAIN);
-    lv_obj_set_style_text_color(ctx->name, fg, 0);
 }
 
 typedef struct {
@@ -227,10 +148,6 @@ static void refresh_visuals(btn_ctx_t *ctx)
         refresh_light_tile(ctx);
         return;
     }
-    if (ctx->def->type == PANEL_BTN_VALVE) {
-        refresh_valve_visuals(ctx);
-        return;
-    }
 
     const bool on = visual_on(ctx) && !ctx->stale;
 
@@ -252,19 +169,6 @@ static void refresh_visuals(btn_ctx_t *ctx)
         lv_obj_set_style_bg_color(ctx->btn, ctx->tile_bg, LV_PART_MAIN);
         lv_obj_set_style_text_color(ctx->name, ctx->tile_fg, 0);
         return;
-    }
-
-    if (ctx->def->type == PANEL_BTN_LOCAL_TOGGLE) {
-        /* The caption IS the state readout ("GREY CLOSED" / "GREY OPEN"),
-         * so there is no separate indicator to keep in sync.
-         *
-         * Colored like any other on-state, NOT with the warn color: these
-         * buttons actuate nothing yet, so an alarm color would announce a
-         * genuinely open dump valve that does not exist. Worth revisiting
-         * when they drive real valves -- but only then. */
-        lv_label_set_text(ctx->name,
-                          (on && ctx->def->label_alt != NULL) ? ctx->def->label_alt
-                                                              : ctx->def->label);
     }
 
     lv_obj_set_style_bg_color(ctx->btn, on ? UI_COLOR_CARD_ON : UI_COLOR_CARD, LV_PART_MAIN);
@@ -312,17 +216,6 @@ static void confirm_timer_cb(lv_timer_t *t)
     lv_timer_set_repeat_count(ctx->confirm_timer, 1);
 }
 
-/* PANEL_BTN_VALVE: the arm window expired without a confirming second tap.
- * Nothing was ever sent, so there's nothing to undo -- just revert the
- * caption. */
-static void valve_arm_timeout_cb(lv_timer_t *t)
-{
-    btn_ctx_t *ctx = lv_timer_get_user_data(t);
-    ctx->valve_arm_timer = NULL;
-    ctx->valve_armed = false;
-    refresh_visuals(ctx);
-}
-
 static void handle_tap(btn_ctx_t *ctx)
 {
     if (ctx->def->type == PANEL_BTN_SCREEN_SWITCH) {
@@ -332,86 +225,16 @@ static void handle_tap(btn_ctx_t *ctx)
         send(ctx, RVC_DIMMER_CMD_TOGGLE);
         return;
     }
-    if (ctx->def->type == PANEL_BTN_TANK_LEVEL ||
-        ctx->def->type == PANEL_BTN_SHORE_POWER ||
-        ctx->def->type == PANEL_BTN_SOLAR ||
-        ctx->def->type == PANEL_BTN_THERMOSTAT) {
-        /* Read-only from this widget's point of view: the thermostat's own
-         * child buttons (mode / -/+) handle their taps and call
-         * easytouch_client_submit_change() via ui_thermostat's callback.
-         * No command, no confirm timer here. */
-        return;
-    }
-    if (ctx->def->type == PANEL_BTN_LOCAL_TOGGLE) {
-        /* Drives nothing yet -- flips its own caption and stops there. No
-         * frame is sent, so there is nothing to confirm and no retry. */
-        ctx->local_on = !ctx->local_on;
-        refresh_visuals(ctx);
-        return;
-    }
-    if (ctx->def->type == PANEL_BTN_VALVE) {
-        /* A strict TOGGLE on the SENSED state -- the command sent is always
-         * the opposite of what the valve reads, never a repeat of it:
-         *   reads CLOSED          -> tap arms ("TAP AGAIN TO OPEN"), a second
-         *                            tap inside the window sends OPEN
-         *   reads OPEN            -> tap sends CLOSE (single tap)
-         *   unknown / stale       -> tap sends CLOSE. CLOSE is the safe
-         *                            direction, and without it a CLOSE that
-         *                            never reached the sensor (latched
-         *                            unknown) could only be undone by opening
-         *                            the valve first. OPEN is never sent
-         *                            from a state that does not read closed.
-         *
-         * The arm is dropped by ui_dimmer_button_update_valve() the moment
-         * the valve is seen anywhere other than closed, so reaching the
-         * confirming branch below means it still reads closed. */
-        if (ctx->valve_armed) {
-            if (ctx->valve_arm_timer != NULL) {
-                lv_timer_delete(ctx->valve_arm_timer);
-                ctx->valve_arm_timer = NULL;
-            }
-            ctx->valve_armed = false;
-            if (ctx->valve_position == VALVE_POS_CLOSED && !ctx->valve_stale) {
-                send(ctx, RVC_DIMMER_CMD_ON_DELAY);   /* reused to mean "open" */
-            }
-            refresh_visuals(ctx);
-            return;
-        }
-        if (ctx->valve_position != VALVE_POS_CLOSED || ctx->valve_stale) {
-            send(ctx, RVC_DIMMER_CMD_OFF);            /* reused to mean "close" */
-            return;
-        }
-        /* Reads closed: arm the OPEN window rather than sending yet. */
-        ctx->valve_armed = true;
-        refresh_visuals(ctx);
-        if (ctx->valve_arm_timer != NULL) {
-            lv_timer_delete(ctx->valve_arm_timer);
-        }
-        ctx->valve_arm_timer = lv_timer_create(valve_arm_timeout_cb, VALVE_ARM_WINDOW_MS, ctx);
-        lv_timer_set_repeat_count(ctx->valve_arm_timer, 1);
-        return;
+    if (ctx->def->type == PANEL_BTN_TANK_LEVEL) {
+        return;   /* read-only */
     }
     if (ctx->def->type == PANEL_BTN_LIGHT_MASTER ||
         ctx->def->type == PANEL_BTN_LIGHT_SWEEP) {
-        /* Signals the tap; ui.c owns both the direction and what "all off"
-         * and "all on" mean, since only it can see the state manager -- and
-         * it re-reads that state at tap time rather than trusting this
-         * widget's cached copy. MASTER replays the factory group frames;
-         * SWEEP walks the grid one instance at a time. Either way the visual
-         * state is NOT flipped here; it moves when the resulting STATUS_3
-         * frames come back. */
+        /* Signals the tap; ui.c picks the direction from a fresh read and
+         * sends the commands. The look moves when the STATUS_3 frames come. */
         send(ctx, RVC_DIMMER_CMD_TOGGLE);
         return;
     }
-    if (ctx->def->type == PANEL_BTN_BATTERY_SUMMARY) {
-        /* Read-only display -- the only "action" a tap has is toggling the
-         * per-pack detail popup (MAC/SOC/volts/amps/temp per slot, for
-         * telling which physical pack is which), local UI only, never an
-         * RV-C/ESP-NOW command. */
-        ui_battery_summary_toggle_detail(ctx->battery_summary);
-        return;
-    }
-
     /* Use explicit ON/OFF rather than TOGGLE for all button types. TOGGLE
      * is unreliable when a DC_DIMMER_STATUS_3 frame has been missed: the
      * panel's tracked on/off then disagrees with the real load, and TOGGLE
@@ -446,8 +269,7 @@ static void handle_tap(btn_ctx_t *ctx)
  * the long-press threshold (400 ms by default); a slower press produces
  * LONG_PRESSED and then CLICKED, with no SHORT_CLICKED at all. Widgets that
  * listen solely for SHORT_CLICKED therefore ignore a deliberate finger
- * press outright -- which is exactly how the battery detail popup and the
- * screen-nav buttons came to feel broken on real hardware: a quick tap
+ * press outright -- which is exactly how the screen-nav buttons came to feel broken on real hardware: a quick tap
  * worked, a considered one did nothing but flash the pressed background.
  *
  * Dimmers and switches must keep SHORT_CLICKED, because for them a long
@@ -457,20 +279,14 @@ static void handle_tap(btn_ctx_t *ctx)
  *
  * Exactly one of the two is handled per widget: a quick tap raises BOTH
  * SHORT_CLICKED and CLICKED, so reacting to both would fire twice -- which
- * on a toggle reads as the popup opening and instantly closing again.
+ * on a toggle undoes itself.
  */
 static bool acts_on_click(const btn_ctx_t *ctx)
 {
     switch (ctx->def->type) {
     case PANEL_BTN_SCREEN_SWITCH:
-    case PANEL_BTN_BATTERY_SUMMARY:
-    case PANEL_BTN_SHORE_POWER:
-    case PANEL_BTN_SOLAR:
-    case PANEL_BTN_THERMOSTAT:
     case PANEL_BTN_TANK_LEVEL:
-    case PANEL_BTN_LOCAL_TOGGLE:
     case PANEL_BTN_LIGHT_MASTER:
-    case PANEL_BTN_VALVE:
     case PANEL_BTN_LIGHT_SWEEP:
         return true;
     default:
@@ -533,9 +349,6 @@ static void event_cb(lv_event_t *e)
         if (ctx->confirm_timer != NULL) {
             lv_timer_delete(ctx->confirm_timer);
         }
-        if (ctx->valve_arm_timer != NULL) {
-            lv_timer_delete(ctx->valve_arm_timer);
-        }
         lv_free(ctx);
         break;
 
@@ -578,35 +391,11 @@ lv_obj_t *ui_dimmer_button_create(lv_obj_t *parent,
     lv_obj_set_style_text_font(ctx->name, UI_FONT_BTN, 0);
 
 #if UI_BTN_LABEL_WRAP
-    /* Large display: the bigger button font makes long load names
-     * ("BEDROOM CEILING") overflow a grid cell, so wrap any visible label.
-     * Compiled out entirely on the 4.3B / legacy panels (UI_BTN_LABEL_WRAP
-     * is 0 there), so their button layout is untouched. The three readout
-     * types below hide ctx->name and fill the card with their own widget. */
-    if (def->type != PANEL_BTN_BATTERY_SUMMARY &&
-        def->type != PANEL_BTN_SHORE_POWER &&
-        def->type != PANEL_BTN_SOLAR) {
-        lv_obj_set_width(ctx->name, LV_PCT(100));
-        lv_label_set_long_mode(ctx->name, LV_LABEL_LONG_WRAP);
-        lv_obj_set_style_text_align(ctx->name, LV_TEXT_ALIGN_CENTER, 0);
-    }
+    /* Large display: long load names overflow a button at the bigger font. */
+    lv_obj_set_width(ctx->name, LV_PCT(100));
+    lv_label_set_long_mode(ctx->name, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(ctx->name, LV_TEXT_ALIGN_CENTER, 0);
 #endif
-
-    if (def->type == PANEL_BTN_LOCAL_TOGGLE || def->type == PANEL_BTN_VALVE) {
-        /* These carry the longest labels on any panel ("BLACK CLOSED",
-         * "TAP AGAIN TO OPEN"), and they are the only ones whose text
-         * CHANGES at runtime, so a caption that fits in one phrasing can
-         * overflow in the other. Let them wrap instead of spilling past
-         * the button edge.
-         *
-         * Only these types: labels are otherwise unconstrained and sized to
-         * content, and forcing a width on all of them would re-wrap captions
-         * on three installed panels for no reason. On main_cabinet's 800 px
-         * grid these still fit on one line, so nothing changes there. */
-        lv_obj_set_width(ctx->name, LV_PCT(100));
-        lv_label_set_long_mode(ctx->name, LV_LABEL_LONG_WRAP);
-        lv_obj_set_style_text_align(ctx->name, LV_TEXT_ALIGN_CENTER, 0);
-    }
 
     if (def->type == PANEL_BTN_DIMMER) {
         ctx->bar = lv_bar_create(btn);
@@ -623,39 +412,6 @@ lv_obj_t *ui_dimmer_button_create(lv_obj_t *parent,
         ctx->tank_wave = ui_tank_wave_create(btn);
     }
 
-    if (def->type == PANEL_BTN_BATTERY_SUMMARY) {
-        /* The bank readout fills the whole card and carries its own labels,
-         * so the button's own name label would just steal vertical space. */
-        lv_obj_add_flag(ctx->name, LV_OBJ_FLAG_HIDDEN);
-        ctx->battery_summary = ui_battery_summary_create(btn);
-    }
-
-    if (def->type == PANEL_BTN_SHORE_POWER) {
-        lv_obj_add_flag(ctx->name, LV_OBJ_FLAG_HIDDEN);
-        /* Transparent: the two Line columns carry their own tile
-         * backgrounds, so a card behind them would just be visual noise. */
-        lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(btn, 0, 0);
-        ctx->shore_panel = ui_shore_panel_create(btn);
-    }
-
-    if (def->type == PANEL_BTN_SOLAR) {
-        lv_obj_add_flag(ctx->name, LV_OBJ_FLAG_HIDDEN);
-        /* Transparent for the same reason as the shore readout: the tiles
-         * carry their own backgrounds, so a card behind them is just noise. */
-        lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(btn, 0, 0);
-        ctx->solar_panel = ui_solar_panel_create(btn);
-    }
-
-    if (def->type == PANEL_BTN_THERMOSTAT) {
-        lv_obj_add_flag(ctx->name, LV_OBJ_FLAG_HIDDEN);
-        /* The zone cards carry their own backgrounds. */
-        lv_obj_set_style_bg_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN);
-        lv_obj_set_style_pad_all(btn, 0, 0);
-        ctx->thermostat = ui_thermostat_create(btn);
-    }
-
     lv_obj_add_event_cb(btn, event_cb, LV_EVENT_ALL, ctx);
     refresh_visuals(ctx);
     return btn;
@@ -665,25 +421,10 @@ void ui_dimmer_button_update(lv_obj_t *btn, uint8_t instance,
                              uint8_t level, bool on)
 {
     btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    /* Tank/battery widgets never participate in this pathway -- a numeric
-     * instance collision with a real dimmer (e.g. both using instance 1)
-     * must not cross-contaminate their state. See
-     * ui_dimmer_button_update_tank()/_update_battery() for those. */
-    if (ctx == NULL || ctx->def->type == PANEL_BTN_TANK_LEVEL ||
-        ctx->def->type == PANEL_BTN_BATTERY_SUMMARY ||
-        ctx->def->type == PANEL_BTN_SHORE_POWER ||
-        ctx->def->type == PANEL_BTN_SOLAR ||
-        ctx->def->type == PANEL_BTN_THERMOSTAT ||
-        ctx->def->type == PANEL_BTN_LOCAL_TOGGLE ||
-        ctx->def->type == PANEL_BTN_LIGHT_MASTER ||
-        ctx->def->type == PANEL_BTN_VALVE ||
-        ctx->def->type == PANEL_BTN_LIGHT_SWEEP ||
-        ctx->def->type == PANEL_BTN_SCREEN_SWITCH) {
-        /* None of these track a dimmer instance. SCREEN_SWITCH/VALVE are in
-         * the list because they reuse instances[0] as a TARGET SCREEN INDEX
-         * or a valve id, respectively -- without this guard, a real dimmer
-         * on instance 0 or 1 would light up a nav button or a valve card
-         * that has nothing to do with it. */
+    /* Only lights. A tank instance, or a nav button's target screen in
+     * instances[0], can have the same number as a real light. */
+    if (ctx == NULL || (ctx->def->type != PANEL_BTN_DIMMER &&
+                        ctx->def->type != PANEL_BTN_SWITCH)) {
         return;
     }
 
@@ -725,72 +466,6 @@ void ui_dimmer_button_update_tank(lv_obj_t *btn, uint8_t instance,
     ui_tank_wave_set_percent(ctx->tank_wave, percent, valid);
 }
 
-void ui_dimmer_button_update_bank(lv_obj_t *btn, const jbd_bms_bank_t *bank,
-                                  const ui_battery_pack_info_t *packs,
-                                  uint8_t packs_len, uint8_t configured_packs)
-{
-    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    if (ctx == NULL || ctx->def->type != PANEL_BTN_BATTERY_SUMMARY) {
-        return;
-    }
-    /* No instance matching here, unlike the dimmer/tank paths: there is one
-     * bank, and it is assembled from BLE slots rather than addressed by an
-     * RV-C instance. */
-    ui_battery_summary_set_bank(ctx->battery_summary, bank, configured_packs);
-    if (packs != NULL) {
-        ui_battery_summary_set_packs(ctx->battery_summary, packs, packs_len);
-    }
-}
-
-void ui_dimmer_button_update_solar(lv_obj_t *btn, const ui_solar_reading_t *r,
-                                   bool valid)
-{
-    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    if (ctx == NULL || ctx->def->type != PANEL_BTN_SOLAR) {
-        return;
-    }
-    ui_solar_panel_set(ctx->solar_panel, r, valid);
-}
-
-void ui_dimmer_button_update_shore(lv_obj_t *btn, const ui_shore_reading_t *r,
-                                   bool valid)
-{
-    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    if (ctx == NULL || ctx->def->type != PANEL_BTN_SHORE_POWER) {
-        return;
-    }
-    ui_shore_panel_set(ctx->shore_panel, r, valid);
-}
-
-void ui_dimmer_button_update_thermostat(lv_obj_t *btn,
-                                        const easytouch_status_t *st, bool valid)
-{
-    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    if (ctx == NULL || ctx->def->type != PANEL_BTN_THERMOSTAT) {
-        return;
-    }
-    ui_thermostat_set(ctx->thermostat, st, valid);
-}
-
-void ui_dimmer_button_thermostat_zone_names(lv_obj_t *btn,
-                                            const char *const names[UI_THERMOSTAT_ZONES])
-{
-    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    if (ctx == NULL || ctx->def->type != PANEL_BTN_THERMOSTAT) {
-        return;
-    }
-    ui_thermostat_set_zone_names(ctx->thermostat, names);
-}
-
-void ui_dimmer_button_thermostat_all_row(lv_obj_t *btn)
-{
-    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    if (ctx == NULL || ctx->def->type != PANEL_BTN_THERMOSTAT) {
-        return;
-    }
-    ui_thermostat_enable_all_row(ctx->thermostat);
-}
-
 void ui_dimmer_button_update_master(lv_obj_t *btn, bool any_light_on)
 {
     btn_ctx_t *ctx = lv_obj_get_user_data(btn);
@@ -802,58 +477,6 @@ void ui_dimmer_button_update_master(lv_obj_t *btn, bool any_light_on)
         return;   /* called once a second -- don't repaint for nothing */
     }
     ctx->master_on = any_light_on;
-    refresh_visuals(ctx);
-}
-
-void ui_dimmer_button_set_active(lv_obj_t *btn, bool active)
-{
-    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    if (ctx == NULL || ctx->def->type != PANEL_BTN_SCREEN_SWITCH) {
-        return;
-    }
-    if (ctx->rail_active == active) {
-        return;
-    }
-    ctx->rail_active = active;
-    refresh_visuals(ctx);
-}
-
-void ui_dimmer_button_update_valve(lv_obj_t *btn, uint8_t valve,
-                                   uint8_t position, bool stale)
-{
-    btn_ctx_t *ctx = lv_obj_get_user_data(btn);
-    if (ctx == NULL || ctx->def->type != PANEL_BTN_VALVE) {
-        return;
-    }
-
-    bool hit = false;
-    for (uint8_t i = 0; i < ctx->def->instance_count; i++) {
-        if (ctx->def->instances[i] == valve) {
-            hit = true;
-        }
-    }
-    if (!hit) {
-        return;
-    }
-
-    if (ctx->valve_position == position && ctx->valve_stale == stale) {
-        return;   /* called once a second -- don't repaint for nothing */
-    }
-    ctx->valve_position = position;
-    ctx->valve_stale = stale;
-
-    /* The arm only means anything while the valve reads CLOSED. If it is seen
-     * open (rocker, or an earlier command landing) or goes stale/unknown in
-     * the window, drop the arm: the confirming tap must not fire an OPEN on a
-     * valve that is no longer closed, and must not turn into a surprise
-     * CLOSE either -- the next tap toggles from whatever it now reads. */
-    if (ctx->valve_armed && (position != VALVE_POS_CLOSED || stale)) {
-        if (ctx->valve_arm_timer != NULL) {
-            lv_timer_delete(ctx->valve_arm_timer);
-            ctx->valve_arm_timer = NULL;
-        }
-        ctx->valve_armed = false;
-    }
     refresh_visuals(ctx);
 }
 

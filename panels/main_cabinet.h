@@ -3,15 +3,11 @@
  * cabinet touchscreen.
  * Build: idf.py -B build_main_cabinet -DPANEL=main_cabinet build
  *
- * FIRST PANEL ON A DIFFERENT BOARD: a Waveshare ESP32-S3-Touch-LCD-7B
- * (1024x600), not the 4.3B the other three use. The root CMakeLists.txt
- * maps PANEL -> BOARD, so nothing here selects it; see
- * components/board/board_lcd7b for why that mapping matters (CAN moves to
- * GPIO20/19, where the 4.3B has RS485, and it is muxed against native USB).
- * It was previously the non-B 800x480 7" (components/board/board_lcd7),
- * kept as an unused reference.
+ * On a Waveshare ESP32-S3-Touch-LCD-7B (1024x600), not the 4.3B the other
+ * panels use. The root CMakeLists.txt maps PANEL -> BOARD, so nothing here
+ * selects it; CAN is on other pins there (components/board/board_lcd7b.h).
  *
- * HOME DASHBOARD + PLAN SCREENS (#119, replacing the side-nav rail):
+ * HOME DASHBOARD + PLAN SCREENS (#119):
  *
  *   HOME    -> screen 0   dashboard: tanks, battery, shore, solar, zones, and
  *                         the colour tiles below (PANEL_DEFAULT_SCREEN)
@@ -40,43 +36,29 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 5   /* 1.03: live dump-valve buttons on CAN (#121)
+#define PANEL_VERSION_MINOR 6   /* 1.03: live dump-valve buttons on CAN (#121)
                                  * 2.04: inside-only all lights, NO CONNECTION, CAN recovery (#132-#134)
-                                 * 2.05: a silent valve controller reads offline at once (#124) */
+                                 * 2.05: a silent valve controller reads offline at once (#124)
+                                 * 2.06: retired code removed (#124); light screens
+                                 *       turned to match where it hangs (#136) */
 
 /* Hardwired to the RV-C bus (source address 0x83 = 0x80 + 3). */
 
-/* CAN-only since #98 step D (#117): battery, shore, solar and the
- * thermostat zones arrive as the gateway's custom DGNs on the bus
- * (main/dgn_rx.c), so this panel runs no Wi-Fi / ESP-NOW at all. It used to
- * listen to the basement proxy's ESP-NOW broadcasts. */
+/* Battery, shore, solar, thermostat and valves arrive as the gateway's custom
+ * DGNs on the bus (main/dgn_rx.c). This panel runs no Wi-Fi. */
 #define PANEL_DGN_RX 1
 
-#define PANEL_HAS_SCREEN_2 1
 #define PANEL_HAS_SCREEN_3 1
 #define PANEL_HAS_SCREEN_4 1
 #define PANEL_HAS_SCREEN_5 1
 #define PANEL_HAS_HOME_DASHBOARD 1
-/* GREY / BLACK dump valves: 0FFCE commands out, 0FFCD positions in. The
- * gateway does not relay them yet (epic #98 step E), so nothing moves. */
+/* GREY / BLACK dump valves: 0FFCE commands out, 0FFCD positions in. */
 #define PANEL_HAS_VALVE_CONTROL 1
 #define PANEL_PLAN_SCREEN_COUNT  2   /* inside floor plan, outside */
 
-/*
- * Thermostat: the stool-room gateway holds the BLE link. This panel shows a
- * CLIMATE rail section from the gateway's HVAC DGNs and sends changes as
- * 0FFCA thermostat-command frames on CAN (main/bridge_tx.c).
- */
+/* The CLIMATE screen; changes go out as 0FFCA (main/bridge_tx.c). */
 #define PANEL_HAS_THERMOSTAT 1
-#define PANEL_WANTS_HVAC_CONTROL 1
 
-/* ALL COOL / ALL AQUA / ALL OFF row under the zone cards (#106). */
-#define PANEL_THERMOSTAT_ALL_ZONES 1
-
-/* Carries the MASTER and ALL LIGHTS buttons, both of which switch every
- * inside light. */
-#define PANEL_HAS_LIGHT_MASTER 1
-#define PANEL_HAS_LIGHT_SWEEP  1
 #define PANEL_DEFAULT_SCREEN 0   /* boot into (and idle back to) the dashboard */
 
 /* Waveshare ESP32-S3-Touch-LCD-7B, run in its native landscape orientation
@@ -105,12 +87,11 @@ static const panel_btn_def_t PANEL_BUTTONS[] = {
 
 /*
  * Screen 1 — POWER. The battery bank (combined across the three parallel
- * packs) beside the Hughes Power Watchdog's Line 1 / Line 2 readout. Both
- * arrive as broadcasts; neither takes an RV-C instance.
+ * packs) beside the Hughes Power Watchdog's Line 1 / Line 2 readout. Neither
+ * takes an RV-C instance.
  */
 static const panel_btn_def_t PANEL_BUTTONS_2[] = {
     { .label = "BANK", .type = PANEL_BTN_BATTERY_SUMMARY, .instances = {0}, .instance_count = 0 },
-    { .label = "SHORE", .type = PANEL_BTN_SHORE_POWER, .instances = {0}, .instance_count = 0 },
 };
 
 #define PANEL_BUTTON_COUNT_2 (sizeof(PANEL_BUTTONS_2) / sizeof(PANEL_BUTTONS_2[0]))
@@ -119,12 +100,11 @@ static const panel_btn_def_t PANEL_BUTTONS_2[] = {
  * Screen 2 — TANKS. The three SeeLevel gauges, each in its own colour, laid
  * out by main/ui/ui_dashboard.c (ui_tanks_build). GREY and BLACK get a
  * dump-valve card (#121): OPEN takes two taps, CLOSE one, sent to the gateway
- * as 0FFCE with the position read back from 0FFCD. The gateway starts
- * relaying them in epic #98 step E; until then the card reports no reply.
+ * as 0FFCE with the position read back from 0FFCD.
  *
  * Tank instances are bus-confirmed: 0 = fresh, 1 = black, 2 = grey. The
- * GREY/BLACK labels are load-bearing — ui.c finds them by name to drive the
- * status bar's "Grey-Black OK/Warn/FULL" readout.
+ * GREY/BLACK labels are load-bearing — ui.c finds them by name for the
+ * tank warning in the status bar.
  */
 static const panel_btn_def_t PANEL_BUTTONS_3[] = {
     { .label = "FRESH", .type = PANEL_BTN_TANK_LEVEL, .instances = {0}, .instance_count = 1 },
@@ -139,10 +119,7 @@ static const panel_btn_def_t PANEL_BUTTONS_3[] = {
  * battery volts, and controller/battery temperature in F, with the charging
  * state (mppt / boost / float) in the header.
  *
- * Arrives as an ESP-NOW broadcast from the basement proxy, which holds the
- * BLE link to the controller's BT-2 module — this panel has no link to it
- * and needs none, exactly like the battery bank and shore power above.
- * Takes no instances: the controller is a BLE peer, not an RV-C node.
+ * Takes no instances: the controller is not an RV-C node.
  */
 static const panel_btn_def_t PANEL_BUTTONS_4[] = {
     { .label = "SOLAR", .type = PANEL_BTN_SOLAR, .instances = {0}, .instance_count = 0 },
@@ -165,8 +142,10 @@ static const panel_btn_def_t PANEL_BUTTONS_5[] = {
 /*
  * Plan screens (#119) -- screen 5 = plan 0 (inside), screen 6 = plan 1
  * (outside). Geometry is the owner-approved mockup
- * (docs/mockups/main_cabinet_redesign.html) converted to pane pixels: front
- * cab on the right, driver side on TOP.
+ * (docs/mockups/main_cabinet_redesign.html) converted to pane pixels, then turned
+ * half round (#136): the panel is above the door on the passenger side, so
+ * the front cab is on the LEFT and the passenger side on TOP, as the coach
+ * lies in front of someone reading it.
  *
  * PANEL_PLAN_LIGHTS: the inside lights are labelled by number -- the label
  * is what shows on each fixture -- with the full name beside each. Owner-
@@ -206,82 +185,82 @@ static const panel_btn_def_t PANEL_PLAN_LIGHTS[] = {
 };
 
 static const panel_plan_item_t PANEL_PLAN_ITEMS[] = {
-    { .screen = 0, .light =  0, .shape = PLAN_SHAPE_BAR, .x = 940, .y = 183, .w = 14, .h = 156 },   /* 1 */
-    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 851, .y = 244, .w = 34, .h = 34 },   /* 2 */
-    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 697, .y = 180, .w = 34, .h = 34 },   /* 2 */
-    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 697, .y = 309, .w = 34, .h = 34 },   /* 2 */
-    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 544, .y = 244, .w = 34, .h = 34 },   /* 2 */
-    { .screen = 0, .light =  2, .shape = PLAN_SHAPE_DIAMOND, .x = 712, .y = 230, .w = 137, .h = 62 },   /* 3 */
-    { .screen = 0, .light =  2, .shape = PLAN_SHAPE_DIAMOND, .x = 579, .y = 230, .w = 137, .h = 62 },   /* 3 */
-    { .screen = 0, .light =  3, .shape = PLAN_SHAPE_BAR, .x = 728, .y = 144, .w = 133, .h = 21 },   /* 4 */
-    { .screen = 0, .light =  4, .shape = PLAN_SHAPE_BAR, .x = 712, .y = 359, .w = 133, .h = 21 },   /* 5 */
-    { .screen = 0, .light =  5, .shape = PLAN_SHAPE_BAR, .x = 717, .y = 20, .w = 154, .h = 17 },   /* 6 */
-    { .screen = 0, .light =  6, .shape = PLAN_SHAPE_DOT, .x = 645, .y = 49, .w = 34, .h = 34 },   /* 7 */
-    { .screen = 0, .light =  7, .shape = PLAN_SHAPE_DOT, .x = 587, .y = 412, .w = 34, .h = 34 },   /* 8 */
-    { .screen = 0, .light =  8, .shape = PLAN_SHAPE_DOT, .x = 469, .y = 184, .w = 34, .h = 34 },   /* 9 */
-    { .screen = 0, .light =  9, .shape = PLAN_SHAPE_DOT, .x = 469, .y = 371, .w = 34, .h = 34 },   /* 10 */
-    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 208, .y = 118, .w = 34, .h = 34 },   /* 11 */
-    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 290, .y = 118, .w = 34, .h = 34 },   /* 11 */
-    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 372, .y = 118, .w = 34, .h = 34 },   /* 11 */
-    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 208, .y = 371, .w = 34, .h = 34 },   /* 11 */
-    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 290, .y = 371, .w = 34, .h = 34 },   /* 11 */
-    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 372, .y = 371, .w = 34, .h = 34 },   /* 11 */
-    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 173, .y = 244, .w = 34, .h = 34 },   /* 11 */
-    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 407, .y = 244, .w = 34, .h = 34 },   /* 11 */
-    { .screen = 0, .light = 11, .shape = PLAN_SHAPE_DOT, .x = 219, .y = 450, .w = 34, .h = 34 },   /* 12 */
-    { .screen = 0, .light = 11, .shape = PLAN_SHAPE_DOT, .x = 362, .y = 450, .w = 34, .h = 34 },   /* 12 */
-    { .screen = 0, .light = 12, .shape = PLAN_SHAPE_BAR, .x = 184, .y = 76, .w = 250, .h = 19 },   /* 13 */
-    { .screen = 0, .light = 13, .shape = PLAN_SHAPE_DOT, .x = 393, .y = 33, .w = 34, .h = 34 },   /* 14 */
-    { .screen = 0, .light = 14, .shape = PLAN_SHAPE_DOT, .x = 159, .y = 180, .w = 34, .h = 34 },   /* 15 */
-    { .screen = 0, .light = 15, .shape = PLAN_SHAPE_DOT, .x = 80, .y = 244, .w = 34, .h = 34 },   /* 16 */
-    { .screen = 0, .light = 16, .shape = PLAN_SHAPE_DOT, .x = 80, .y = 118, .w = 34, .h = 34 },   /* 18 */
-    { .screen = 0, .light = 24, .shape = PLAN_SHAPE_CARD, .x = 868, .y = 444, .w = 150, .h = 50 },   /* OUTSIDE */
-    { .screen = 0, .light = 26, .shape = PLAN_SHAPE_CARD, .x = 868, .y = 500, .w = 150, .h = 50 },   /* ALL LIGHTS */
-    { .screen = 1, .light = 17, .shape = PLAN_SHAPE_CARD, .x = 410, .y = 61, .w = 200, .h = 78 },   /* AWNING DRIVER */
-    { .screen = 1, .light = 18, .shape = PLAN_SHAPE_CARD, .x = 390, .y = 401, .w = 200, .h = 78 },   /* AWNING PASS. */
-    { .screen = 1, .light = 19, .shape = PLAN_SHAPE_CARD, .x = 814, .y = 401, .w = 200, .h = 78 },   /* PORCH */
-    { .screen = 1, .light = 20, .shape = PLAN_SHAPE_CARD, .x = 600, .y = 401, .w = 200, .h = 78 },   /* UNDER SLIDE */
-    { .screen = 1, .light = 21, .shape = PLAN_SHAPE_CARD, .x = 170, .y = 401, .w = 200, .h = 78 },   /* CARGO BAYS */
-    { .screen = 1, .light = 22, .shape = PLAN_SHAPE_CARD, .x = 30, .y = 200, .w = 200, .h = 78 },   /* HITCH / PATIO */
-    { .screen = 1, .light = 23, .shape = PLAN_SHAPE_CARD, .x = 30, .y = 303, .w = 200, .h = 78 },   /* MOTION */
-    { .screen = 1, .light = 25, .shape = PLAN_SHAPE_CARD, .x = 860, .y = 10, .w = 150, .h = 56 },   /* INSIDE */
+    { .screen = 0, .light =  0, .shape = PLAN_SHAPE_BAR, .x = 68, .y = 184, .w = 14, .h = 156 },   /* 1 */
+    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 137, .y = 245, .w = 34, .h = 34 },   /* 2 */
+    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 291, .y = 309, .w = 34, .h = 34 },   /* 2 */
+    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 291, .y = 180, .w = 34, .h = 34 },   /* 2 */
+    { .screen = 0, .light =  1, .shape = PLAN_SHAPE_DOT, .x = 444, .y = 245, .w = 34, .h = 34 },   /* 2 */
+    { .screen = 0, .light =  2, .shape = PLAN_SHAPE_DIAMOND, .x = 173, .y = 231, .w = 137, .h = 62 },   /* 3 */
+    { .screen = 0, .light =  2, .shape = PLAN_SHAPE_DIAMOND, .x = 306, .y = 231, .w = 137, .h = 62 },   /* 3 */
+    { .screen = 0, .light =  3, .shape = PLAN_SHAPE_BAR, .x = 161, .y = 358, .w = 133, .h = 21 },   /* 4 */
+    { .screen = 0, .light =  4, .shape = PLAN_SHAPE_BAR, .x = 177, .y = 143, .w = 133, .h = 21 },   /* 5 */
+    { .screen = 0, .light =  5, .shape = PLAN_SHAPE_BAR, .x = 151, .y = 486, .w = 154, .h = 17 },   /* 6 */
+    { .screen = 0, .light =  6, .shape = PLAN_SHAPE_DOT, .x = 343, .y = 440, .w = 34, .h = 34 },   /* 7 */
+    { .screen = 0, .light =  7, .shape = PLAN_SHAPE_DOT, .x = 401, .y = 77, .w = 34, .h = 34 },   /* 8 */
+    { .screen = 0, .light =  8, .shape = PLAN_SHAPE_DOT, .x = 519, .y = 305, .w = 34, .h = 34 },   /* 9 */
+    { .screen = 0, .light =  9, .shape = PLAN_SHAPE_DOT, .x = 519, .y = 118, .w = 34, .h = 34 },   /* 10 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 780, .y = 371, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 698, .y = 371, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 616, .y = 371, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 780, .y = 118, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 698, .y = 118, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 616, .y = 118, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 815, .y = 245, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 10, .shape = PLAN_SHAPE_DOT, .x = 581, .y = 245, .w = 34, .h = 34 },   /* 11 */
+    { .screen = 0, .light = 11, .shape = PLAN_SHAPE_DOT, .x = 769, .y = 39, .w = 34, .h = 34 },   /* 12 */
+    { .screen = 0, .light = 11, .shape = PLAN_SHAPE_DOT, .x = 626, .y = 39, .w = 34, .h = 34 },   /* 12 */
+    { .screen = 0, .light = 12, .shape = PLAN_SHAPE_BAR, .x = 588, .y = 428, .w = 250, .h = 19 },   /* 13 */
+    { .screen = 0, .light = 13, .shape = PLAN_SHAPE_DOT, .x = 595, .y = 456, .w = 34, .h = 34 },   /* 14 */
+    { .screen = 0, .light = 14, .shape = PLAN_SHAPE_DOT, .x = 829, .y = 309, .w = 34, .h = 34 },   /* 15 */
+    { .screen = 0, .light = 15, .shape = PLAN_SHAPE_DOT, .x = 908, .y = 245, .w = 34, .h = 34 },   /* 16 */
+    { .screen = 0, .light = 16, .shape = PLAN_SHAPE_DOT, .x = 908, .y = 371, .w = 34, .h = 34 },   /* 18 */
+    { .screen = 0, .light = 24, .shape = PLAN_SHAPE_CARD, .x = 862, .y = 425, .w = 150, .h = 42 },   /* OUTSIDE */
+    { .screen = 0, .light = 26, .shape = PLAN_SHAPE_CARD, .x = 862, .y = 471, .w = 150, .h = 42 },   /* ALL LIGHTS */
+    { .screen = 1, .light = 17, .shape = PLAN_SHAPE_CARD, .x = 434, .y = 413, .w = 200, .h = 78 },   /* AWNING DRIVER */
+    { .screen = 1, .light = 18, .shape = PLAN_SHAPE_CARD, .x = 454, .y = 73, .w = 200, .h = 78 },   /* AWNING PASS. */
+    { .screen = 1, .light = 19, .shape = PLAN_SHAPE_CARD, .x = 30, .y = 73, .w = 200, .h = 78 },   /* PORCH */
+    { .screen = 1, .light = 20, .shape = PLAN_SHAPE_CARD, .x = 244, .y = 73, .w = 200, .h = 78 },   /* UNDER SLIDE */
+    { .screen = 1, .light = 21, .shape = PLAN_SHAPE_CARD, .x = 674, .y = 73, .w = 200, .h = 78 },   /* CARGO BAYS */
+    { .screen = 1, .light = 22, .shape = PLAN_SHAPE_CARD, .x = 814, .y = 274, .w = 200, .h = 78 },   /* HITCH / PATIO */
+    { .screen = 1, .light = 23, .shape = PLAN_SHAPE_CARD, .x = 814, .y = 171, .w = 200, .h = 78 },   /* MOTION */
+    { .screen = 1, .light = 25, .shape = PLAN_SHAPE_CARD, .x = 862, .y = 425, .w = 150, .h = 42 },   /* INSIDE */
 };
 
 static const panel_plan_rect_t PANEL_PLAN_RECTS[] = {
-    { .screen = 0, .x = 174, .y = 17, .w = 707, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 174, .y = 426, .w = 266, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 532, .y = 426, .w = 328, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 801, .y = 100, .w = 201, .h = 322, .fill = 0x121a33, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 100, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 20, .y = 97, .w = 881, .h = 329, .fill = 0x121a33, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 0, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 24, .y = 102, .w = 147, .h = 318, .fill = 0xec4899, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 177, .y = 102, .w = 260, .h = 318, .fill = 0xa855f7, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 173, .y = 100, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 443, .y = 102, .w = 86, .h = 318, .fill = 0x94a3b8, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 439, .y = 100, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 536, .y = 102, .w = 137, .h = 318, .fill = 0x22c55e, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 531, .y = 100, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 679, .y = 102, .w = 224, .h = 318, .fill = 0xf59e0b, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 675, .y = 100, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 443, .y = 294, .w = 86, .h = 126, .fill = 0x06b6d4, .fill_opa = 46, .border = 0x06b6d4, .border_w = 2, .radius = 6, .text = "STOOL RM", .text_color = 0x06b6d4 },
-    { .screen = 0, .x = 251, .y = 305, .w = 113, .h = 190, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 251, .y = 424, .w = 113, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "KING BED", .text_color = 0x55639a },
-    { .screen = 0, .x = 180, .y = 24, .w = 258, .h = 52, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "VANITY", .text_color = 0x55639a },
-    { .screen = 0, .x = 717, .y = 24, .w = 154, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "THEATER SEATS", .text_color = 0x55639a },
-    { .screen = 0, .x = 620, .y = 24, .w = 84, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 620, .y = 106, .w = 84, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "DINETTE", .text_color = 0x55639a },
-    { .screen = 0, .x = 548, .y = 24, .w = 66, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "FRIDGE", .text_color = 0x55639a },
-    { .screen = 0, .x = 707, .y = 388, .w = 143, .h = 111, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "SOFA", .text_color = 0x55639a },
-    { .screen = 0, .x = 543, .y = 388, .w = 123, .h = 111, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 543, .y = 474, .w = 123, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "GALLEY", .text_color = 0x55639a },
-    { .screen = 0, .x = 916, .y = 187, .w = 61, .h = 149, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
-    { .screen = 0, .x = 20, .y = 516, .w = 154, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "REAR BATH", .text_color = 0xec4899 },
-    { .screen = 0, .x = 174, .y = 516, .w = 266, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "BEDROOM", .text_color = 0xa855f7 },
-    { .screen = 0, .x = 440, .y = 516, .w = 92, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "HALL", .text_color = 0x94a3b8 },
-    { .screen = 0, .x = 532, .y = 516, .w = 143, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "KITCHEN", .text_color = 0x22c55e },
-    { .screen = 0, .x = 676, .y = 516, .w = 230, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "LIVING", .text_color = 0xf59e0b },
-    { .screen = 0, .x = 916, .y = 346, .w = 61, .h = 20, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "CAB", .text_color = 0x55639a },
-    { .screen = 1, .x = 782, .y = 204, .w = 88, .h = 143, .fill = 0x141c36, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 70, .text = NULL, .text_color = 0x55639a },
-    { .screen = 1, .x = 250, .y = 194, .w = 560, .h = 164, .fill = 0x141c36, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 26, .text = "ASPIRE 44W  -  top view", .text_color = 0x3b4675 },
-    { .screen = 1, .x = 262, .y = 204, .w = 90, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "< REAR", .text_color = 0x55639a },
-    { .screen = 1, .x = 706, .y = 204, .w = 96, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "FRONT >", .text_color = 0x55639a },
+    { .screen = 0, .x = 141, .y = 426, .w = 707, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 582, .y = 17, .w = 266, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 162, .y = 17, .w = 328, .h = 80, .fill = 0x161f3f, .fill_opa = 255, .border = 0x3b4675, .border_w = 2, .radius = 6, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 20, .y = 101, .w = 201, .h = 322, .fill = 0x121a33, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 100, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 121, .y = 97, .w = 881, .h = 329, .fill = 0x121a33, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 851, .y = 103, .w = 147, .h = 318, .fill = 0xec4899, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 585, .y = 103, .w = 260, .h = 318, .fill = 0xa855f7, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 847, .y = 101, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 493, .y = 103, .w = 86, .h = 318, .fill = 0x94a3b8, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 581, .y = 101, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 349, .y = 103, .w = 137, .h = 318, .fill = 0x22c55e, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 489, .y = 101, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 119, .y = 103, .w = 224, .h = 318, .fill = 0xf59e0b, .fill_opa = 23, .border = 0x000000, .border_w = 0, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 345, .y = 101, .w = 2, .h = 322, .fill = 0x3b4675, .fill_opa = 255, .border = 0x000000, .border_w = 0, .radius = 0, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 493, .y = 103, .w = 86, .h = 126, .fill = 0x06b6d4, .fill_opa = 46, .border = 0x06b6d4, .border_w = 2, .radius = 6, .text = "STOOL RM", .text_color = 0x06b6d4 },
+    { .screen = 0, .x = 658, .y = 28, .w = 113, .h = 190, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 658, .y = 75, .w = 113, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "KING BED", .text_color = 0x55639a },
+    { .screen = 0, .x = 584, .y = 447, .w = 258, .h = 52, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "VANITY", .text_color = 0x55639a },
+    { .screen = 0, .x = 151, .y = 392, .w = 154, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "THEATER SEATS", .text_color = 0x55639a },
+    { .screen = 0, .x = 318, .y = 392, .w = 84, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 318, .y = 393, .w = 84, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "DINETTE", .text_color = 0x55639a },
+    { .screen = 0, .x = 408, .y = 392, .w = 66, .h = 107, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "FRIDGE", .text_color = 0x55639a },
+    { .screen = 0, .x = 172, .y = 24, .w = 143, .h = 111, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = "SOFA", .text_color = 0x55639a },
+    { .screen = 0, .x = 356, .y = 24, .w = 123, .h = 111, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 356, .y = 25, .w = 123, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "GALLEY", .text_color = 0x55639a },
+    { .screen = 0, .x = 45, .y = 187, .w = 61, .h = 149, .fill = 0x1d2850, .fill_opa = 255, .border = 0x2f3a66, .border_w = 1, .radius = 8, .text = NULL, .text_color = 0x55639a },
+    { .screen = 0, .x = 848, .y = 516, .w = 154, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "REAR BATH", .text_color = 0xec4899 },
+    { .screen = 0, .x = 582, .y = 516, .w = 266, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "BEDROOM", .text_color = 0xa855f7 },
+    { .screen = 0, .x = 490, .y = 516, .w = 92, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "HALL", .text_color = 0x94a3b8 },
+    { .screen = 0, .x = 347, .y = 516, .w = 143, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "KITCHEN", .text_color = 0x22c55e },
+    { .screen = 0, .x = 116, .y = 516, .w = 230, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "LIVING", .text_color = 0xf59e0b },
+    { .screen = 0, .x = 45, .y = 157, .w = 61, .h = 20, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "CAB", .text_color = 0x55639a },
+    { .screen = 1, .x = 174, .y = 205, .w = 88, .h = 143, .fill = 0x141c36, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 70, .text = NULL, .text_color = 0x55639a },
+    { .screen = 1, .x = 234, .y = 194, .w = 560, .h = 164, .fill = 0x141c36, .fill_opa = 255, .border = 0x3b4675, .border_w = 3, .radius = 26, .text = "ASPIRE 44W  -  top view", .text_color = 0x3b4675 },
+    { .screen = 1, .x = 692, .y = 324, .w = 90, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "REAR >", .text_color = 0x55639a },
+    { .screen = 1, .x = 242, .y = 324, .w = 96, .h = 24, .fill = 0x000000, .fill_opa = 0, .border = 0x000000, .border_w = 0, .radius = 0, .text = "< FRONT", .text_color = 0x55639a },
 };

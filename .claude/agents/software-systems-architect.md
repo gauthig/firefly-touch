@@ -45,7 +45,7 @@ with a Firefly G6A system. It sends commands on a live vehicle bus.
 | Tests and checks that run | `.github/workflows/build.yml`, `components/*/host_test/`, `main/host_test/` |
 
 The code: `main/` (panels), `gateway/`, `valves/`, `components/` (shared), `panels/` (per-panel
-configuration), `sim/` (simulators). `proxy/` and `hvac_panel` are retired.
+configuration), `sim/` (simulators).
 
 **Invariants. Breaking one is a finding; proposing to break one must be called out as such:**
 

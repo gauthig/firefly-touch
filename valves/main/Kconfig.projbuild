@@ -78,17 +78,9 @@ menu "Firefly Valve Node"
                 Must match the gateway's channel exactly -- there is no AP to
                 negotiate one.
 
-        config FIREFLY_ESPNOW_SIGNED
-            bool "Signed frames on one network key"
-            default y
-            help
-                Must stay on: valve commands exist only as signed frames
-                (#124). The old unsigned ones are not compiled in here.
-
         config FIREFLY_ESPNOW_NET_KEY
             string "Network key (SET LOCALLY -- the default is a public TEST key)"
             default "TEST-ONLY-firefly-touch-public-key-rekey-locally"
-            depends on FIREFLY_ESPNOW_SIGNED
             help
                 FOR TESTING ONLY. This default is committed to a public
                 repository, so it protects nothing -- and whoever has the key
@@ -96,20 +88,6 @@ menu "Firefly Valve Node"
                 sdkconfig, never in a tracked file; see docs/FLASHING.md ->
                 Local machine setup. Every node of one coach must carry the
                 same key.
-
-        config FIREFLY_ESPNOW_PEER_MAC
-            string "Unused (old unsigned format)"
-            default "AA:BB:CC:DD:EE:FF"
-            help
-                Only so that espnow_link.c compiles. Leave the placeholder.
-
-        config FIREFLY_ESPNOW_PMK
-            string "Unused (old unsigned format)"
-            default "firefly-pmk-0001"
-
-        config FIREFLY_ESPNOW_LMK
-            string "Unused (old unsigned format)"
-            default "firefly-lmk-0001"
 
         config FIREFLY_VALVE_RESYNC_INTERVAL_MS
             int "Valve status resync broadcast interval (ms)"

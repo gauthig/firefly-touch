@@ -12,23 +12,17 @@
  *     480x800 portrait. build_screen() sizes itself off
  *     lv_display_get_vertical_resolution() for exactly this reason.
  *   - The Waveshare 7B (main_cabinet) runs unrotated, so its logical
- *     resolution IS 1024x600 landscape -- which is what makes room for the
- *     side-nav rail. (Its predecessor, the non-B 7", was 800x480.)
+ *     resolution IS 1024x600 landscape.
  *
  * Previewing the wrong one shows a screen the hardware never displays, which
  * is worse than useless for judging a layout. The window is sized from
- * PANEL_LOGICAL_W/H (panel header, else a nav-rail vs portrait default in
+ * PANEL_LOGICAL_W/H (panel header, else the portrait default in
  * panel_config.h); matching the logical geometry means no rotation is
  * needed on the sim side either way.
  *
- * `--shot <file.bmp> [screen2|screen3|section:<LABEL>]`: headless mode —
- * renders one frame to an in-memory display, saves a BMP screenshot, and
- * exits (used for CI / remote review). Any of those taps a section button
- * first, then lets real time run forward briefly so the tank-status,
- * battery-status and wave-animation timers all have a chance to fire before
- * the snapshot. `section:` names the button explicitly, which is what a
- * side-nav panel needs -- it has more sections than "screen 2 / screen 3"
- * can describe, e.g. `section:LIGHTS`.
+ * `--shot <file.bmp> [section:<LABEL>,<LABEL>,...]`: headless. Taps the named
+ * buttons in order, lets real time run briefly so the timers fire, saves one
+ * BMP and exits. A step "@<ms>" waits that long.
  */
 #include <stdbool.h>
 #include <stdint.h>
@@ -44,7 +38,7 @@
 
 /* Logical geometry of the panel being previewed -- see the file header.
  * PANEL_LOGICAL_W/H comes from the panel header or panel_config.h's
- * nav-rail/portrait default. main_cabinet (Waveshare 7B) is 1024x600. */
+ * portrait default. main_cabinet (Waveshare 7B) is 1024x600. */
 #define SIM_W PANEL_LOGICAL_W
 #define SIM_H PANEL_LOGICAL_H
 
@@ -61,9 +55,7 @@ static uint32_t tick_cb(void)
  * Headless rendering target. Deliberately a FULL-size XRGB8888 framebuffer
  * that LVGL draws straight into, rather than lv_snapshot_take() on the
  * active screen: a snapshot only walks one object tree, so it silently
- * misses everything on lv_layer_top() -- the idle-dim overlay and the
- * battery bank's per-pack detail popup both live there and never appeared
- * in captures taken the old way. Rendering the display for real and reading
+ * misses everything on lv_layer_top() -- the idle-dim overlay, for one. Rendering the display for real and reading
  * back its framebuffer captures exactly what the panel would show.
  */
 #define HEADLESS_W SIM_W
@@ -122,7 +114,7 @@ static int write_bmp24(const char *path, const uint8_t *data,
  * Sending LV_EVENT_SHORT_CLICKED straight to a widget (which this harness
  * used to do) exercises the handler but NOT LVGL's input plumbing -- no
  * hit-testing, no indev state machine, no press/release lifecycle. A whole
- * class of bug lives in exactly that gap: the battery pack-detail popup
+ * class of bug lives in exactly that gap: a battery detail popup
  * opened once and then refused to reopen on real hardware, while scripted
  * events toggled it perfectly. Driving a real indev reproduces it.
  */
@@ -205,8 +197,7 @@ static bool click_button_labeled(lv_obj_t *root, const char *text)
     return true;
 }
 
-static int run_screenshot(const char *path, bool screen2, int popup_taps, bool screen3,
-                          const char *section)
+static int run_screenshot(const char *path, const char *section)
 {
     lv_display_t *disp = lv_display_create(HEADLESS_W, HEADLESS_H);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_XRGB8888);
@@ -225,11 +216,7 @@ static int run_screenshot(const char *path, bool screen2, int popup_taps, bool s
     sim_seed_demo_state();
 
     if (section != NULL) {
-        /* Explicit section name(s) -- the only way to reach an arbitrary one
-         * on a side-nav panel, which has more than the two the flags below
-         * assume (and whose home screen is not necessarily the grid).
-         *
-         * Comma-separated for a SEQUENCE of taps: reaching a control inside
+        /* Comma-separated for a SEQUENCE of taps: reaching a control inside
          * a section means opening that section first, since a hidden widget
          * cannot be hit-tested. e.g. "TANKS,GREY CLOSED". A step "@<ms>"
          * lets that much real time pass, for controls with a time rule:
@@ -255,38 +242,6 @@ static int run_screenshot(const char *path, bool screen2, int popup_taps, bool s
                         label);
             }
         }
-    }
-
-    if (screen2) {
-        /* Whichever secondary-screen button the built panel actually has.
-         * A side-nav panel names its sections on the rail instead. */
-        if (!click_button_labeled(lv_screen_active(), "TANK LEVELS") &&
-            !click_button_labeled(lv_screen_active(), "TANKS") &&
-            !click_button_labeled(lv_screen_active(), "BATTERY STATUS") &&
-            !click_button_labeled(lv_screen_active(), "BATTERY")) {
-            fprintf(stderr, "[sim] no screen-switch button found (no screen 2 on this panel?)\n");
-        }
-        if (popup_taps > 0) {
-            /* Battery bank readout only: tapping it reveals the per-pack
-             * detail popup. The BANK label is hidden on screen (the widget
-             * carries its own labels), but it still exists, so the same
-             * label-driven tap helper reaches it.
-             *
-             * Repeating the tap is how the show/hide TOGGLE gets tested --
-             * an odd count should leave the popup visible, an even count
-             * hidden. */
-            for (int tap = 0; tap < popup_taps; tap++) {
-                lv_timer_handler();
-                if (!click_button_labeled(lv_screen_active(), "BANK")) {
-                    fprintf(stderr, "[sim] no BANK widget on this panel's screen 2\n");
-                    break;
-                }
-            }
-        }
-    }
-
-    if (screen3 && !click_button_labeled(lv_screen_active(), "SHORE POWER")) {
-        fprintf(stderr, "[sim] no SHORE POWER button on this panel\n");
     }
 
     /* Run real time forward so the tank/battery-status timers (500 ms /
@@ -334,25 +289,11 @@ int main(int argc, char **argv)
     lv_tick_set_cb(tick_cb);
 
     if (argc >= 3 && strcmp(argv[1], "--shot") == 0) {
-        const bool screen2 = argc >= 4 && strcmp(argv[3], "screen2") == 0;
-        const bool screen3 = argc >= 4 && strcmp(argv[3], "screen3") == 0;
-        /* `popup [n]` taps the bank readout n times (default 1) so the
-         * show/hide toggle can be exercised, not just the first reveal. */
-        int popup_taps = 0;
-        if (argc >= 5 && strcmp(argv[4], "popup") == 0) {
-            popup_taps = (argc >= 6) ? atoi(argv[5]) : 1;
-        }
-        /* `section:<LABEL>` taps a button by name -- needed for a side-nav
-         * panel, where "screen 2" is not a meaningful description of a
-         * section reachable from a persistent rail. */
         const char *section = NULL;
         if (argc >= 4 && strncmp(argv[3], "section:", 8) == 0) {
             section = argv[3] + 8;
         }
-        if (screen3) {
-            return run_screenshot(argv[2], false, 0, true, NULL);
-        }
-        return run_screenshot(argv[2], screen2, popup_taps, false, section);
+        return run_screenshot(argv[2], section);
     }
     return run_window();
 }

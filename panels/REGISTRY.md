@@ -12,21 +12,20 @@ push. A panel header without a row here fails the build.
 
 | `PANEL` value | Index | Source addr | Board | On-screen name | Location / role |
 |---|---|---|---|---|---|
-| `mid_coach` | 0 | `0x80` | `4_3b` | MID COACH | Mid coach wall, replaces Entegra SW2-E8 (p/n 0291135 / 75570). On CAN; also holds the valve node's ESP-NOW link until the valves move to the gateway |
+| `mid_coach` | 0 | `0x80` | `4_3b` | MID COACH | Mid coach wall, replaces Entegra SW2-E8 (p/n 0291135 / 75570). On CAN |
 | `bedroom_remote` | 2 | `0x82`† | `4_3b` | BEDROOM | Bedroom. Wireless, no CAN wiring; reaches the coach through the gateway |
 | `main_cabinet` | 3 | `0x83` | `lcd7b` | MAIN CABINET | Main cabinet. Waveshare 7B, 1024×600 landscape. CAN only |
-| `hvac_panel` | 4 | `0x84`† | `4_3b` | HVAC | **Retired and unplugged.** It held the thermostat's Bluetooth link, which is now on the gateway. Kept as a fallback until epic #98 step E |
 
 **Next free index: 6** (source address `0x86`), counted across the panels above *and*
 the headless CAN nodes below.
 
 Index **1** (`0x81`) was never put on a device and may be used; if you do, add the row
 and leave *Next free index* alone. `check_panels.py` works that number out as the
-highest allocated index plus one. Index 4 stays retired.
+highest allocated index plus one. Index **4** (`0x84`) belonged to `hvac_panel`, the
+thermostat panel retired in v2; it stays unused.
 
-† `bedroom_remote` and `hvac_panel` have no CAN wiring (`PANEL_HAS_CAN 0`), so they
-never use their address on the bus. They still get an index, so that one table covers
-every panel.
+† `bedroom_remote` has no CAN wiring (`PANEL_HAS_CAN 0`), so it never uses its address
+on the bus. It still gets an index, so that one table covers every panel.
 
 ## Headless CAN nodes
 
@@ -36,7 +35,7 @@ default that `check_panels.py` compares with this table.
 
 | Node | Index | Source addr | Project | Role |
 |---|---|---|---|---|
-| `gateway` | 5 | `0x85` | `gateway/` | Stool-room RV-C gateway (epic #98): holds all six BLE links, publishes the custom DGNs `0FFC0`–`0FFCF`, bridges lights and thermostat for the wireless panels |
+| `gateway` | 5 | `0x85` | `gateway/` | Stool-room RV-C gateway (epic #98): holds all six BLE links, publishes the custom DGNs `0FFC0`–`0FFCF`, bridges lights and thermostat for the wireless panels, relays the dump valves |
 
 **Addresses the coach's own equipment uses.** Never allocate these;
 `check_panels.py` rejects them: `0x8F` the Firefly G6, `0x9C`–`0x9F` the factory wall
@@ -50,8 +49,7 @@ each must use the same `FIREFLY_ESPNOW_CHANNEL` as every other ESP-NOW node.
 
 | Node | Project | Hardware | Talks |
 |---|---|---|---|
-| Dump-valve node | `valves/` | Waveshare ESP32-S3-ETH-8DI-8RO | ESP-NOW |
-| Basement Bluetooth proxy, **retired and unplugged** | `proxy/` | Classic ESP32 | BLE, ESP-NOW broadcast |
+| Dump-valve node | `valves/` | Waveshare ESP32-S3-ETH-8DI-8RO | ESP-NOW, with the gateway |
 
 See [../docs/SYSTEM.md](../docs/SYSTEM.md) and
 [../docs/DRAINMASTER-VALVES.md](../docs/DRAINMASTER-VALVES.md).
@@ -63,15 +61,14 @@ and must match the `PANEL_BOARD_<panel>` mapping in the root `CMakeLists.txt`. P
 missing from that mapping get `4_3b`. `check_panels.py` checks that the two agree.
 
 The board follows from the panel instead of being passed on the command line because a
-mismatch gives no error: the 7-inch boards put CAN on GPIO20/19, where the 4.3B has
+mismatch gives no error: the 7B puts CAN on GPIO20/19, where the 4.3B has
 RS485, so a panel built for the wrong board boots, lights up and never sees the bus.
 
 ## Naming
 
 - A name ending in **`_remote`** is a wireless panel with no CAN wiring. It talks to
   the gateway by ESP-NOW.
-- Any other name is a panel wired to the RV-C bus. (`hvac_panel` was the one
-  exception, and it is retired.)
+- Any other name is a panel wired to the RV-C bus.
 
 ## Rules
 

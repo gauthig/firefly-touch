@@ -28,7 +28,7 @@ static const uint8_t k_doc_request[RENOGY_REQUEST_LEN] = {
 
 /*
  * REAL 73-byte response captured from this coach's controller through its
- * BT-2, on the basement proxy, 2026-08-26. Logged verbatim by
+ * BT-2, 2026-08-26. Logged verbatim by
  * renogy_solar_client's raw-frame dump.
  *
  * This is what upgrades the register map from "documented by a third party"
@@ -243,7 +243,7 @@ static void test_name_matching(void)
      * be a substring test for its leading-'A' name. */
     assert(!renogy_name_matches("XBT-TH-B00E7B91"));
 
-    /* The proxy's other BLE peers must not match, or it would connect to a
+    /* The gateway's other BLE peers must not match, or it would connect to a
      * battery pack and then fail to decode anything from it. */
     assert(!renogy_name_matches("APMD1CB0DE309"));
     assert(!renogy_name_matches("JBD-SP15S"));
@@ -257,7 +257,7 @@ static void test_name_equals_ignores_padding(void)
 {
     /*
      * REAL observed advertisement from this coach's BT-2, captured on the
-     * proxy: the module pads its name to a fixed field width, so what comes
+     * coach: the module pads its name to a fixed field width, so what comes
      * over the air is "BT-TH-B00E7B91    " while the device label -- and
      * therefore CONFIG_FIREFLY_SOLAR_NAME -- says "BT-TH-B00E7B91".
      *

@@ -6,38 +6,27 @@
  * CH422G -- see below), TJA1051 CAN transceiver, RS485 transceiver,
  * 7-36 V supply.
  *
- * Near-copy of board_lcd7.{c,h} (the non-B 800x480 7"), but the 7B differs
- * by MORE than geometry. Verified against an I2C scan of the real board and
- * the bench-proven ESPHome port
- * (github.com/xtux77/waveshare-esp32s3-lcd7b-esphome, docs/hardware.md).
- * It matches the non-B for the RGB data/sync pins, I2C bus, GT911 (INT
- * GPIO4, addr 0x5D), and CAN on GPIO20 (TX) / GPIO19 (RX).
+ * Verified against an I2C scan of the real board and the bench-proven ESPHome
+ * port (github.com/xtux77/waveshare-esp32s3-lcd7b-esphome, docs/hardware.md).
+ * GT911: INT GPIO4, address 0x5D.
  *
- * Differences from board_lcd7 (and why a separate file):
+ * What differs from the 4.3B, or from what the vendor wiki says:
  *
- *   - 1024x600 instead of 800x480, and a different RGB porch/pulse block +
- *     30 MHz pclk (see board_lcd7b.c -- ESPHome WAVESHARE-5-1024X600
- *     timings, NOT the numbers in the NicoEFI "7B demo" fork, which are
+ *   - 1024x600, with its own RGB porch/pulse block (see board_lcd7b.c --
+ *     ESPHome WAVESHARE-5-1024X600 timings, NOT the numbers in the NicoEFI "7B demo" fork, which are
  *     still 800x480 and give a scrambled panel).
  *
- *   - The IO expander is a DIFFERENT CHIP. board_lcd7 uses a CH422G
+ *   - The IO expander is a DIFFERENT CHIP. The 4.3B has a CH422G
  *     (`components/ch422g`: register-less, split across I2C 0x24/0x38). The
  *     7B has Waveshare's register-addressed "IO_EXTENSION" at 0x24 only
  *     (`components/ws_io_expander`: 2-byte {reg,val} writes, and a real PWM
  *     output). An I2C scan of the board confirms it: 0x24 and the GT911 at
  *     0x5D answer; the CH422G's 0x23/0x38 do not.
  *
- *   - ⚠️ ONE EXTRA ENABLE PIN. The 7B has EXIO6 = LCD_VDD_EN (VCOM supply)
- *     that the non-B lacks. It must be driven HIGH before the RGB panel
+ *   - ⚠️ ONE EXTRA ENABLE PIN. The 7B has EXIO6 = LCD_VDD_EN (VCOM supply).
+ *     It must be driven HIGH before the RGB panel
  *     comes up or the screen stays black with the backlight lit -- the
  *     "double enable pin" trap. board_display_init() handles it.
- *
- *   - board_lcd7.{c,h} is flashed and coach-verified on the non-B panel.
- *     Keeping the 7B separate means bring-up churn here can never regress
- *     it -- the same reason board_lcd7 is itself a near-copy of board_4_3b
- *     rather than a shared implementation.
- *
- * Everything else carries over from board_lcd7 unchanged:
  *
  *   - CAN is on GPIO20 (TX) / GPIO19 (RX). On the 4.3B those pins are
  *     15/16, and 15/16 drive the RS485 transceiver here. A 4.3B-configured
@@ -59,8 +48,7 @@
  *     with no error anywhere. Confirmed on hardware via a read-back of the
  *     INPUT register. Do not "simplify" the doubled write away.
  *
- *   - Landscape, no rotation. Used in its native orientation so the
- *     side-nav rail has width to live in.
+ *   - Landscape, no rotation. Used in its native orientation.
  *
  * ============================ MERGE POINT ============================
  * RGB timings in board_lcd7b.c: ESPHome's WAVESHARE-5-1024X600 porches

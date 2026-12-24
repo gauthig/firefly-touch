@@ -195,7 +195,7 @@
     <text x="542" y="256">Emitter = GND. The tap feeds ~0.1 mA into the base &#8212; hard saturation.</text>
 
     <text x="542" y="280">Valve <tspan font-weight="700">FULLY CLOSED</tspan> &#8594; reed passes 12 V on GREEN &#8594; Q ON, sinks the DI.</text>
-    <text x="542" y="295">Doc convention: &#8220;DI high = fully closed&#8221;. Open / mid-travel &#8594; GREEN 0 V &#8594; Q OFF.</text>
+    <text x="542" y="295">Fully closed Doc convention: &#8220;DI high = fully closed&#8221;. Open / mid-travel &#8594; GREEN 0 V &#8594; Q OFF.#8594; Q ON Doc convention: &#8220;DI high = fully closed&#8221;. Open / mid-travel &#8594; GREEN 0 V &#8594; Q OFF.#8594; DI reads 0 (active-low). Open / mid-travel Doc convention: &#8220;DI high = fully closed&#8221;. Open / mid-travel &#8594; GREEN 0 V &#8594; Q OFF.#8594; GREEN 0 V Doc convention: &#8220;DI high = fully closed&#8221;. Open / mid-travel &#8594; GREEN 0 V &#8594; Q OFF.#8594; Q OFF Doc convention: &#8220;DI high = fully closed&#8221;. Open / mid-travel &#8594; GREEN 0 V &#8594; Q OFF.#8594; DI reads 1.</text>
   </g>
 
   <rect x="536" y="312" width="428" height="66" rx="5" fill="#fff4f2" stroke="#c0392b" stroke-width="1.3"/>

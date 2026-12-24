@@ -1,18 +1,17 @@
 /*
- * espnow_link — peer-to-peer ESP-NOW link between a CAN-connected "bridge"
- * panel and a remote panel with no CAN wiring at all.
+ * espnow_link — the radio between the gateway and the nodes without CAN
+ * wiring: the wireless panels and the dump-valve node.
  *
- * v1 is a single fixed peer (MAC + PMK/LMK from Kconfig, see
- * Kconfig.projbuild) on both ends — no runtime pairing, no mesh, no more
- * than one remote per bridge. A bridge panel calls espnow_link_init(true)
- * and uses espnow_link_send_status()/espnow_link_set_cmd_rx_cb(); a remote
- * panel calls espnow_link_init(false) and uses
- * espnow_link_send_cmd()/espnow_link_set_status_rx_cb().
+ * Every frame is a broadcast signed with ONE network key
+ * (components/espnow_auth). Any sender whose tag verifies is accepted, so a
+ * new node needs only the key: no pairing, no peer list. Frames are signed,
+ * not encrypted; ESP-NOW cannot encrypt a broadcast.
  *
- * Mirrors the twai_tasks.c producer/consumer split: the ESP-NOW recv
- * callback (WiFi driver task context) only posts to a queue, never touches
- * application state directly — espnow_rx_task drains it and invokes the
- * registered callback.
+ * ⚠️ CONFIG_FIREFLY_ESPNOW_NET_KEY never goes in git: the committed default is
+ * a public TEST key. See docs/FLASHING.md -> Local machine setup.
+ *
+ * The receive callback (WiFi driver task) only posts to a queue;
+ * espnow_rx_task checks the frame and calls the registered callback.
  */
 #pragma once
 
@@ -44,14 +43,9 @@ typedef struct {
 } espnow_status_msg_t;
 
 /*
- * Thermostat command, panel -> hvac_panel (the EasyTouch BLE bridge). Rides
- * the same 16-byte control frame as the dimmer command (own union member,
- * own frame type), so it does NOT change the wire size -- see the
- * _Static_assert on espnow_frame_t in espnow_link.c.
- *
- * `op` selects what `arg` means; hvac_panel translates this into an
- * easytouch_change_t and hands it to its local client. Deliberately NOT the
- * system-wide `power` key -- per-zone off is op=SET_MODE, arg=0.
+ * Thermostat command, wireless panel -> gateway. `op` selects what `arg`
+ * means. Deliberately NOT the system-wide `power` key -- per-zone off is
+ * op=SET_MODE, arg=0.
  */
 typedef enum {
     ESPNOW_HVAC_OP_SET_MODE    = 0,   /* arg = easytouch_mode_t */
@@ -68,34 +62,16 @@ typedef struct {
 
 /* ------------------------------------------------------- telemetry ------ *
  *
- * Read-only measurements BROADCAST to every node on the channel, so any
- * panel can display them without being anybody's configured peer. This is a
- * separate traffic class from the command/status link above, in two ways
- * that matter:
- *
- *  - It is UNENCRYPTED, and unavoidably so: ESP-NOW cannot encrypt
- *    broadcast frames at all. That is acceptable here only because these
- *    frames are read-only telemetry. Command/status frames actuate real
- *    loads and stay encrypted unicast -- do not "simplify" by moving them
- *    onto the broadcast channel.
- *  - It is a SEPARATE FRAME STRUCT, deliberately. Adding telemetry to
- *    espnow_frame_t's union would change that struct's size, and the RX
- *    path validates length -- so a node flashed with the new firmware would
- *    silently drop command frames from a node still running the old one.
- *    Keeping the control frame byte-identical means panels can be updated
- *    one at a time.
- *
- * Values are scaled integers rather than floats: smaller frames, and no
- * dependence on float layout matching across two different chip families
- * (the basement proxy is a classic ESP32, the panels are ESP32-S3).
+ * Read-only measurements from the gateway, for any panel that wants them.
+ * Scaled integers rather than floats, to keep the frames small.
  */
 
 typedef enum {
-    ESPNOW_TELEM_SHORE_POWER = 1,   /* Hughes Power Watchdog, from the proxy */
-    ESPNOW_TELEM_TANK        = 2,   /* RV-C TANK_STATUS, relayed by the bridge */
-    ESPNOW_TELEM_BATTERY     = 3,   /* one JBD/Xiaoxiang pack, from the proxy */
-    ESPNOW_TELEM_SOLAR       = 4,   /* Renogy MPPT controller, from the proxy */
-    ESPNOW_TELEM_HVAC        = 5,   /* one EasyTouch zone, from hvac_panel */
+    ESPNOW_TELEM_SHORE_POWER = 1,   /* Hughes Power Watchdog */
+    ESPNOW_TELEM_TANK        = 2,   /* RV-C TANK_STATUS */
+    ESPNOW_TELEM_BATTERY     = 3,   /* one JBD/Xiaoxiang pack */
+    ESPNOW_TELEM_SOLAR       = 4,   /* Renogy MPPT controller */
+    ESPNOW_TELEM_HVAC        = 5,   /* one EasyTouch zone */
 } espnow_telem_kind_t;
 
 typedef struct {
@@ -114,18 +90,9 @@ typedef struct {
 } espnow_tank_msg_t;
 
 /*
- * ONE battery pack, not the combined bank. The proxy holds all three BLE
- * links, but it deliberately broadcasts them separately and lets the panel
- * run jbd_bms_combine(): that keeps the aggregation in one pure-C,
- * host-tested place instead of forking it per producer, and it keeps the
- * panel's per-pack detail popup fed with real per-pack numbers.
- *
- * Temperatures are reduced to this pack's own min/max rather than every NTC
- * probe -- that is all either the popup or the bank's high/low strip shows,
- * and it is what keeps this struct inside its 16-byte budget (see the
- * _Static_assert in espnow_link.c: growing the telemetry union would make
- * an updated panel silently drop tank broadcasts from a mid_coach still
- * running the older build).
+ * ONE battery pack, not the combined bank: the panel runs jbd_bms_combine()
+ * itself, so the rules exist once and the per-pack list has real numbers.
+ * Temperatures are this pack's own min/max, which is all a panel shows.
  */
 typedef struct {
     uint8_t slot;               /* 0-based battery index on the producer */
@@ -144,24 +111,14 @@ typedef struct {
 #define ESPNOW_BATTERY_FLAG_TEMP_VALID 0x02u
 
 /*
- * The Renogy MPPT charge controller, read over BLE by the proxy.
+ * The Renogy MPPT charge controller. 16 bytes, the size of the largest
+ * telemetry member; the _Static_assert in espnow_link.c holds it there.
  *
- * ⚠️ EXACTLY 16 BYTES, which is the whole design constraint. The battery
- * message is the widest existing member, so this one has to fit the same
- * envelope -- see the _Static_assert on espnow_telem_frame_t in
- * espnow_link.c. Widening the union would make every telemetry broadcast
- * from a producer still running older firmware fail this receiver's length
- * check, silently killing tank and battery display until every node was
- * reflashed. If a new field will not fit, something else has to go.
- *
- * TEMPERATURES ARE IN °F, already converted on the producer. The controller
- * reports whole °C; the tenths here are load-bearing rather than decorative,
- * since x9/5 turns 33 °C into 91.4 °F and rounding to whole degrees would
- * throw that away. Converting once at the source also means a panel never
- * has to know which unit arrived.
+ * TEMPERATURES ARE IN °F, converted by the sender. The controller reports
+ * whole °C, so the tenths matter: 33 °C is 91.4 °F.
  *
  * charge_state distinguishes "0 W because it is dark" from "0 W because the
- * battery is already full", which a bare wattage cannot express.
+ * battery is already full".
  */
 typedef struct {
     uint8_t  flags;             /* bit0 = online */
@@ -179,11 +136,8 @@ typedef struct {
 #define ESPNOW_SOLAR_FLAG_ONLINE 0x01u
 
 /*
- * ONE EasyTouch thermostat zone, broadcast by hvac_panel every poll so a
- * panel with no BLE link to the thermostat can display it. Same 16-byte
- * envelope as every other telemetry member -- fields are the decoded values
- * a ui_thermostat card renders, not the raw 16-int array. The fan is the
- * one for the *selected* mode (the receiver puts it back in the right slot).
+ * ONE EasyTouch thermostat zone, decoded. The fan is the one for the
+ * *selected* mode (the receiver puts it back in the right slot).
  */
 typedef struct {
     uint8_t zone;          /* 0..3 */
@@ -215,10 +169,8 @@ typedef struct {
 /*
  * ------------------------------------------------------- valve control ---
  *
- * A THIRD traffic class, separate from both the dimmer cmd/status frame and
- * telemetry: the gateway commands the DrainMaster valve node (valves/) and
- * gets its position back (#124). Signed frames only, both ways: this one
- * moves a real motor, so there is no unsigned form of it any more.
+ * The gateway commands the DrainMaster valve node (valves/) and gets its
+ * position back (#124).
  *
  * Frames get lost, so the gateway repeats a command until a status carrying
  * its id comes back; the node acts on an id once (components/valve_relay).
@@ -264,104 +216,47 @@ typedef void (*espnow_valve_cmd_rx_cb_t)(const espnow_valve_cmd_msg_t *msg, void
 typedef void (*espnow_valve_status_rx_cb_t)(const espnow_valve_status_msg_t *msg, void *ctx);
 typedef void (*espnow_hvac_cmd_rx_cb_t)(const espnow_hvac_cmd_msg_t *msg, void *ctx);
 
-typedef enum {
-    /* CAN panel: relays remote commands onto the bus, sends status back,
-     * and may also broadcast tank telemetry. */
-    ESPNOW_ROLE_BRIDGE = 0,
-    /* Display panel with no CAN: sends commands, receives status, and
-     * receives telemetry broadcasts. */
-    ESPNOW_ROLE_REMOTE,
-    /* Headless producer (the basement BLE proxy): broadcasts telemetry
-     * only. Has no unicast peer at all, so CONFIG_FIREFLY_ESPNOW_PEER_MAC
-     * is not consulted and may stay at its placeholder. */
-    ESPNOW_ROLE_TELEMETRY,
-    /* Headless DrainMaster valve controller (valves/): receives valve
-     * commands, sends valve status, signed frames only. */
-    ESPNOW_ROLE_VALVE_NODE,
-} espnow_role_t;
-
 /*
- * Brings up WiFi in STA-no-connect mode + ESP-NOW, adds every peer this node
- * needs, and starts espnow_rx_task.
- *
- * Peers are driven by Kconfig MACs, NOT by `role` (which now only chooses
- * the log line and whether a missing FIREFLY_ESPNOW_PEER_MAC is an error):
- *   - FIREFLY_ESPNOW_PEER_MAC       the dimmer/lights bridge   (send_cmd target)
- *   - FIREFLY_ESPNOW_HVAC_PEER_MAC  the thermostat bridge      (send_hvac_cmd target)
- *   - FIREFLY_ESPNOW_RX_PEER_MAC_1/_2  extra nodes to accept encrypted
- *                                  unicast FROM (a bridge that serves several panels)
- * Any left at the AA:BB:CC:DD:EE:FF placeholder are skipped. All real ones
- * are added as encrypted peers with the shared PMK/LMK.
- *
- * Must be called after nvs/board init; safe to call once per boot.
+ * Brings up WiFi (no access point), ESP-NOW, the network key and
+ * espnow_rx_task. Call once, after NVS and the board. An error means the link
+ * is off: without a key this node neither sends nor listens.
  */
-esp_err_t espnow_link_init(espnow_role_t role);
+esp_err_t espnow_link_init(void);
 
-/* -> FIREFLY_ESPNOW_PEER_MAC: send a dimmer command to be relayed onto CAN. */
+/* Wireless panel -> gateway: a dimmer command for the CAN bus. */
 bool espnow_link_send_cmd(const espnow_cmd_msg_t *msg);
 
-/* Bridge -> remote panel: relay a real DC_DIMMER_STATUS_3 change. */
+/* Gateway -> wireless panels: a real DC_DIMMER_STATUS_3 change. */
 bool espnow_link_send_status(const espnow_status_msg_t *msg);
 
-/* -> FIREFLY_ESPNOW_HVAC_PEER_MAC: send a thermostat change to hvac_panel. */
+/* Wireless panel -> gateway: a thermostat change. */
 bool espnow_link_send_hvac_cmd(const espnow_hvac_cmd_msg_t *msg);
 
 /* Broadcast one telemetry measurement to every node on the channel. */
 bool espnow_link_send_telemetry(const espnow_telem_msg_t *msg);
 
-/* True if any control/status frame was received within the last 5 s. */
-bool espnow_link_healthy(void);
-
-/* Bridge role: called from espnow_rx_task when a dimmer command arrives. */
-void espnow_link_set_cmd_rx_cb(espnow_cmd_rx_cb_t cb, void *ctx);
-
-/* Remote role: called from espnow_rx_task when a status update arrives. */
-void espnow_link_set_status_rx_cb(espnow_status_rx_cb_t cb, void *ctx);
-
-/* Any receiving role: called when a telemetry broadcast arrives. */
-void espnow_link_set_telem_rx_cb(espnow_telem_rx_cb_t cb, void *ctx);
-
-/* hvac_panel: called from espnow_rx_task when a thermostat command arrives. */
-void espnow_link_set_hvac_cmd_rx_cb(espnow_hvac_cmd_rx_cb_t cb, void *ctx);
-
-/* ------------------------------------------------------- valve control --- */
-
-/* Gateway -> valve node. False in a build without signed frames. */
+/* Gateway <-> valve node (#124, #137). */
 bool espnow_link_send_valve_cmd(const espnow_valve_cmd_msg_t *msg);
-
-/* Valve node -> everyone; the gateway also repeats it for wireless panels. */
 bool espnow_link_send_valve_status(const espnow_valve_status_msg_t *msg);
-
-/* Restart request to the valve node, and its answer. */
 bool espnow_link_send_valve_restart(const espnow_valve_restart_msg_t *msg);
 bool espnow_link_send_valve_restart_answer(const espnow_valve_restart_msg_t *msg);
 
-/* Called from espnow_rx_task: requests on the node, answers on the gateway. */
+/*
+ * Receive hooks, one per frame type. Called from espnow_rx_task with a
+ * checked, signed frame; NULL turns that type off. Set them after
+ * espnow_link_init().
+ */
+void espnow_link_set_cmd_rx_cb(espnow_cmd_rx_cb_t cb, void *ctx);
+void espnow_link_set_status_rx_cb(espnow_status_rx_cb_t cb, void *ctx);
+void espnow_link_set_telem_rx_cb(espnow_telem_rx_cb_t cb, void *ctx);
+void espnow_link_set_hvac_cmd_rx_cb(espnow_hvac_cmd_rx_cb_t cb, void *ctx);
+void espnow_link_set_valve_cmd_rx_cb(espnow_valve_cmd_rx_cb_t cb, void *ctx);
+void espnow_link_set_valve_status_rx_cb(espnow_valve_status_rx_cb_t cb, void *ctx);
 void espnow_link_set_valve_restart_rx_cb(espnow_valve_restart_rx_cb_t cb, void *ctx);
 void espnow_link_set_valve_restart_answer_rx_cb(espnow_valve_restart_rx_cb_t cb, void *ctx);
 
-/* Both are called from espnow_rx_task. */
-void espnow_link_set_valve_cmd_rx_cb(espnow_valve_cmd_rx_cb_t cb, void *ctx);
-void espnow_link_set_valve_status_rx_cb(espnow_valve_status_rx_cb_t cb, void *ctx);
-
-/*
- * ------------------------------------------------------ signed frames ---
- *
- * Epic #98: every frame signed with ONE network key (components/espnow_auth),
- * broadcast, accepted from any sender whose tag verifies. Opt-in per project
- * via CONFIG_FIREFLY_ESPNOW_SIGNED; a project without that symbol (proxy/)
- * builds and behaves exactly as before.
- *
- * While the fleet changes over, two switches keep old and new nodes talking:
- *   CONFIG_FIREFLY_ESPNOW_SEND_LEGACY    every send_* also sends the old frame
- *   CONFIG_FIREFLY_ESPNOW_ACCEPT_LEGACY  old, unsigned frames are still acted on
- * Both go away once every node is signed (step E).
- *
- * ⚠️ CONFIG_FIREFLY_ESPNOW_NET_KEY never goes in git: the committed default is
- * a public TEST key. See docs/FLASHING.md -> Local machine setup.
- */
 typedef struct {
-    bool     signed_enabled;
+    bool     up;                /* key loaded, radio running */
     bool     test_key;          /* running on the public test key */
     uint32_t tx_signed;
     uint32_t tx_failed;
@@ -370,8 +265,6 @@ typedef struct {
     uint32_t rx_bad_tag;        /* wrong key, damaged, or forged */
     uint32_t rx_replay;         /* counter not newer than last accepted */
     uint32_t rx_unsynced;       /* actuating frame from an unsynced sender */
-    uint32_t rx_legacy_ok;
-    uint32_t rx_legacy_dropped; /* legacy frame with ACCEPT_LEGACY off */
     uint32_t counter;           /* this node's next send counter */
 } espnow_link_auth_stats_t;
 

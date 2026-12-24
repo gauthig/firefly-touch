@@ -25,7 +25,6 @@ python tools/check_panels.py
   mid_coach        index 0   source addr 0x80   board 4_3b   "MID COACH"
   bedroom_remote   index 2   source addr 0x82   board 4_3b   "BEDROOM"
   main_cabinet     index 3   source addr 0x83   board lcd7b  "MAIN CABINET"
-  hvac_panel       index 4   source addr 0x84   board 4_3b   "HVAC"
   gateway          index 5   source addr 0x85   headless
 
   next free      index 6   source addr 0x86
@@ -34,7 +33,7 @@ python tools/check_panels.py
 A panel's address is `0x80 + PANEL_INDEX`. **Two devices must never share one**: the result is
 frames lost now and then, not an obvious failure. CI runs the check on every push.
 
-`bedroom_remote` and `hvac_panel` aren't wired to the bus, so they never use theirs.
+`bedroom_remote` isn't wired to the bus, so it never uses its address.
 
 ⚠️ **The board matters.** The 4.3B and the 7-inch boards put CAN on different pins. With the wrong
 one the panel boots, lights up and never sees the bus. The root `CMakeLists.txt` picks the board
@@ -56,9 +55,11 @@ It is also on the first line of the boot log. Scheme (`main/firefly_version.h`):
 
 ## Current flash status
 
-⚠️ **Version 2 is built but not on any device yet.** The redesigned screens (#121, #122) were
-checked in the simulator while the coach was out of reach. Flash and test them one device at a
-time with the checklist in [#126](https://github.com/gauthig/firefly-touch/issues/126).
+**Optional reflashes (merged 2026-12-23 before a hardware check, by the owner's choice).** The #124
+cleanup only removed unused code, so the devices below keep working on their confirmed builds. Flash
+the new ones with the next real change, one at a time with the checklist. `main_cabinet` v2.06 also
+turns its light screens to match where it hangs (#136); flash it when you want that. The valve node
+needs nothing.
 
 **This table says what to reflash.** If *Last validated* is behind *Recommended*, the device is
 due. *Recommended* is what `main` builds. Ports and MAC addresses differ per computer; see *Local
@@ -66,13 +67,11 @@ machine setup* below.
 
 | Device | Board | Last validated | Recommended | Notes |
 |---|---|---|---|---|
-| `mid_coach` ("MID COACH") | 4.3B | **v2.07** (2026-12-19) | **v2.07** | ✅ Confirmed on the coach |
-| `bedroom_remote` ("BEDROOM") | 4.3B | **v2.05** (2026-12-19) | **v2.05** | ✅ Confirmed on the coach. Needs the coach's network key in its sdkconfig |
-| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.05** (2026-12-19) | **v2.05** | ✅ Confirmed on the coach. Flash through the **UART** port |
-| Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.05** | ✅ Clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
-| Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | ✅ Confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
-| `hvac_panel` ("HVAC") | 4.3B | **v1.00** (2026-09-07) | *retired* | Unplugged; the gateway has the thermostat link |
-| Basement Bluetooth proxy | classic ESP32 | *unversioned* | *retired* | Unplugged; its links are on the gateway |
+| `mid_coach` ("MID COACH") | 4.3B | **v2.07** (2026-12-19) | **v2.08** | Optional: retired code removed, no change in behaviour |
+| `bedroom_remote` ("BEDROOM") | 4.3B | **v2.05** (2026-12-19) | **v2.06** | Optional: retired code removed, no change in behaviour. Needs the coach's network key in its sdkconfig |
+| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.05** (2026-12-19) | **v2.06** | Light screens turned to match where it hangs (#136); retired code removed. Flash through the **UART** port |
+| Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.06** | Optional: retired code removed, no change in behaviour. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
+| Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | ✅ Current: the #124 cleanup changes nothing it does, so no reflash is needed. The 2026-12-20 build was confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
 
 ## Local machine setup
 
@@ -321,16 +320,9 @@ thermostat zone and see the amber value turn white.
 
 ## Retired devices
 
-`hvac_panel` (the thermostat panel) and the basement Bluetooth proxy are unplugged; the gateway does
-both jobs. Their code stays as a fallback until
-[#124](https://github.com/gauthig/firefly-touch/issues/124).
-
-⚠️ **Don't power one of them while the gateway runs.** The batteries, power monitor, solar controller
-and thermostat accept one Bluetooth connection each, so the two would take links from one another.
-
-To go back, unplug the gateway and flash the old set together: these need panel versions from before
-2026-12-18 (tag `v1.02`), because today's panels read from the gateway. Build commands are in that
-tag's copy of this page.
+`hvac_panel` (the thermostat panel) and the basement Bluetooth proxy were replaced by the gateway and
+their code removed (#124). ⚠️ **Never power one of them beside the gateway**: the Bluetooth devices
+accept one connection each. Going back means the whole older set, from tag `v1.02`.
 
 ## Valve node
 

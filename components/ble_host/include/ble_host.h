@@ -65,10 +65,7 @@ extern "C" {
  * pack would want 3. The others are spaced by 10 for the same reason —
  * room to grow without renumbering anything already deployed.
  *
- * The proxy runs 0/1/2/10/20; the hvac_panel runs 30 on its own node. They
- * are recorded together because the allocation is per *project* only by
- * accident — keep every id distinct so a future node that runs several
- * clients at once inherits a clean namespace.
+ * The gateway runs all of them at once.
  */
 #define BLE_HOST_APP_ID_BATTERY_BASE 0
 #define BLE_HOST_APP_ID_WATCHDOG     10

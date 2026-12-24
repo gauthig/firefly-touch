@@ -13,23 +13,9 @@
 #include "sdkconfig.h"
 
 /*
- * ⚠️ Compiled away entirely unless the project defines FIREFLY_SOLAR_*.
- *
- * The panel firmware scans components/ as a whole, so this file is built for
- * every panel as well as for the proxy -- but only the proxy's
- * Kconfig.projbuild declares the solar options, and a panel would fail to
- * compile on the missing CONFIG_ symbols.
- *
- * The alternative was to copy the whole solar menu into the panels'
- * Kconfig.projbuild, the way the battery options were copied there when the
- * packs still hung off bedroom_remote. That is dead configuration now: no
- * panel holds this BLE link, and none ever should -- a panel displays solar
- * from the proxy's ESP-NOW broadcast, which needs nothing from this file.
- *
- * Note the split this preserves: renogy_solar_protocol.c stays unconditional
- * and available to panels (types, °C->°F, renogy_charge_state_str() for a
- * future readout), exactly like jbd_bms_protocol.c. Only the ESP-specific
- * CLIENT disappears.
+ * Compiled only where FIREFLY_SOLAR_ENABLED exists, i.e. on the gateway. The
+ * panel firmware builds every component, but a panel uses only
+ * renogy_solar_protocol.c.
  */
 #if CONFIG_FIREFLY_SOLAR_ENABLED
 

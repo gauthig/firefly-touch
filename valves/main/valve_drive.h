@@ -25,7 +25,7 @@ extern "C" {
  * periodic status resync timer.
  *
  * Call after BOTH valve_control_driver_init() (the relay/DI driver must
- * already be up) AND espnow_link_init(ESPNOW_ROLE_VALVE_NODE) (this
+ * already be up) AND espnow_link_init() (this
  * registers a callback on that link).
  */
 esp_err_t valve_drive_init(void);

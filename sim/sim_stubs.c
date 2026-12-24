@@ -39,24 +39,6 @@ bool state_manager_bus_healthy(void)
     return getenv("SIM_LOST") == NULL;
 }
 
-bool espnow_link_healthy(void)
-{
-    return true;
-}
-
-/* Backs the light-master button: ui.c walks every instance with known state
- * to answer "is any light on" and to sweep them off. The fake bus table
- * above IS that state here, so master behaves in the sim exactly as it does
- * on a real panel -- including reaching instances that have no button. */
-void state_manager_for_each_known(state_status_sink_t cb, void *ctx)
-{
-    for (unsigned i = 0; i < 256; i++) {
-        if (s_level[i] != 0 || s_on[i]) {
-            cb((uint8_t)i, s_level[i], s_on[i], ctx);
-        }
-    }
-}
-
 bool state_manager_get_tank(uint8_t instance, uint8_t *percent)
 {
     if (!s_tank_valid[instance]) {
@@ -177,9 +159,7 @@ static void tank_sweep_timer_cb(lv_timer_t *t)
  * color bands, the direction-aware ETA caption, the F temperature high/low
  * and the "N of M" pack indicator are all exercisable without real BLE.
  *
- * These go in through ui_on_battery_status(), exactly like the ESP-NOW
- * telemetry broadcasts the basement proxy sends on real hardware -- no
- * panel talks to a BMS itself any more, so there is no client left to fake.
+ * These go in through ui_on_battery_status(), like the gateway's readings.
  * jbd_bms_combine() then runs for real inside ui.c, which is the point: the
  * sim exercises the actual aggregation, not a stand-in for it.
  *
@@ -239,8 +219,8 @@ static void battery_sweep_timer_cb(lv_timer_t *t)
     };
     ui_on_battery_status(&p1);
 
-    /* Offline for roughly a quarter of the sweep. The proxy keeps
-     * broadcasting a pack it has lost the link to, flagged offline, which
+    /* Offline for roughly a quarter of the sweep. The gateway keeps
+     * reporting a pack it has lost the link to, flagged offline, which
      * is exactly what this reproduces -- the panel must show "2 of 3"
      * rather than simply going quiet. */
     ui_battery_pack_t p2 = {
@@ -258,10 +238,7 @@ static void battery_sweep_timer_cb(lv_timer_t *t)
     ui_on_battery_status(&p2);
 }
 
-/* Fakes the shore-power telemetry that the basement BLE proxy would
- * broadcast, so the Line 1 / Line 2 screen is reviewable without a Power
- * Watchdog (or the proxy) present. Values drift slightly so a capture shows
- * plausible live numbers rather than suspiciously round ones. */
+/* Fake shore power. Values drift a little, so a capture looks alive. */
 static void shore_power_timer_cb(lv_timer_t *t)
 {
     (void)t;
@@ -290,8 +267,7 @@ static void shore_power_timer_cb(lv_timer_t *t)
 }
 
 /*
- * Fakes the Renogy MPPT telemetry the basement proxy broadcasts, so the
- * solar readout is reviewable without a controller (or the proxy) present.
+ * Fake solar readings.
  *
  * Sweeps through a plausible day rather than sitting on one value: PV output
  * rises and falls, and the charging state follows it (boost while there is
@@ -343,12 +319,9 @@ static void solar_sweep_timer_cb(lv_timer_t *t)
 
 #if PANEL_HAS_THERMOSTAT
 /*
- * Fakes the thermostat feed. On hvac_panel this stands in for the BLE
- * client; on a display-only panel it stands in for hvac_panel's ESP-NOW
- * broadcast. Either way bridge_enqueue_hvac_change() mutates the local
- * table and the sweep echoes it back through ui_on_hvac_status() -- the
- * status-driven path, so a tap never moves the widget until the "read"
- * reflects it, exactly as on hardware.
+ * Fake thermostat. bridge_enqueue_hvac_change() changes the local table and
+ * the sweep reports it back through ui_on_hvac_status(), so a tap shows as
+ * pending until the "thermostat" confirms it, as on the coach.
  */
 static easytouch_status_t s_hvac;
 static bool               s_hvac_init;
@@ -430,13 +403,12 @@ static void hvac_sweep_timer_cb(lv_timer_t *t)
 }
 #endif /* PANEL_HAS_THERMOSTAT */
 
-#if PANEL_HAS_SCREEN_2
 /* Stands in for bridge_tx.c's bridge_enqueue_valve_cmd() (the sim does not
  * compile bridge_tx.c). No valve node here -- flip the reported position and
  * echo it straight back through ui_on_valve_status(), the same entry point a
  * real espnow_valve_status_msg_t takes. OPEN / CLOSE are instantaneous here;
- * the arm-then-fire dance and the redrive lockout are panel-side
- * (ui_dimmer_button.c) and run for real. */
+ * the
+ * two-tap rule (valve_tap.c) is the panel's own and runs for real. */
 /* SIM_VALVE_SILENT=1: commands go out and nobody answers -- what a panel
  * sees before the valve node has ever been heard. */
 static bool valve_silent(void)
@@ -475,7 +447,6 @@ bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action)
     ui_on_valve_status(&vs);
     return true;
 }
-#endif /* PANEL_HAS_SCREEN_2 */
 
 /* The gateway repeats the lights every 30 s; the wireless panel relies on it. */
 static void light_resync_timer_cb(lv_timer_t *t)
@@ -512,7 +483,6 @@ void sim_seed_demo_state(void)
     lv_timer_create(hvac_sweep_timer_cb, 500, NULL);
     hvac_sweep_timer_cb(NULL);   /* prime it so a --shot has data at t=0 */
 #endif
-#if PANEL_HAS_SCREEN_2
     /* Prime both valves CLOSED so the screen-2 buttons read closed at t=0
      * instead of stale/unknown, matching the valve node's assume-closed
      * boot default. */
@@ -527,5 +497,4 @@ void sim_seed_demo_state(void)
     if (!valve_silent() && getenv("SIM_VALVE_DIES") == NULL) {
         lv_timer_create(valve_resync_timer_cb, 15000, NULL);
     }
-#endif
 }

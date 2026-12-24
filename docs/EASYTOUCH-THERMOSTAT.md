@@ -2,7 +2,7 @@
 
 > **How it works today (since 2026-12-18).** The **stool-room gateway** holds the one Bluetooth link,
 > with the same `components/easytouch` client described here. `hvac_panel`, which held it before, is
-> retired.
+> retired and its code removed (#124).
 >
 > - The gateway publishes each zone on the RV-C bus (`0FFC0`, `0FFC1`) and to wireless panels in signed
 >   messages. Wired panels send changes as `0FFCA`; see [RVC-CUSTOM-DGNS.md](RVC-CUSTOM-DGNS.md).
@@ -13,7 +13,7 @@
 > - To watch the link, use the gateway's log (`idf.py -C gateway -B gateway/build -p <port> monitor`).
 >
 > **§3 (the protocol) and §8a–§8c (captures from this thermostat) are current.** The rest is the record
-> of how it got here: §1–§7 and §9 are the first design, and §10 is the `hvac_panel` version.
+> of how it got here: §1–§7 and §9 are the first design, and §10 is the retired `hvac_panel` version, kept as history.
 
 Research and design record for controlling the coach's EasyTouch RV
 thermostat from the panels. Written 2026-09-06 from three independent

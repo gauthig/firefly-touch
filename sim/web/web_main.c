@@ -13,7 +13,6 @@
 #include "panel_config.h"
 #include "bridge_tx.h"
 #include "board.h"
-#include "espnow_link.h"
 #include "state_manager.h"
 #include "ui.h"
 
@@ -81,24 +80,10 @@ bool state_manager_bus_healthy(void)
     return true;
 }
 
-bool espnow_link_healthy(void)
-{
-    return true;
-}
-
 bool state_manager_get_tank(uint8_t instance, uint8_t *percent)
 {
     *percent = s_tank[instance].pct;
     return s_tank[instance].valid;
-}
-
-void state_manager_for_each_known(state_status_sink_t cb, void *ctx)
-{
-    for (unsigned i = 0; i < 256u; i++) {
-        if (s_light[i].known) {
-            cb((uint8_t)i, s_light[i].level, s_light[i].on, ctx);
-        }
-    }
 }
 
 void WEB(web_light)(int32_t instance, int32_t level, int32_t on)

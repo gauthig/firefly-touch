@@ -11,9 +11,7 @@
  */
 #pragma once
 
-/* Display labels for the battery bank's per-pack detail popup. The real
- * BLE links live on the basement proxy; a panel only ever labels rows with
- * these. */
+/* Display labels for the battery packs. */
 #define CONFIG_FIREFLY_BATTERY_1_MAC "AA:BB:CC:DD:EE:01"
 #define CONFIG_FIREFLY_BATTERY_2_MAC "AA:BB:CC:DD:EE:02"
 #define CONFIG_FIREFLY_BATTERY_3_MAC "AA:BB:CC:DD:EE:03"

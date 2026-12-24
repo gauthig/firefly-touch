@@ -1,5 +1,5 @@
 /*
- * firefly-gateway -- the stool-room RV-C gateway (epic #98, step 3a: issue #111).
+ * firefly-gateway -- the stool-room RV-C gateway (#98).
  *
  *   - BLE: the four real clients hold all six devices -- 3 JBD packs, the
  *     Hughes Power Watchdog and the Renogy solar controller as held links,
@@ -15,8 +15,8 @@
  *   - Dump valves (gw_valve.c): commands from CAN (0FFCE) to the valve node by
  *     signed radio, its positions back as 0FFCD.
  *
- * The basement proxy and hvac_panel must stay POWERED OFF: the Watchdog and
- * the packs accept one central at a time, and two thermostat pollers collide.
+ * The Watchdog, the packs and the thermostat accept one central at a time:
+ * nothing else may hold or poll them.
  */
 #include <inttypes.h>
 #include <stdio.h>
@@ -369,17 +369,10 @@ static volatile uint32_t s_hvac_cmds;
 
 /* ------------------------------------------------------------ ESP-NOW -- *
  *
- * #98 step 2c (issue #108): broadcast what the six links read, in the formats
- * the panels already decode -- the proxy's battery / shore / solar frames
- * (proxy/main/proxy_main.c) and hvac_panel's per-zone thermostat frames
- * (main/main.c hvac_pump_timer_cb). Same channel, same cadences, so the
- * panels show the gateway's data with no reflash of their own.
- *
- * The point of the step is the radio: does BLE stay healthy with WiFi
- * transmitting alongside? So everything here is counted, and an optional
- * synthetic load re-sends copies of the real frames at a fixed rate to
- * imitate the light-status traffic the gateway takes over in step 5.
- * Re-sending a real reading is harmless to a panel: it is just a fresh copy.
+ * Broadcasts what the six links read, for the wireless panels. Everything is
+ * counted, and an optional synthetic load re-sends copies of the real frames
+ * at a fixed rate, to test the radio with BLE and Wi-Fi together. A copy of a
+ * real reading is harmless to a panel.
  */
 #if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
 
@@ -388,7 +381,7 @@ static volatile uint32_t s_hvac_cmds;
 #define CONFIG_FIREFLY_GW_ESPNOW_STRESS_AFTER_S 0
 #endif
 
-/* Clamp to the wire's scaled integers -- copied from proxy_main.c. */
+/* Clamp to the wire's scaled integers. */
 static uint16_t scale_u16(float value, float scale)
 {
     const float v = value * scale;
@@ -568,9 +561,8 @@ static void broadcast_solar(void)
 #endif
 
 #if CONFIG_FIREFLY_EASYTOUCH_ENABLED
-/* One frame per present zone -- hvac_panel's hvac_pump_timer_cb, verbatim in
- * substance. Silent with no status, exactly like hvac_panel: a viewing panel
- * ages the zones out on silence. */
+/* One frame per present zone. Silent with no status: a panel ages the zones
+ * out on silence. */
 static void broadcast_hvac(void)
 {
     static easytouch_status_t st;   /* large: keep it off the task stack */
@@ -618,8 +610,8 @@ static void tank_cb(uint8_t instance, uint8_t percent, bool valid, void *ctx)
     tx(&msg);
 }
 
-/* Own task, not a timer callback: same reason as the proxy (float formatting
- * and real work do not belong on the shared Tmr Svc stack). */
+/* Own task, not a timer callback: float formatting
+ * and real work do not belong on the shared Tmr Svc stack. */
 #define TELEM_MS CONFIG_FIREFLY_TELEMETRY_INTERVAL_MS
 #define EVERY(ms) (((uint32_t)(ms) + TELEM_MS - 1u) / TELEM_MS)
 
@@ -726,14 +718,10 @@ static void stress_task(void *arg)
 #endif
 
 /* Before BLE: espnow_link brings WiFi up, and the coexistence manager prefers
- * WiFi to be running before Bluedroid starts (as on the proxy). */
+ * WiFi to be running before Bluedroid starts. */
 static void espnow_start(void)
 {
-#if CONFIG_FIREFLY_GW_LIGHTS_BRIDGE
-    const esp_err_t err = espnow_link_init(ESPNOW_ROLE_BRIDGE);
-#else
-    const esp_err_t err = espnow_link_init(ESPNOW_ROLE_TELEMETRY);
-#endif
+    const esp_err_t err = espnow_link_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "ESP-NOW: init failed (%s) -- continuing BLE + CAN only",
                  esp_err_to_name(err));
@@ -795,14 +783,13 @@ static void report_espnow(void)
 
     espnow_link_auth_stats_t as;
     espnow_link_get_auth_stats(&as);
-    ESP_LOGI(TAG, "ESP-NOW auth: %s%s | tx signed %" PRIu32 " failed %" PRIu32 " ctr %" PRIu32
+    ESP_LOGI(TAG, "ESP-NOW auth:%s | tx signed %" PRIu32 " failed %" PRIu32 " ctr %" PRIu32
                   " | rx ok %" PRIu32 " (hello %" PRIu32 ") bad-tag %" PRIu32 " replay %" PRIu32
-                  " unsynced %" PRIu32 " | legacy rx %" PRIu32 " dropped %" PRIu32
+                  " unsynced %" PRIu32
                   " | bridge cmds %" PRIu32 " status %" PRIu32 " hvac %" PRIu32,
-             as.signed_enabled ? "signed" : "UNSIGNED", as.test_key ? " (TEST KEY)" : "",
+             as.test_key ? " (TEST KEY)" : "",
              as.tx_signed, as.tx_failed, as.counter, as.rx_signed_ok, as.rx_hello, as.rx_bad_tag,
-             as.rx_replay, as.rx_unsynced, as.rx_legacy_ok, as.rx_legacy_dropped,
-             s_bridge_cmds, s_bridge_status, s_hvac_cmds);
+             as.rx_replay, as.rx_unsynced, s_bridge_cmds, s_bridge_status, s_hvac_cmds);
     prev = now;
     prev_ms = t;
 }
@@ -817,7 +804,7 @@ static void report_espnow(void)
  * a full resync every 30 s, since nothing on ESP-NOW is acknowledged -- goes
  * back out. Thermostat: a command from CAN (0FFCA) or from ESP-NOW becomes
  * one easytouch_change_t for the local client; the next status read is the
- * confirmation, as on hvac_panel.
+ * confirmation.
  */
 
 #if CONFIG_FIREFLY_GW_HVAC_CONTROL

@@ -64,7 +64,7 @@ static esp_ble_addr_type_t s_bda_type;
 
 /*
  * Optional MAC pin (CONFIG_FIREFLY_WD_MAC). Empty or all-zero = accept any
- * unit whose name matches, which is the proxy's behaviour. The pin is a
+ * unit whose name matches. The pin is a
  * filter on the scan, not a direct connect, so the address TYPE still comes
  * from the advertisement rather than having to be guessed.
  */

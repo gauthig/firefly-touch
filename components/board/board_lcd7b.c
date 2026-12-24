@@ -1,10 +1,9 @@
 /*
  * Waveshare ESP32-S3-Touch-LCD-7B (1024x600) bring-up.
  *
- * Near-copy of board_lcd7.c (the non-B 7") rather than a shared
- * implementation with per-board #ifdefs -- board_lcd7.c is flashed and
- * coach-verified, so keeping them separate means churn here can never
- * regress it. But the 7B differs by more than geometry (see board_lcd7b.h):
+ * Separate from board_4_3b.c rather than one file with #ifdefs, so work on
+ * one board cannot break the other. What to know about this one (see also
+ * board_lcd7b.h):
  *
  *   1. RGB porch/pulse block + 30 MHz pclk -- ESPHome's
  *      WAVESHARE-5-1024X600 timings, bench-verified on a real 7B by
@@ -13,7 +12,7 @@
  *   2. IO expander is Waveshare's register-addressed "IO_EXTENSION" at
  *      0x24, not a CH422G (`components/ws_io_expander`). I2C scan of the
  *      board: 0x24 + GT911@0x5D answer, the CH422G's 0x23/0x38 do not.
- *   3. EXIO6 = LCD_VDD_EN, an extra panel-supply enable the non-B lacks;
+ *   3. EXIO6 = LCD_VDD_EN, an extra panel-supply enable;
  *      HIGH before RGB init or the panel stays black. See board_display_init.
  *
  * MERGE POINT: the timing block and the EXIO sequencing below. Diff against
@@ -241,7 +240,7 @@ static esp_err_t lvgl_init(void)
              * board_4_3b.c, which rotates 90 deg to portrait).
              *
              * full_refresh + avoid_tearing (rgb_cfg below): the RGB buffer
-             * scheme, bench-fought 2026-09-05. board_lcd7.c's partial +
+             * scheme, bench-fought 2026-09-05. Partial buffers +
              * bounce blinked on the 1024x600 panel (RGB DMA ran dry between
              * partial flushes). avoid_tearing hands esp_lvgl_port the RGB
              * panel's two PSRAM framebuffers as LVGL's draw buffers and
@@ -331,7 +330,7 @@ lv_indev_t *board_get_touch_indev(void)
 
 esp_err_t board_backlight_set_percent(uint8_t percent)
 {
-    /* IO2 is a plain output bit, matching board_lcd7.c. The chip CAN do real
+    /* IO2 is used as a plain on/off bit. The chip CAN do real
      * PWM (ws_io_expander_set_backlight_pct); wiring that into the idle-dim
      * path is a future improvement, kept on/off here for parity.
      *

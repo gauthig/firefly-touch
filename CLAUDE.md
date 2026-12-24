@@ -13,12 +13,12 @@ Three ESP-IDF projects are in use:
 | **gateway** (stool room) | `gateway/` | ESP32-S3-RS485-CAN | CAN (`0x85`), all six BLE devices, ESP-NOW |
 | **valve node** (basement) | `valves/` | ESP32-S3-ETH-8DI-8RO | ESP-NOW only |
 
-**Retired, code kept as a fallback until #124:** `hvac_panel` (it held the thermostat link)
-and `proxy/` (the basement BLE proxy on a classic ESP32).
+**Retired in v2 and removed from the tree** (#124): `hvac_panel`, which held the thermostat
+link, and `proxy/`, the basement BLE proxy. Tag `v2.00` still has their code.
 
-**Open work is in the GitHub issues**, each with its plan: #98 (epic), #123 valve does not
-open, #124 step E, #125 light instances, #126 hardware test of v2, #127 publishing, #128 lost
-frames, #129 security, #109 cargo lights.
+**Open work is in the GitHub issues**, each with its plan: #123 valve did not open once,
+#125 light instances, #127 publishing, #128 lost frames, #129 library updates, #109 cargo
+lights, #136 turn the `main_cabinet` floor plans round.
 
 Panel boards are all ESP32-S3-WROOM-1 with 16 MB flash / 8 MB octal PSRAM, GT911 touch
 on I2C, an IO expander, TJA1051 CAN transceiver and 7-36 V input:
@@ -26,9 +26,7 @@ on I2C, an IO expander, TJA1051 CAN transceiver and 7-36 V input:
 - Waveshare **ESP32-S3-Touch-LCD-4.3B**: 4.3" 800x480, run rotated to portrait. (`board_4_3b`)
 - Waveshare **ESP32-S3-Touch-LCD-7B**: 7" 1024x600, landscape. `main_cabinet`.
   (`board_lcd7b`, `BOARD_LCD7B`; issue #66)
-- `board_lcd7` (the non-B 7" 800x480) is in the tree as an unused reference. The 7B has the
-  same CAN pins, touch and EXIO map, but a different geometry, pixel clock, porches **and IO
-  expander chip** (not a CH422G; see `components/ws_io_expander`).
+- The 7B's IO expander is **not** a CH422G (see `components/ws_io_expander`).
 
 ⚠️ **The 4.3B and 7-inch boards put CAN on different pins** (4.3B: GPIO15/16;
 7"/7B: GPIO20/19, where the 4.3B has RS485) and a mismatch fails *silently* —
@@ -109,7 +107,7 @@ update the version table. A flash nobody watched boot is not a flash that
 worked.
 
 ⚠️ **Credentials never enter a committed file.** Device MACs, the ESP-NOW
-network key, PMK/LMK, BLE peer addresses and the EasyTouch account password live only in
+network key, BLE peer addresses and the EasyTouch account password live only in
 the gitignored `DEVICES.local.md` and each project's own `sdkconfig` — see
 *Local machine setup* in the flashing guide. Committed docs name devices by
 role. Run `git grep -nEi "([0-9a-f]{2}:){5}[0-9a-f]{2}"` before a docs commit;
@@ -214,8 +212,7 @@ through the gateway as signed ESP-NOW frames.
   ESP-NOW frames (own SHA-256/HMAC, checked against the published vectors).
 - `components/board` — board bring-up: RGB timings, GT911, esp_lvgl_port
   glue, TWAI init. One component, one board compiled: `board_4_3b.c`,
-  `board_lcd7b.c` (the 7B, `BOARD=lcd7b`), or `board_lcd7.c` (the non-B 7",
-  no panel selects it now — retained as a reference), chosen by `BOARD`, all
+  or `board_lcd7b.c` (the 7B, `BOARD=lcd7b`), chosen by `BOARD`, all
   behind `include/board.h` so `main/` and `sim/` never name a board. RGB
   timing / pin values follow the vendor demos — **merge points are marked in
   each file; diff against the current Waveshare demo (or Espressif's
@@ -228,8 +225,8 @@ through the gateway as signed ESP-NOW frames.
   earlier attempt used two components that each registered empty unless
   selected; every `REQUIRES` silently became nothing and the build failed
   with "board.h: No such file" while the CMake looked correct.
-- `components/ch422g` — minimal CH422G IO-expander driver for the 4.3B and
-  the non-B 7" (`board_4_3b`, `board_lcd7`). Register-less: a data byte per
+- `components/ch422g` — minimal CH422G IO-expander driver for the 4.3B
+  (`board_4_3b`). Register-less: a data byte per
   fixed address, 0x24 (WR_SET) / 0x38 (WR_IO).
 - `components/ws_io_expander` — the 7B's IO expander (`board_lcd7b`). ⚠️
   **The 7B is NOT a CH422G** despite the vendor wiki's wording. It is
@@ -238,8 +235,9 @@ through the gateway as signed ESP-NOW frames.
   real backlight PWM the CH422G lacks. Confirmed by I2C scan of the board:
   0x24 + GT911@0x5D answer, 0x23/0x38 do not. Same EXIO pin map as the
   CH422G (IO1 TP_RST, IO2 backlight, IO3 LCD_RST, IO5 USB/CAN).
-- `components/ui_common` — theme (`ui_theme`), shared dimmer-button widget
-  (`ui_dimmer_button`), the readout widgets (tank/battery/shore/solar),
+- `components/ui_common` — theme (`ui_theme`), shared button widget
+  (`ui_dimmer_button`: lights, nav tiles, floor-plan fixtures), the tank gauge
+  (`ui_tank_wave`),
   panel-config types (`panel_def.h`), and `ui_metrics.h` — every pixel
   size / font, with a `UI_METRICS_LARGE` variant. Buttons show label text
   only (no icon glyph); background swaps dark blue -> light blue between
@@ -248,9 +246,8 @@ through the gateway as signed ESP-NOW frames.
   `components/ui_common/CMakeLists.txt` when `BOARD == lcd7b` (and by
   `sim/CMakeLists.txt` when `PANEL == main_cabinet`) — **not** a `PANEL_*`
   macro, because `ui_common/*` only ever include `panel_def.h`, never
-  `panel_config.h` or a panel header. The `#else` branch reproduces the old
-  literals verbatim, so every non-7B build is byte-identical.
-- `components/espnow_link` — ESP-NOW transport, signed and legacy (see *ESP-NOW* below).
+  `panel_config.h` or a panel header.
+- `components/espnow_link` — ESP-NOW transport, signed frames only (see *ESP-NOW* below).
   No dependency on `main/`; mirrors the command/status structs as its own.
 - `components/valve_control` — dump-valve relay logic for the `valves/` node.
   Same pure-C / ESP-client split as `rvc_protocol` and `jbd_bms`:
@@ -299,7 +296,7 @@ through the gateway as signed ESP-NOW frames.
   ⚠️ **The Watchdog's name test matches neighbours.** A neighbouring rig's
   Power Watchdog is heard from the stool room — more often than ours — so the
   gateway pins its unit with `CONFIG_FIREFLY_WD_MAC` (local sdkconfig only;
-  empty = the proxy's old any-name behaviour).
+  empty = accept any unit with the right name).
   **Gateway radio budget (#98 step 2c, coach-verified 2026-12-17):** one S3
   held all six links plus ESP-NOW broadcasts, including 20 frames/s of
   synthetic load, for an hour with 0 drops and 0 send failures. WiFi costs
@@ -329,12 +326,13 @@ through the gateway as signed ESP-NOW frames.
 gateway. Any other panel is wired to the bus. The headless nodes are not panels and have no
 `PANEL_INDEX`.
 
-**Signed frames, one network key** (`components/espnow_auth`, used by the gateway and
-`bedroom_remote`). Every frame is a broadcast with an HMAC-SHA256 tag over the sender's MAC, a
+**Signed frames, one network key** (`components/espnow_auth`, used by the gateway,
+`bedroom_remote` and the valve node). Every frame is a broadcast with an HMAC-SHA256 tag over the sender's MAC, a
 counter and the payload. Any sender with the key is accepted, so a new panel needs only the key;
-there is no pairing, no peer list and no station ID (that idea, #95, was replaced by this).
+there is no pairing, no peer list and no station ID.
 Frames are signed, **not encrypted**. Commands are accepted only from a sender heard in the last
-30 s, which stops replays; every node sends a HELLO every 10 s for that.
+30 s, which stops replays; every node sends a HELLO every 3 s for that. A node with
+no key neither sends nor listens.
 
 - `CONFIG_FIREFLY_ESPNOW_NET_KEY` is set only in local sdkconfigs. The committed
   `TEST-ONLY-…` default is public; CI fails on any other tracked value. Never print the key.
@@ -342,9 +340,7 @@ Frames are signed, **not encrypted**. Commands are accepted only from a sender h
   busy with BLE. Anything that must arrive has to be resent until confirmed (the thermostat
   does, every 5 s). A lost frame is not logged anywhere yet (#128).
 
-**Legacy frames** (unsigned, PMK/LMK, peer MACs) are used only by the retired `hvac_panel` and `proxy/`; the
-gateway has them switched off. Valve frames have no legacy form at all. Deleted in the #124 cleanup; don't
-build anything new on this path. `PANEL_IS_BRIDGE` has no user left either.
+The old unsigned frames (PMK/LMK, peer MACs) were removed in #124; nothing accepts them any more.
 
 ⚠️ **All nodes must share one channel** (`FIREFLY_ESPNOW_CHANNEL`, default 1). A mismatch is
 invisible, exactly like a wrong key.
@@ -487,23 +483,17 @@ Micro-Air EasyTouch RV (a **355**, 3 zones). **The gateway holds its one BLE lin
   `k_real_status_355` in the host test is the captured frame.
 - ⚠️ **BLE 4.2 host needed.** `ble_host`'s scan uses the legacy GAP API, which is not linked
   when `BT_BLE_50_FEATURES_SUPPORTED` is on ("undefined reference to
-  esp_ble_gap_set_scan_params"). Set in `gateway/sdkconfig.defaults` and
-  `panels/sdkconfig.hvac_panel.defaults`.
+  esp_ble_gap_set_scan_params"). Set in `gateway/sdkconfig.defaults`.
 - ⚠️ **LVGL task stack.** Deep screens overflow the default 8 KiB LVGL stack now and then; it
   looks like "the screen blinks and jumps to the first screen" (a watchdog reboot).
-  `components/board/CMakeLists.txt` gives 24 KiB to `bedroom_remote` and `hvac_panel` (PSRAM) and
+  `components/board/CMakeLists.txt` gives 24 KiB to `bedroom_remote` (PSRAM) and
   `main_cabinet` (internal, which renders faster). A new panel with a thermostat must be added
   there (#75 was this omission).
 - `CONFIG_FIREFLY_EASYTOUCH_PASSWORD` lives in `gateway/sdkconfig` only.
-- `hvac_panel` still carries the older widget (`ui_common/ui_thermostat.c`) and was the first to
-  run Bluedroid, Wi-Fi and LVGL together. Its RAM settings and their reasons are in
-  `panels/sdkconfig.hvac_panel.defaults`.
 
-## Shore power, solar and the retired proxy
+## Shore power and solar
 
-The gateway holds the Hughes Power Watchdog and Renogy solar links too. Their notes below apply
-to it. `proxy/` did this job before on a **classic ESP32** (`idf.py -C proxy … set-target
-esp32`); it is unplugged and goes away with #124. Each headless project lists shared components
+The gateway holds the Hughes Power Watchdog and Renogy solar links too. Each headless project lists shared components
 **individually** in `EXTRA_COMPONENT_DIRS`: pointing at `components/` would drag in LVGL.
 
 ### `components/hughes_watchdog` — Gen 1 Power Watchdog
@@ -777,7 +767,7 @@ mockup before a redesign is coded.
 - **Header, top right:** the fuller of grey and black with its percentage, orange from 80 %, red
   with a blinking dot from 89 %; an open valve takes its place. From 89 %, panels that show tanks
   don't dim.
-- **Backlight:** 120 s idle dims to 20 % (a tap still works); 300 s turns it off, and the first
+- **Backlight:** 120 s idle dims to 50 % (a tap still works); 300 s turns it off, and the first
   touch only wakes it. After that the panel is back on `PANEL_DEFAULT_SCREEN`. Not yet confirmed
   on the 7B, where the backlight line also controls the panel's DISP pin (#126).
 - **Lights tab** (`PANEL_HAS_LIGHT_SWEEP`): counts every inside light. Off/on goes out one
@@ -971,20 +961,19 @@ disagreement. Their advice is not approval: nothing changes until the owner says
 - **Fast lane, always runs** (~20 s total): `lint` (ruff + cppcheck over
   **every** component), `panels` (`check_panels.py`, and it emits the build
   matrix), `host-tests` (15 pure-C suites under `-Werror`), and `secrets`.
-- **Heavy lane, ~3–5 min per job**: the four panel builds, `gateway`, `proxy`
+- **Heavy lane, ~3–5 min per job**: the three panel builds, `gateway`
   and `valves`. Gated on the `changes` job, which skips them for a push that is
   **docs-only** (`*.md` / `docs/`) or a **merge commit** (its PR already
   built that tree). A **direct** push to `main` still builds — the workflow
   allows small corrections without a PR, and those have never been built.
 
 **Why the builds are not redundant with your local ones**, before anyone
-proposes deleting them: CI builds from a **fresh sdkconfig**, builds **all
-four** panels, and builds **all four** projects. Local builds use each
+proposes deleting them: CI builds from a **fresh sdkconfig**, builds **all three**
+panels and **both** headless projects. Local builds use each
 panel's hand-edited `build_<panel>/sdkconfig` (with the real secrets) and
-usually only the panel about to be flashed. Of the real CI failures to date,
-one was the `hvac_panel` BLE-4.2 link error — invisible locally *because*
-the local sdkconfig already had the fix — and one was a `proxy` break on a
-different chip. Neither was reachable from a bench build.
+usually only the panel about to be flashed. A real CI failure once was a BLE-4.2
+link error that was invisible locally *because* the local sdkconfig already had
+the fix.
 
 ⚠️ **A green run on a docs-only push did NOT build the firmware.** Check
 which jobs actually ran before treating green as "the code still compiles".
@@ -992,21 +981,13 @@ The `changes` job fails safe — a tag, a workflow edit, or an unusable diff
 base all build everything — so the risk is misreading the result, not
 missing a build.
 
-⚠️ **`secrets` prevents the next leak; it does not undo the current one.**
-The ESP-NOW PMK/LMK in use are committed Kconfig defaults in this **public**
-repo (`firefly-pmk-0001` / `firefly-lmk-0001`), and are allow-listed in that
-job so it reports new problems rather than failing red on a known one. See
-**issue #86** — resolving it means new keys plus a coordinated reflash of
-every node, because the PMK is network-wide and a partly-reflashed fleet has
-silently broken links.
-
 Adding a component means adding it to the cppcheck list; adding a panel needs
 no workflow change (the matrix comes from the registry).
 
 ## Repo hygiene — what belongs in git
 
 Three separate ESP-IDF projects live beside the panel app and follow the same
-rules: `gateway/`, `valves/` and the retired `proxy/`.
+rules: `gateway/` and `valves/`.
 
 Committed: C/H sources, `CMakeLists.txt`, `idf_component.yml`,
 `dependencies.lock` (pins component versions — do **not** delete it),
@@ -1064,7 +1045,7 @@ Hard-won during setup — check here before re-debugging:
   LVGL's renderer spins on the failed allocation. `main_cabinet`'s four
   screens needed 78 KB to build the UI and peaked at 88 KB rendering — it
   booted anyway (much of the cost is lazy, incurred as each screen is first
-  drawn) and then wedged after ~7 nav-rail taps.
+  drawn) and then wedged after ~7 screen changes.
   **It presented as three unrelated faults**: `esp_lvgl_port` holds its lock
   across all of `lv_timer_handler()`, so the stuck renderer also blocked the
   ESP-NOW rx task and blanked the battery/shore readouts, while the task
@@ -1136,7 +1117,7 @@ hides. Several things bit, in order:
   ESPHome's WAVESHARE-5-1024X600: hsync pw/bp/fp = 30/145/170, vsync
   2/23/12, pclk inverted.
 - ⚠️ **RGB buffer mode + pixel clock took real bench iteration.** Every
-  scheme from `board_lcd7.c` (partial + bounce) up through `avoid_tearing` +
+  scheme from partial + bounce up through `avoid_tearing` +
   `direct_mode` flickered on the 1024x600 panel — `direct_mode` kept static
   content solid but every widget that redrew (1 Hz readouts, the tank-wave
   animation) blinked, because the two alternating buffers briefly disagree
@@ -1194,13 +1175,11 @@ Hard-won during battery-status BLE bring-up (2026-08-19/20). These apply to whic
 runs the BLE clients, today the gateway:
 
 - **Regenerating `sdkconfig` wipes anything not in `sdkconfig.defaults`,
-  including per-panel secrets like the ESP-NOW peer MAC/PMK/LMK.** Deleting
+  including per-panel secrets like the network key.** Deleting
   the root `sdkconfig` (or a per-panel `build_<panel>/sdkconfig`) to pick up
   a `sdkconfig.defaults` change — done here to switch the BLE host stack —
-  silently reset `FIREFLY_ESPNOW_PEER_MAC` back to the placeholder on
-  `bedroom_remote`, breaking the already-working ESP-NOW link to
-  `mid_coach` with no error on either side (a wrong/placeholder peer MAC
-  just means the other board never receives anything). If you must
+  silently reset a radio setting on `bedroom_remote` and broke its
+  link with no error on either side. If you must
   regenerate a panel's sdkconfig, re-apply every real MAC/key by hand
   afterward (`idf.py -p COMx read-mac` to recover a board's own address if
   it isn't recorded anywhere) — don't assume Kconfig values survive.

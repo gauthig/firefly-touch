@@ -5,7 +5,38 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
-All five devices run this on the coach and were confirmed there by 2026-12-20. Not merged yet.
+### Removed (cleanup, #124)
+
+New builds for the four devices below, merged before a hardware check and flashed later (owner's decision
+2026-12-23). Only `main_cabinet` looks different: its light screens are turned (#136). The valve node
+keeps its 2026-12-20 build: only code it never used was removed.
+
+| Device | Version |
+|---|---|
+| `mid_coach` | v2.08 |
+| `bedroom_remote` | v2.06 |
+| `main_cabinet` | v2.06 |
+| Gateway | v2.06 |
+
+- **The old unsigned radio frames** and their settings (PMK, LMK, partner addresses). Every radio message is
+  signed now (#86, #95).
+- **The retired `hvac_panel` and basement proxy** (`proxy/`), the unused 7-inch board (`board_lcd7`), and the
+  screen code only they used: the side menu, button grid, second button screen and the old battery, shore,
+  solar and thermostat widgets. Tag `v2.00` still has all of it.
+
+### Changed
+
+- **`main_cabinet` light screens turned half round** (#136). The panel is above the door on the passenger side, so
+  the front is now on the left and the passenger side at the top, the way the coach lies in front of you. Only
+  positions moved; every light switches the same fixtures as before.
+
+### Fixed in the docs
+
+- The valve wiring drawing had the digital-input terminals in reverse order. `COM` is at the USB end.
+
+## Confirmed on the coach, 2026-12-20 (PR 138)
+
+All five devices ran this on the coach and were confirmed there by 2026-12-20.
 
 | Device | Version |
 |---|---|

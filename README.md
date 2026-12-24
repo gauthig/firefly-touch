@@ -54,8 +54,7 @@ code against a pretend coach.
 | Dump-valve node | Waveshare ESP32-S3-ETH-8DI-8RO | ESP-NOW |
 
 An earlier version used a fourth panel (`hvac_panel`) and a Bluetooth proxy in the
-basement (`proxy/`). The gateway replaced both. Their code stays until the last step
-of the changeover is done.
+basement (`proxy/`). The gateway replaced both; their code is in tag `v2.00`.
 
 ⚠️ **The 4.3B and 7-inch boards put CAN on different pins**, and a build for the wrong
 board fails without an error. `BOARD` therefore follows from `PANEL` in the root
@@ -73,9 +72,8 @@ wiring: **[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md)**
 | Gateway: six Bluetooth links, custom messages on CAN, signed radio, light and thermostat control | Confirmed on the coach, 2026-12-18 |
 | Panels reading from the gateway instead of the old proxy | Confirmed on the coach, 2026-12-18 |
 | Floor-plan lights and home dashboard on `main_cabinet` | Confirmed on the coach, 2026-12-18 |
-| **New v2 screens** on all three panels | ⚠️ Checked in the simulator only, **not yet run on the hardware** ([#126](https://github.com/gauthig/firefly-touch/issues/126)) |
-| Dump valves | Worked from `mid_coach` 2026-10-16, over its own radio link. A failure to **open** was seen 2026-12-13 and is not explained yet ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
-| Dump valves through the gateway, from both wired panels | ✅ Confirmed on the coach 2026-12-20 ([#124](https://github.com/gauthig/firefly-touch/issues/124)) |
+| New v2 screens on all three panels | ✅ Confirmed on the coach 2026-12-19 ([#126](https://github.com/gauthig/firefly-touch/issues/126)) |
+| Dump valves through the gateway, from both wired panels | ✅ Confirmed on the coach 2026-12-20 ([#124](https://github.com/gauthig/firefly-touch/issues/124)). A failure to open seen once on 2026-12-13 was never explained ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
 
 All open work is in the [issue list](https://github.com/gauthig/firefly-touch/issues).
 
@@ -100,7 +98,6 @@ firefly-touch/
 │   └── TEMPLATE.h         #   copy this to add a panel
 ├── gateway/               # stool-room gateway: its own ESP-IDF project
 ├── valves/                # dump-valve node: its own ESP-IDF project
-├── proxy/                 # retired basement Bluetooth proxy
 ├── components/
 │   ├── rvc_protocol/      # RV-C messages                         ┐
 │   ├── firefly_dgn/       # our own messages, 0FFC0-0FFCF         │
