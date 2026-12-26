@@ -89,7 +89,7 @@ way. The factory switches work whatever happens to the gateway or the radio.
 
 | Device | Hardware | Role | Talks |
 |---|---|---|---|
-| **`gateway`** | Waveshare ESP32-S3-RS485-CAN, external antenna | Headless, in the stool room. Holds all six Bluetooth links, publishes them as custom DGNs, passes lights and thermostat commands for the wireless panel, and valve commands from the wired ones. Own project: `gateway/`. | RV-C CAN, BLE (6 links), ESP-NOW |
+| **`gateway`** | Waveshare ESP32-S3-RS485-CAN, external antenna | Headless, in the stool room. Holds all six Bluetooth links, publishes them as custom DGNs, passes lights and thermostat commands for the wireless panel, and valve commands from the wired ones. Turns the cargo-bay lights off after 4 hours on (#109). Own project: `gateway/`. | RV-C CAN, BLE (6 links), ESP-NOW |
 | **`mid_coach`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, tanks with dump valves, power. | RV-C CAN only |
 | **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard, floor-plan lights, outside lights, climate, power, solar, tanks. | RV-C CAN only |
 | **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, climate, power. No CAN wiring. | ESP-NOW (signed) |

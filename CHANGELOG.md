@@ -5,6 +5,12 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The cargo-bay lights turn themselves off after 4 hours** (gateway v2.07, #109). The gateway counts from the G6's
+  own status, so lights switched on at the wall or from the Firefly app are covered too. The limit and the instance
+  (43, still to be confirmed on the bus, #125) are gateway settings; 0 minutes turns it off.
+
 ### Removed (cleanup, #124)
 
 New builds for the four devices below, merged before a hardware check and flashed later (owner's decision

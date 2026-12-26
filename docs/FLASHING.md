@@ -70,7 +70,7 @@ machine setup* below.
 | `mid_coach` ("MID COACH") | 4.3B | **v2.07** (2026-12-19) | **v2.08** | Optional: retired code removed, no change in behaviour |
 | `bedroom_remote` ("BEDROOM") | 4.3B | **v2.05** (2026-12-19) | **v2.06** | Optional: retired code removed, no change in behaviour. Needs the coach's network key in its sdkconfig |
 | `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.06** (2026-12-24) | **v2.06** | ✅ Confirmed on the coach: turned light screens (#136) match the room, clean boot, no CAN errors. Flash through the **UART** port |
-| Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.06** | Optional: retired code removed, no change in behaviour. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
+| Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.07** | Due: cargo lights turn off after 4 h (#109); also the #139 cleanup. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
 | Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | ✅ Current: the #124 cleanup changes nothing it does, so no reflash is needed. The 2026-12-20 build was confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
 
 ## Local machine setup

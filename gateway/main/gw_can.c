@@ -308,6 +308,16 @@ bool gw_can_g6_alive(void)
     return s_g6_heard && now_ms() - s_g6_ms < G6_STALE_MS;
 }
 
+bool gw_can_get_dimmer(uint8_t instance, bool *on)
+{
+    const dimmer_state_t d = s_dimmers[instance];
+    if (!d.known || !gw_can_g6_alive()) {
+        return false;
+    }
+    *on = d.on;
+    return true;
+}
+
 void gw_can_for_each_status(gw_can_status_cb_t cb, void *ctx)
 {
     /* With the G6 silent these are memories, not states: say nothing, and the

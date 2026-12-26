@@ -135,7 +135,7 @@ jobs:
             components/renogy_solar components/ws_io_expander \
             components/bus_survey components/firefly_dgn \
             components/espnow_auth components/can_recovery \
-            components/valve_relay
+            components/valve_relay components/light_timer
 
   # The coach's real hardware identity -- device MACs, the ESP-NOW network
   # key, BLE peer addresses, the EasyTouch account password -- lives only in
@@ -292,6 +292,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../include ../valve_relay.c test_valve_relay.c -o test_valve_relay
           ./test_valve_relay
+      - name: Compile and run light_timer tests
+        working-directory: components/light_timer/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../include ../light_timer.c test_light_timer.c -o test_light_timer
+          ./test_light_timer
       - name: Compile and run can_recovery tests
         working-directory: components/can_recovery/host_test
         run: |
