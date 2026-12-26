@@ -135,7 +135,7 @@ jobs:
             components/renogy_solar components/ws_io_expander \
             components/bus_survey components/firefly_dgn \
             components/espnow_auth components/can_recovery \
-            components/valve_relay
+            components/valve_relay components/fw_update
 
   # The coach's real hardware identity -- device MACs, the ESP-NOW network
   # key, BLE peer addresses, the EasyTouch account password -- lives only in
@@ -292,6 +292,11 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../include ../valve_relay.c test_valve_relay.c -o test_valve_relay
           ./test_valve_relay
+      - name: Compile and run fw_update tests
+        working-directory: components/fw_update/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../include -I../../espnow_auth/include ../../espnow_auth/espnow_auth_hmac.c ../fw_update.c test_fw_update.c -o test_fw_update
+          ./test_fw_update
       - name: Compile and run can_recovery tests
         working-directory: components/can_recovery/host_test
         run: |

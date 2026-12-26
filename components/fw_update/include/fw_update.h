@@ -1,0 +1,176 @@
+/*
+ * fw_update -- the rules for updating firmware without a cable (#140). Pure C,
+ * no ESP dependencies, host-tested; the services hub, the laptop tool's format
+ * and every receiving device share it.
+ *
+ *   manifest  64 bytes describing one image: which device, which version, its
+ *             size and SHA-256, a counter, signed with the network key. A device
+ *             installs nothing whose manifest does not verify.
+ *   check     whether this device should take a manifest at all.
+ *   rx / tx   moving the image in FW_CHUNK_LEN pieces over a radio that loses
+ *             frames: the sender keeps FW_TX_WINDOW chunks in flight, the
+ *             receiver takes them strictly in order (flash is written that way)
+ *             and acknowledges the next offset it wants. Lost or duplicated
+ *             frames cost a resend, never a wrong byte.
+ *   window    when the hub's update network is on.
+ *
+ * Times are uint32_t milliseconds compared by subtraction, so they survive the
+ * 49.7-day wrap (#131).
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "espnow_auth_hmac.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ------------------------------------------------------------ manifest -- */
+
+#define FW_MANIFEST_LEN     64u
+#define FW_MANIFEST_TAG_LEN 16u
+#define FW_FLAG_ALLOW_DOWNGRADE 0x01u
+
+/* Which device an image is for. Never renumber: they are on the wire. */
+typedef enum {
+    FW_ROLE_NONE           = 0,
+    FW_ROLE_GATEWAY        = 1,
+    FW_ROLE_VALVES         = 2,
+    FW_ROLE_MID_COACH      = 3,
+    FW_ROLE_BEDROOM_REMOTE = 4,
+    FW_ROLE_MAIN_CABINET   = 5,
+    FW_ROLE_HUB            = 6,
+} fw_role_t;
+
+typedef struct {
+    uint8_t  role;
+    uint8_t  ver_major;
+    uint8_t  ver_minor;
+    uint8_t  flags;
+    uint32_t size;          /* image bytes */
+    uint32_t counter;       /* must rise from one install to the next (Unix seconds) */
+    uint8_t  sha256[ESPNOW_SHA256_LEN];
+} fw_manifest_t;
+
+/* Writes the 64-byte signed manifest. */
+void fw_manifest_seal(const uint8_t key[32], const fw_manifest_t *m,
+                      uint8_t out[FW_MANIFEST_LEN]);
+
+/* True only for exactly FW_MANIFEST_LEN bytes with the right marker and a tag
+ * that verifies under key. *m is filled only on success. */
+bool fw_manifest_open(const uint8_t key[32], const uint8_t *buf, uint32_t len,
+                      fw_manifest_t *m);
+
+/* --------------------------------------------------------------- check -- */
+
+typedef struct {
+    uint8_t  role;
+    uint8_t  ver_major;
+    uint8_t  ver_minor;
+    uint32_t slot_size;     /* bytes in the spare app partition */
+    uint32_t last_counter;  /* from the last install, kept in NVS */
+} fw_device_t;
+
+typedef enum {
+    FW_CHECK_OK = 0,
+    FW_CHECK_WRONG_ROLE,
+    FW_CHECK_BAD_SIZE,      /* zero, or larger than the spare slot */
+    FW_CHECK_DOWNGRADE,     /* not newer, and the downgrade flag is not set */
+    FW_CHECK_REPLAY,        /* counter not above the last install's */
+} fw_check_t;
+
+fw_check_t fw_update_check(const fw_manifest_t *m, const fw_device_t *me);
+
+/* ------------------------------------------------------------ transfer -- */
+
+#define FW_CHUNK_LEN      192u     /* fits one signed ESP-NOW frame with its offset */
+#define FW_TX_WINDOW      4u       /* chunks in flight */
+#define FW_TX_RESEND_MS   60u      /* no progress for this long: go back and resend */
+#define FW_TX_MAX_RESENDS 50u      /* go-backs in a row without progress: give up (~3 s) */
+#define FW_RX_IDLE_MS     10000u   /* receiver abandons a transfer silent this long */
+
+/* Length of the chunk at offset (the last one may be short), 0 past the end. */
+uint32_t fw_chunk_len(uint32_t size, uint32_t offset);
+
+typedef struct {
+    bool     active;
+    uint32_t size;
+    uint32_t next;                  /* next offset wanted = bytes written */
+    uint32_t last_ms;
+    uint8_t  want[ESPNOW_SHA256_LEN];
+    espnow_sha256_t sha;
+} fw_rx_t;
+
+typedef enum {
+    FW_RX_WRITE = 0,   /* in order: write it at offset, then acknowledge */
+    FW_RX_DUPLICATE,   /* already have it: acknowledge again, write nothing */
+    FW_RX_AHEAD,       /* a gap before it: acknowledge (asks for the gap), write nothing */
+    FW_RX_BAD,         /* not part of this transfer: ignore */
+} fw_rx_result_t;
+
+typedef enum {
+    FW_RX_INCOMPLETE = 0,
+    FW_RX_IMAGE_OK,
+    FW_RX_IMAGE_BAD,   /* every byte arrived but the SHA-256 does not match */
+} fw_rx_finish_t;
+
+void fw_rx_begin(fw_rx_t *rx, const fw_manifest_t *m, uint32_t now_ms);
+fw_rx_result_t fw_rx_chunk(fw_rx_t *rx, uint32_t offset, const uint8_t *data,
+                           uint32_t len, uint32_t now_ms);
+/* The offset to acknowledge. */
+uint32_t fw_rx_ack(const fw_rx_t *rx);
+/* Ends the transfer once complete; then the caller may switch slots on IMAGE_OK. */
+fw_rx_finish_t fw_rx_finish(fw_rx_t *rx);
+bool fw_rx_timed_out(const fw_rx_t *rx, uint32_t now_ms);
+void fw_rx_abort(fw_rx_t *rx);
+
+typedef enum {
+    FW_TX_SENDING = 0,
+    FW_TX_DONE,
+    FW_TX_FAILED,
+    FW_TX_IDLE,
+} fw_tx_state_t;
+
+typedef struct {
+    fw_tx_state_t state;
+    uint32_t size;
+    uint32_t acked;       /* receiver has everything below this */
+    uint32_t sent;        /* next offset to send */
+    uint32_t last_ms;     /* last progress or go-back */
+    uint32_t resends;     /* go-backs since the last progress */
+} fw_tx_t;
+
+void fw_tx_begin(fw_tx_t *tx, uint32_t size, uint32_t now_ms);
+/* Call often (every few ms). True with the next chunk to send now. */
+bool fw_tx_poll(fw_tx_t *tx, uint32_t now_ms, uint32_t *offset, uint32_t *len);
+/* An acknowledgement from the receiver. */
+void fw_tx_ack(fw_tx_t *tx, uint32_t next, uint32_t now_ms);
+
+/* -------------------------------------------------------------- window -- */
+
+#define FW_WINDOW_MAX_MS  (60u * 60u * 1000u)   /* on for at most an hour... */
+#define FW_WINDOW_IDLE_MS (15u * 60u * 1000u)   /* ...or 15 min after the last upload */
+
+typedef struct {
+    bool     on;
+    bool     busy;          /* an upload is running: never cut it off */
+    bool     uploaded;
+    uint32_t on_ms;
+    uint32_t last_upload_ms;
+} fw_window_t;
+
+/* The panel's hold or the hub's button: on if off, off if on. */
+void fw_window_toggle(fw_window_t *w, uint32_t now_ms);
+/* An upload started (busy = true) or ended (busy = false). */
+void fw_window_upload(fw_window_t *w, bool busy, uint32_t now_ms);
+/* Also turns the window off once a limit has passed. */
+bool fw_window_is_open(fw_window_t *w, uint32_t now_ms);
+/* Whole minutes left, rounded up, for the panel header; 0 when off. */
+uint32_t fw_window_minutes_left(fw_window_t *w, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif
