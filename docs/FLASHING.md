@@ -73,6 +73,7 @@ machine setup* below.
 | Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.06** | Optional: retired code removed, no change in behaviour. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
 | Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | ✅ Current: the #124 cleanup changes nothing it does, so no reflash is needed. The 2026-12-20 build was confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
 
+| Services hub (#140, in development) | S3-RS485-CAN | **v2.01** (2026-12-27, bench) | *not on `main` yet* | First flash, step 2 build: clean boot, update network off, radio up on channel 1, hearing the coach's signed frames (about 3 a second, 0 send failures); internal heap 210 KB free (minimum 178 KB), PSRAM 8.1 MB. Over-the-air self-update not yet tried. Native USB; hold the board's BOOT button 2 s for the update network |
 ## Local machine setup
 
 ⚠️ **Real MAC addresses, ESP-NOW keys and account passwords are never
