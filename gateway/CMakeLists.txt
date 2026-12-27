@@ -25,6 +25,8 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_auth"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_link"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/firefly_dgn"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/fw_receiver"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/fw_update"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/hughes_watchdog"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/jbd_bms"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/light_timer"

@@ -215,7 +215,13 @@ through the gateway as signed ESP-NOW frames.
   device's accept check, the in-order piece transfer over a lossy radio, the frame layouts, and the
   hub's update-network window. `tools/remote_flash.py` signs the same manifest; a host test pins the
   two together byte for byte. Update frames are ESP-NOW types 10–13, received only where
-  `CONFIG_FIREFLY_ESPNOW_FW_FRAMES` is on (the hub today), so other nodes keep small radio buffers.
+  `CONFIG_FIREFLY_ESPNOW_FW_FRAMES` is on (hub, gateway, `bedroom_remote`), so other nodes keep small radio buffers.
+- `components/fw_receiver` — the device side (#140 step 3): takes an offer from the hub, writes the
+  pieces to the spare slot on its own task, checks the SHA-256, switches slots and restarts. The new
+  image calls `fw_receiver_confirm()` once it has run 30 s (gateway: radio and CAN up); a reset first
+  rolls it back (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). Either way it reports to the hub. Builds to
+  stubs without `FW_FRAMES`. ⚠️ Gateway and panels now use the two-slot `partitions.csv` (app at
+  0x20000): the first flash onto it must be by USB, and `nvs` stays at 0x9000.
 - `components/valve_relay` — pure C rules for getting a valve command over a lossy radio (see *Dump-valve node*).
 - `components/light_timer` — pure C rule for turning off a light left on too long. The gateway's `gw_cargo.c`
   feeds it the cargo lights' status (#109): counted from the G6's status frames, OFF after

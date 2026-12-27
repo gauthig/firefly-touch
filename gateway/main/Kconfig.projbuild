@@ -232,6 +232,15 @@ menu "Firefly gateway"
                 generator. Every node of one coach must carry the same key.
                 CI fails if a tracked file sets anything but this default.
 
+        config FIREFLY_ESPNOW_FW_FRAMES
+            bool "Take remote firmware updates from the services hub (#140)"
+            default y
+            depends on FIREFLY_GW_ESPNOW_ENABLED
+            help
+                Larger radio buffers for the update pieces, and
+                components/fw_receiver. Needs the two-slot partition table and
+                CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE.
+
         config FIREFLY_TELEMETRY_INTERVAL_MS
             int "Shore-power / tank broadcast interval (ms)"
             default 5000

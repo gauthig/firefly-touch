@@ -7,3 +7,10 @@
 
 # #122: the battery percentage on the POWER screen.
 CONFIG_LV_FONT_MONTSERRAT_48=y
+
+# #140: remote updates through the services hub. A new image that does not
+# confirm itself is rolled back; the update pieces make the signed frames
+# bigger, and the HELLO timer builds one on its stack.
+CONFIG_FIREFLY_ESPNOW_FW_FRAMES=y
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=3072

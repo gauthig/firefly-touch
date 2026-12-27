@@ -44,6 +44,8 @@
 #include "gw_publish.h"
 #include "gw_valve.h"
 #include "espnow_link.h"
+#include "fw_receiver.h"
+#include "fw_update.h"
 #include "hughes_wd_client.h"
 #include "jbd_bms_client.h"
 #include "renogy_solar_client.h"
@@ -921,7 +923,8 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    if (gw_can_start() != ESP_OK) {
+    const bool can_ok = gw_can_start() == ESP_OK;
+    if (!can_ok) {
         ESP_LOGE(TAG, "CAN failed to start -- continuing without it");
     }
 #if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
@@ -937,8 +940,24 @@ void app_main(void)
 #endif
     gw_cargo_start();
 
+    /* Remote updates through the services hub (#140). */
+    bool fw_on = false;
+    if (s_espnow_up) {
+        const fw_receiver_cfg_t fw = {
+            .role = FW_ROLE_GATEWAY, .ver_major = GW_FW_MAJOR, .ver_minor = GW_FW_MINOR,
+        };
+        fw_on = fw_receiver_start(&fw) == ESP_OK;
+    }
+    bool confirmed = false;
+
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(REPORT_MS));
+        if (!confirmed) {
+            /* A first report period without a crash, with the radio and the bus
+             * up: a new image keeps itself; otherwise it rolls back. */
+            confirmed = true;
+            fw_receiver_confirm(s_espnow_up && can_ok);
+        }
         ESP_LOGI(TAG, "---- report @ %" PRIu32 " s | heap internal %u B (min %u), PSRAM %u B ----",
                  now_ms() / 1000u, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
@@ -950,6 +969,11 @@ void app_main(void)
 #endif
         gw_can_report();
         gw_cargo_report();
+        if (fw_on) {
+            char line[96];
+            fw_receiver_describe(line, sizeof(line));
+            ESP_LOGI(TAG, "%s", line);
+        }
 #if CONFIG_FIREFLY_GW_CAN_PUBLISH
         gw_publish_report();
 #endif

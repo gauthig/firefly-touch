@@ -1,5 +1,11 @@
+# firefly-gateway partition table — 16 MB flash, two app slots for remote
+# updates (#140, step 3). Same layout as hub/partitions.csv: nvs stays at 0x9000,
+# so the radio counter, the valve node's "known" flag and Bluedroid's bonds
+# survive the change. The first flash onto this layout must be by USB.
+#
 # Name,   Type, SubType, Offset,   Size
-# 16 MB flash; the app gets 4 MB (a Bluedroid + WiFi build is ~1.3 MB).
 nvs,      data, nvs,     0x9000,   0x6000
-phy_init, data, phy,     0xf000,   0x1000
-factory,  app,  factory, 0x10000,  0x400000
+otadata,  data, ota,     0xF000,   0x2000
+phy_init, data, phy,     0x11000,  0x1000
+ota_0,    app,  ota_0,   0x20000,  0x400000
+ota_1,    app,  ota_1,   0x420000, 0x400000

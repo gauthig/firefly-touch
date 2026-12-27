@@ -81,6 +81,15 @@ menu "Firefly Touch Panel"
 
     menu "ESP-NOW (wireless panels only)"
 
+        config FIREFLY_ESPNOW_FW_FRAMES
+            bool "Take remote firmware updates from the services hub (#140)"
+            default n
+            help
+                Wireless panels only (set in panels/sdkconfig.<panel>.defaults).
+                Larger radio buffers for the update pieces, and
+                components/fw_receiver. Needs the two-slot partition table and
+                CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE.
+
         config FIREFLY_ESPNOW_CHANNEL
             int "ESP-NOW WiFi channel"
             default 1
