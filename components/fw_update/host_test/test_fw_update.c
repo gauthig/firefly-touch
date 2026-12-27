@@ -1,4 +1,5 @@
 #include "fw_update.h"
+#include "espnow_auth.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -42,6 +43,30 @@ static void test_manifest(void)
     assert(!fw_manifest_open(other, buf, sizeof(buf), &got));
     assert(!fw_manifest_open(KEY, buf, sizeof(buf) - 1u, &got));
     assert(!fw_manifest_open(KEY, NULL, sizeof(buf), &got));
+}
+
+/* The same manifest signed by tools/remote_flash.py (its manifest() with this
+ * key and image). If this fails, the laptop tool and the devices disagree and
+ * every remote update would be refused. */
+static void test_manifest_matches_laptop_tool(void)
+{
+    static const char k_tool_hex[] =
+        "46574d3101020800e8030000804d2b6b04a2a26617da9ddbb0b64cec2b6079d2"
+        "cd760cf70691de063552c06ea8d153e248169e520590f19e4d8a046f7a0cbf94";
+    uint8_t img[1000];
+    for (unsigned i = 0; i < sizeof(img); i++) {
+        img[i] = (uint8_t)(i * 31u + (i >> 8));
+    }
+    fw_manifest_t m = { .role = FW_ROLE_GATEWAY, .ver_major = 2, .ver_minor = 8, .flags = 0,
+                        .size = sizeof(img), .counter = 1798000000u };
+    espnow_sha256(img, sizeof(img), m.sha256);
+    uint8_t buf[FW_MANIFEST_LEN];
+    fw_manifest_seal(KEY, &m, buf);
+    for (unsigned i = 0; i < FW_MANIFEST_LEN; i++) {
+        unsigned v;
+        sscanf(&k_tool_hex[2u * i], "%2x", &v);
+        assert(buf[i] == (uint8_t)v);
+    }
 }
 
 /* --------------------------------------------------------------- check -- */
@@ -294,9 +319,51 @@ static void test_window(void)
     assert(fw_window_is_open(&w, t0 + 61u * MIN));
 }
 
+/* ---------------------------------------------------------------- wire -- */
+
+static void test_wire(void)
+{
+    uint8_t data[FW_CHUNK_LEN];
+    for (unsigned i = 0; i < sizeof(data); i++) {
+        data[i] = (uint8_t)(255u - i);
+    }
+    uint8_t buf[FW_CHUNK_MAX_LEN];
+    const uint32_t n = fw_wire_chunk(FW_ROLE_VALVES, 0x01020304u, 0x00AABB00u, data, FW_CHUNK_LEN, buf);
+    assert(n == FW_CHUNK_MAX_LEN && n + 14u <= 250u);     /* + signed-frame overhead */
+    assert(n <= ESPNOW_AUTH_MAX_PAYLOAD);
+    assert(buf[1] == 0x04 && buf[4] == 0x01);             /* little-endian */
+    fw_chunk_t c;
+    assert(fw_wire_read_chunk(buf, n, &c));
+    assert(c.role == FW_ROLE_VALVES && c.xfer == 0x01020304u && c.offset == 0x00AABB00u);
+    assert(c.len == FW_CHUNK_LEN && memcmp(c.data, data, FW_CHUNK_LEN) == 0);
+    assert(!fw_wire_read_chunk(buf, FW_CHUNK_HDR_LEN, &c));       /* no data */
+    assert(!fw_wire_read_chunk(buf, n + 1u, &c));
+    assert(fw_wire_chunk(1, 0, 0, data, FW_CHUNK_LEN + 1u, buf) == 0u);
+
+    const fw_reply_t r = { FW_ROLE_GATEWAY, 77u, FW_REPLY_RECEIVING, 3840u };
+    uint8_t rb[FW_REPLY_LEN];
+    assert(fw_wire_reply(&r, rb) == FW_REPLY_LEN);
+    fw_reply_t r2;
+    assert(fw_wire_read_reply(rb, FW_REPLY_LEN, &r2));
+    assert(r2.role == r.role && r2.xfer == r.xfer && r2.code == r.code && r2.next == r.next);
+    assert(!fw_wire_read_reply(rb, FW_REPLY_LEN - 1u, &r2));
+
+    const fw_report_t p = { FW_ROLE_HUB, 2, 1, FW_REPORT_CONFIRMED };
+    uint8_t pb[FW_REPORT_LEN];
+    assert(fw_wire_report(&p, pb) == FW_REPORT_LEN);
+    fw_report_t p2;
+    assert(fw_wire_read_report(pb, FW_REPORT_LEN, &p2) && memcmp(&p, &p2, sizeof(p)) == 0);
+    assert(!fw_wire_read_report(pb, FW_REPORT_LEN + 1u, &p2));
+
+    /* Refusal codes are the check reasons, unchanged. */
+    assert(FW_CHECK_WRONG_ROLE == 1 && FW_CHECK_REPLAY == 4 && FW_REPLY_BUSY == 5);
+}
+
 int main(void)
 {
+    test_wire();
     test_manifest();
+    test_manifest_matches_laptop_tool();
     test_check();
     test_rx_rules();
     test_tx_rules();

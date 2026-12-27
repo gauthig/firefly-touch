@@ -82,6 +82,9 @@ All open work is in the [issue list](https://github.com/gauthig/firefly-touch/is
 - **Set your own network key.** The one in this repository is public and protects
   nothing. See
   [docs/FLASHING.md](docs/FLASHING.md#the-esp-now-network-key-set-your-own-never-commit-it).
+- **Keep your key and passwords in a password manager.** They are never in GitHub, so
+  deleting your local copy and cloning again leaves you without them;
+  [how to back them up and recover them](docs/FLASHING.md#back-up-your-secrets-and-how-to-get-them-back).
 - **Read the known weaknesses** in [SECURITY.md](SECURITY.md).
 - **Check the light numbers.** They come from one 2019 Aspire 44W. Yours may differ;
   [docs/instance_map.yaml](docs/instance_map.yaml) says which were confirmed on the bus.

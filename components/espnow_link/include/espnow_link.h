@@ -16,6 +16,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -269,6 +270,22 @@ typedef struct {
 } espnow_link_auth_stats_t;
 
 void espnow_link_get_auth_stats(espnow_link_auth_stats_t *out);
+
+/*
+ * Firmware-update frames through the services hub (#140). Variable length,
+ * formats in components/fw_update. Received only on a node built with
+ * CONFIG_FIREFLY_ESPNOW_FW_FRAMES; every other node drops them unread.
+ * send_fw takes these four types only and fails on a node without the option.
+ * The callback runs in espnow_rx_task with the payload as received.
+ */
+#define ESPNOW_FW_FRAME_OFFER  10u
+#define ESPNOW_FW_FRAME_REPLY  11u
+#define ESPNOW_FW_FRAME_CHUNK  12u
+#define ESPNOW_FW_FRAME_REPORT 13u
+
+typedef void (*espnow_fw_rx_cb_t)(uint8_t type, const uint8_t *payload, size_t len, void *ctx);
+bool espnow_link_send_fw(uint8_t type, const void *payload, size_t len);
+void espnow_link_set_fw_rx_cb(espnow_fw_rx_cb_t cb, void *ctx);
 
 #ifdef __cplusplus
 }

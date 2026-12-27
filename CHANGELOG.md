@@ -5,6 +5,18 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Added (in development, #140)
+
+- **Services hub** (`hub/`, v2.01): a new node for remote firmware updates, on the gateway's board.
+  Its WPA2 update network is off until the hub's button is held for 2 s (a `main_cabinet` button
+  follows), and goes off by itself. Uploads need a manifest signed with the network key; the hub
+  passes the image to the device over the signed coach radio, or installs it on itself.
+  Not yet on the coach.
+- `components/fw_update` (pure C, host-tested), `tools/remote_flash.py` to send an image, and
+  `tools/find_key.py` to recover a lost network key from a device.
+- Docs: how to back up the key and passwords in a password manager, and how to recover them
+  (`docs/FLASHING.md` → *Back up your secrets*).
+
 ### Removed (cleanup, #124)
 
 New builds for the four devices below, merged before a hardware check and flashed later (owner's decision

@@ -1,5 +1,12 @@
 #include "espnow_link.h"
 
+#include "sdkconfig.h"
+
+/* Off unless the project's Kconfig turns it on (only the hub, for now). */
+#ifndef CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+#define CONFIG_FIREFLY_ESPNOW_FW_FRAMES 0
+#endif
+
 #include <inttypes.h>
 #include <string.h>
 
@@ -38,7 +45,11 @@ typedef enum {
     /* 7 is ESPNOW_AUTH_TYPE_HELLO. */
     ESPNOW_FRAME_VALVE_RESTART = 8,
     ESPNOW_FRAME_VALVE_RESTART_ANSWER = 9,
+    /* 10..13: firmware-update frames, ESPNOW_FW_FRAME_* in espnow_link.h */
 } espnow_frame_type_t;
+
+_Static_assert(ESPNOW_FW_FRAME_OFFER == ESPNOW_FRAME_VALVE_RESTART_ANSWER + 1u,
+               "update frame types must follow the fixed-size ones");
 
 /*
  * The payload sizes are part of the wire format: a frame whose payload is not
@@ -53,15 +64,26 @@ _Static_assert(sizeof(espnow_valve_cmd_msg_t) == 4 && sizeof(espnow_valve_status
                sizeof(espnow_valve_restart_msg_t) == 4,
                "valve payload size changed");
 
-/* Big enough for the largest frame. */
-#define RX_ITEM_MAX 48
+/* Big enough for the largest frame this node takes. Update pieces (#140) are
+ * ~220 bytes; a node that does not take updates keeps the small buffers, so
+ * its RX queue and its senders' stacks (the HELLO timer among them) are
+ * unchanged. */
+#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+#define LINK_MAX_FRAME ESPNOW_AUTH_MAX_FRAME
+#else
+#define LINK_MAX_FRAME (ESPNOW_AUTH_OVERHEAD + 32u)
+#endif
+#define RX_ITEM_MAX LINK_MAX_FRAME
 typedef struct {
     uint8_t len;
     uint8_t src[6];             /* sender MAC as the radio reported it */
     uint8_t data[RX_ITEM_MAX];
 } rx_item_t;
 
-_Static_assert(ESPNOW_AUTH_MAX_FRAME <= RX_ITEM_MAX, "rx item too small for a signed frame");
+_Static_assert(ESPNOW_AUTH_OVERHEAD + sizeof(espnow_telem_msg_t) <= RX_ITEM_MAX,
+               "rx item too small for the largest fixed-size frame");
+_Static_assert(RX_ITEM_MAX <= ESPNOW_AUTH_MAX_FRAME && RX_ITEM_MAX <= 250u,
+               "rx item larger than a frame can be");
 
 /* A node HELLOs often enough that a receiver's liveness window (5 s) and the
  * replay sync window (30 s) both stay satisfied by HELLOs alone. */
@@ -112,6 +134,13 @@ static espnow_valve_restart_rx_cb_t s_valve_restart_cb;
 static void *s_valve_restart_cb_ctx;
 static espnow_valve_restart_rx_cb_t s_valve_restart_answer_cb;
 static void *s_valve_restart_answer_cb_ctx;
+static espnow_fw_rx_cb_t s_fw_cb;
+static void *s_fw_cb_ctx;
+
+static bool is_fw_type(uint8_t type)
+{
+    return type >= ESPNOW_FW_FRAME_OFFER && type <= ESPNOW_FW_FRAME_REPORT;
+}
 
 /* Payload size for a frame type, 0 if unknown. */
 static size_t payload_len_for(uint8_t type)
@@ -134,7 +163,7 @@ static size_t payload_len_for(uint8_t type)
 static void espnow_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
     if (info == NULL || info->src_addr == NULL || len < (int)ESPNOW_AUTH_OVERHEAD ||
-        len > (int)ESPNOW_AUTH_MAX_FRAME || data[0] != ESPNOW_AUTH_MARKER) {
+        len > (int)RX_ITEM_MAX || data[0] != ESPNOW_AUTH_MARKER) {
         return;   /* not one of ours; the tag is checked in espnow_rx_task */
     }
 
@@ -221,7 +250,8 @@ static uint32_t now_ms(void)
 static bool is_actuating(uint8_t type)
 {
     return type == ESPNOW_FRAME_CMD || type == ESPNOW_FRAME_HVAC_CMD ||
-           type == ESPNOW_FRAME_VALVE_CMD || type == ESPNOW_FRAME_VALVE_RESTART;
+           type == ESPNOW_FRAME_VALVE_CMD || type == ESPNOW_FRAME_VALVE_RESTART ||
+           type == ESPNOW_FW_FRAME_OFFER || type == ESPNOW_FW_FRAME_CHUNK;
 }
 
 static void handle_signed(const rx_item_t *item)
@@ -232,7 +262,11 @@ static void handle_signed(const rx_item_t *item)
         return;
     }
     const bool hello = m.type == ESPNOW_AUTH_TYPE_HELLO;
-    if (!hello && m.payload_len != payload_len_for(m.type)) {
+    const bool fw = is_fw_type(m.type);
+    if (fw && !CONFIG_FIREFLY_ESPNOW_FW_FRAMES) {
+        return;   /* this node takes no updates */
+    }
+    if (!hello && !fw && m.payload_len != payload_len_for(m.type)) {
         return;   /* unknown inner type from a newer node, or malformed */
     }
     switch (espnow_auth_replay_check(&s_replay, item->src, m.counter, is_actuating(m.type),
@@ -250,6 +284,12 @@ static void handle_signed(const rx_item_t *item)
     STAT_INC(rx_signed_ok);
     if (hello) {
         STAT_INC(rx_hello);
+        return;
+    }
+    if (fw) {
+        if (s_fw_cb != NULL) {
+            s_fw_cb(m.type, m.payload, m.payload_len, s_fw_cb_ctx);
+        }
         return;
     }
     dispatch(m.type, m.payload);
@@ -289,7 +329,7 @@ static bool send_signed(uint8_t type, const void *payload, size_t len)
     if (s_tx_lock == NULL) {
         return false;   /* espnow_link_init() not run */
     }
-    uint8_t frame[ESPNOW_AUTH_MAX_FRAME];
+    uint8_t frame[LINK_MAX_FRAME];
     xSemaphoreTake(s_tx_lock, portMAX_DELAY);
     const uint32_t ctr = take_counter();
     const size_t n = espnow_auth_seal(s_key, s_my_mac, ctr, type, (const uint8_t *)payload, len,
@@ -466,6 +506,20 @@ void espnow_link_set_valve_restart_answer_rx_cb(espnow_valve_restart_rx_cb_t cb,
 {
     s_valve_restart_answer_cb = cb;
     s_valve_restart_answer_cb_ctx = ctx;
+}
+
+bool espnow_link_send_fw(uint8_t type, const void *payload, size_t len)
+{
+    if (!CONFIG_FIREFLY_ESPNOW_FW_FRAMES || !is_fw_type(type)) {
+        return false;
+    }
+    return send_signed(type, payload, len);
+}
+
+void espnow_link_set_fw_rx_cb(espnow_fw_rx_cb_t cb, void *ctx)
+{
+    s_fw_cb = cb;
+    s_fw_cb_ctx = ctx;
 }
 
 esp_err_t espnow_link_init(void)

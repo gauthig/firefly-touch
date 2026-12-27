@@ -57,6 +57,7 @@ RESERVED_ADDRS = {
 # Headless nodes: project dir -> (Kconfig file, source-address symbol).
 NODE_KCONFIG = {
     "gateway": ("gateway/main/Kconfig.projbuild", "FIREFLY_GW_SOURCE_ADDR"),
+    "hub": ("hub/main/Kconfig.projbuild", "FIREFLY_HUB_SOURCE_ADDR"),
 }
 
 HEADLESS_HEADING = "## Headless CAN nodes"

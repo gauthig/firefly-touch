@@ -209,6 +209,78 @@ void fw_tx_ack(fw_tx_t *tx, uint32_t next, uint32_t now_ms)
     }
 }
 
+/* ----------------------------------------------------------------- wire -- */
+
+uint32_t fw_wire_chunk(uint8_t role, uint32_t xfer, uint32_t offset, const uint8_t *data,
+                       uint32_t len, uint8_t out[FW_CHUNK_MAX_LEN])
+{
+    if (len > FW_CHUNK_LEN || (len > 0u && data == NULL)) {
+        return 0u;
+    }
+    out[0] = role;
+    put32(&out[1], xfer);
+    put32(&out[5], offset);
+    if (len > 0u) {
+        memcpy(&out[FW_CHUNK_HDR_LEN], data, len);
+    }
+    return FW_CHUNK_HDR_LEN + len;
+}
+
+uint32_t fw_wire_reply(const fw_reply_t *r, uint8_t out[FW_REPLY_LEN])
+{
+    out[0] = r->role;
+    put32(&out[1], r->xfer);
+    out[5] = r->code;
+    put32(&out[6], r->next);
+    return FW_REPLY_LEN;
+}
+
+uint32_t fw_wire_report(const fw_report_t *r, uint8_t out[FW_REPORT_LEN])
+{
+    out[0] = r->role;
+    out[1] = r->ver_major;
+    out[2] = r->ver_minor;
+    out[3] = r->state;
+    return FW_REPORT_LEN;
+}
+
+bool fw_wire_read_chunk(const uint8_t *p, uint32_t len, fw_chunk_t *c)
+{
+    if (p == NULL || len <= FW_CHUNK_HDR_LEN || len > FW_CHUNK_MAX_LEN) {
+        return false;
+    }
+    c->role = p[0];
+    c->xfer = get32(&p[1]);
+    c->offset = get32(&p[5]);
+    c->data = &p[FW_CHUNK_HDR_LEN];
+    c->len = len - FW_CHUNK_HDR_LEN;
+    return true;
+}
+
+bool fw_wire_read_reply(const uint8_t *p, uint32_t len, fw_reply_t *r)
+{
+    if (p == NULL || len != FW_REPLY_LEN) {
+        return false;
+    }
+    r->role = p[0];
+    r->xfer = get32(&p[1]);
+    r->code = p[5];
+    r->next = get32(&p[6]);
+    return true;
+}
+
+bool fw_wire_read_report(const uint8_t *p, uint32_t len, fw_report_t *r)
+{
+    if (p == NULL || len != FW_REPORT_LEN) {
+        return false;
+    }
+    r->role = p[0];
+    r->ver_major = p[1];
+    r->ver_minor = p[2];
+    r->state = p[3];
+    return true;
+}
+
 /* --------------------------------------------------------------- window -- */
 
 void fw_window_toggle(fw_window_t *w, uint32_t now_ms)

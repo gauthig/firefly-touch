@@ -136,6 +136,59 @@ job fails on any tracked `NET_KEY` value other than the test default.
 A string that is not exactly 64 hex characters is hashed into a key, so a
 passphrase also works, but a generated key is stronger.
 
+### Back up your secrets, and how to get them back
+
+⚠️ **GitHub has never had your secrets, by design.** If you delete your local copy and
+clone again, delete a `build_<panel>/` folder (each holds that panel's `sdkconfig`), or
+run anything that clears untracked files (`git clean -x`), the secrets are **gone**. A
+build from that copy silently uses the public TEST key and cannot talk to the coach,
+and every remote update is refused. Nothing warns you at build time.
+
+**So keep a copy of each secret in a password manager**, outside this folder and this
+laptop:
+
+| Secret | Where it lives locally | Password-manager entry |
+|---|---|---|
+| ESP-NOW network key | `hub/sdkconfig`, `gateway/sdkconfig`, `valves/sdkconfig`, `build_bedroom_remote/sdkconfig`, `DEVICES.local.md` | "firefly-touch network key" (64 hex characters) |
+| Hub update-network (Wi-Fi) password | `hub/sdkconfig`, `DEVICES.local.md` | "firefly-hub Wi-Fi" (name `firefly-hub`) |
+| EasyTouch (Micro-Air) account password | `gateway/sdkconfig` | your Micro-Air account entry |
+
+Device and Bluetooth addresses are not secret and can always be read again (`read_mac`,
+the gateway's boot log), but a copy of `DEVICES.local.md` as a secure note saves time.
+
+**After a fresh clone,** restore before building: put the key and passwords back into
+each `sdkconfig` **in place** (menuconfig or by editing the `CONFIG_...` line), and
+rebuild `DEVICES.local.md`. `tools/remote_flash.py` stops with a message if it finds only
+the TEST key.
+
+**If the network key is lost,** try these in order:
+
+1. **The password manager.**
+2. **OneDrive's history**, if the repo folder is under OneDrive: the deleted files are in
+   the OneDrive recycle bin, and *Version history* on `DEVICES.local.md` has older copies.
+3. **Read it back from a device over USB.** The boards don't encrypt their flash
+   (SECURITY.md, weakness 3), so the key can be read out of any radio device's firmware.
+   Plug in the gateway (or the hub, or `bedroom_remote`), then:
+
+   ```
+   python -m esptool --chip esp32s3 --port COM4 read_flash 0x0 0x820000 dump.bin
+   python tools/find_key.py dump.bin
+   ```
+
+   It prints the key (about 3 minutes for the read). Put it in the password manager,
+   then **delete `dump.bin`**: it holds every secret that device knows.
+4. **Last resort: a new key.** Generate one (above) and USB-flash **every** radio
+   device with it: gateway, hub, `bedroom_remote` and the valve node, which means
+   opening the bay. Until each one has it, the ones on the old key ignore the others.
+
+**If the hub's Wi-Fi password is lost:** the password manager or `DEVICES.local.md`
+first. Otherwise set a new one in `hub/sdkconfig` (*Firefly services hub → Update
+network password*, 8–63 characters) and USB-flash the hub. Only the hub needs it,
+and it can't be changed remotely, because you can't join the network without it.
+
+**If the EasyTouch password is lost:** reset it in the Micro-Air app, then set it in
+`gateway/sdkconfig` and reflash the gateway.
+
 ## Every time a device is connected — checklist
 
 Run this whenever a board is plugged in to flash, test or monitor. It is what
@@ -394,14 +447,15 @@ idf.py -p COM5 erase-flash
 
 ## Firmware updates after installation
 
-Panels are mounted **inside walls**, so an update means physically removing
-one and reflashing over USB per the steps above. There is no OTA path: a
-Wi-Fi STA + `esp_https_ota` transport was built as a **test** and
-bench-tested (see [CLAUDE.md](../CLAUDE.md) → *OTA / Wi-Fi update path*), and
-the owner decided not to pursue OTA. (It also could not have joined the target
-network, which requires WPA3 + PMF, while the ESP32-S3's Wi-Fi radio is
-WPA2-only.) Updates stay USB-only by design — `partitions.csv` is a single
-`factory` app partition, and there is no Wi-Fi/OTA code in the firmware.
+**Today:** USB, per the steps above. Panels are mounted inside walls, so that
+means taking one down.
+
+**Coming (#140):** updates without a cable, through the services hub. Hold
+UPDATE NETWORK on `main_cabinet` (or the hub board's button) for 2 s, join the
+`firefly-hub` Wi-Fi from the laptop, and run
+`python tools/remote_flash.py <device>`. Each device needs one last USB flash to
+the two-slot layout first. See [CLAUDE.md](../CLAUDE.md) → *Remote updates* and
+issue #140 for the stages; until they land, use USB.
 
 ## Bench / sniffer builds
 

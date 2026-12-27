@@ -149,6 +149,70 @@ bool fw_tx_poll(fw_tx_t *tx, uint32_t now_ms, uint32_t *offset, uint32_t *len);
 /* An acknowledgement from the receiver. */
 void fw_tx_ack(fw_tx_t *tx, uint32_t next, uint32_t now_ms);
 
+/* ---------------------------------------------------------------- wire -- */
+/*
+ * Payloads of the update frames, carried as signed ESP-NOW broadcasts
+ * (espnow_link frame types FW_OFFER .. FW_REPORT). Every frame names the role
+ * it is for, so a device ignores the others' transfers, and the transfer id
+ * (the manifest counter), so a late piece of an old transfer is never taken
+ * for the new one. Integers little-endian.
+ *
+ *   OFFER   hub -> device   the 64-byte manifest
+ *   CHUNK   hub -> device   role, xfer u32, offset u32, data
+ *   REPLY   device -> hub   role, xfer u32, code, next u32
+ *   REPORT  device -> hub   role, ver_major, ver_minor, state (after a restart)
+ */
+#define FW_CHUNK_HDR_LEN   9u
+#define FW_CHUNK_MAX_LEN   (FW_CHUNK_HDR_LEN + FW_CHUNK_LEN)
+#define FW_REPLY_LEN       10u
+#define FW_REPORT_LEN      4u
+
+typedef enum {
+    FW_REPLY_RECEIVING  = 0,   /* send from offset `next` */
+    /* 1..4 = refused, the fw_check_t reason */
+    FW_REPLY_BUSY       = 5,   /* cannot take an update now (e.g. a valve is moving) */
+    FW_REPLY_IMAGE_OK   = 6,   /* verified and installed: restarting into it */
+    FW_REPLY_IMAGE_BAD  = 7,   /* every byte arrived, the hash does not match */
+    FW_REPLY_FLASH_ERR  = 8,   /* writing the spare slot failed */
+} fw_reply_code_t;
+
+typedef enum {
+    FW_REPORT_CONFIRMED  = 0,  /* running the new image, and it passed its checks */
+    FW_REPORT_ROLLED_BACK = 1, /* the new image failed its checks: back on the old */
+} fw_report_state_t;
+
+typedef struct {
+    uint8_t  role;
+    uint32_t xfer;
+    uint32_t offset;
+    const uint8_t *data;       /* points into the frame */
+    uint32_t len;
+} fw_chunk_t;
+
+typedef struct {
+    uint8_t  role;
+    uint32_t xfer;
+    uint8_t  code;
+    uint32_t next;
+} fw_reply_t;
+
+typedef struct {
+    uint8_t role;
+    uint8_t ver_major;
+    uint8_t ver_minor;
+    uint8_t state;
+} fw_report_t;
+
+/* Encoders return the payload length written (out must hold the maximum). */
+uint32_t fw_wire_chunk(uint8_t role, uint32_t xfer, uint32_t offset, const uint8_t *data,
+                       uint32_t len, uint8_t out[FW_CHUNK_MAX_LEN]);
+uint32_t fw_wire_reply(const fw_reply_t *r, uint8_t out[FW_REPLY_LEN]);
+uint32_t fw_wire_report(const fw_report_t *r, uint8_t out[FW_REPORT_LEN]);
+/* Decoders: false unless the length is exactly right for the content. */
+bool fw_wire_read_chunk(const uint8_t *p, uint32_t len, fw_chunk_t *c);
+bool fw_wire_read_reply(const uint8_t *p, uint32_t len, fw_reply_t *r);
+bool fw_wire_read_report(const uint8_t *p, uint32_t len, fw_report_t *r);
+
 /* -------------------------------------------------------------- window -- */
 
 #define FW_WINDOW_MAX_MS  (60u * 60u * 1000u)   /* on for at most an hour... */
