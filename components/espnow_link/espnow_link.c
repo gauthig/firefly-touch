@@ -34,6 +34,13 @@ static const char *TAG = "espnow_link";
 #define ESPNOW_TASK_PRIO        10
 #define ESPNOW_TASK_STACK       4096
 #define RX_QUEUE_LEN            16
+/* Update frames (#140) get their own queue and task: on a panel the main
+ * receive task waits for the display lock whenever it hands a reading to the
+ * screen, and update pieces queued behind it were dropped, slowing a transfer
+ * to a crawl (bedroom_remote, 2026-12-27: ~0.6 KB/s against the gateway's
+ * ~20 KB/s). */
+#define FW_QUEUE_LEN            16
+#define FW_TASK_PRIO            9
 
 typedef enum {
     ESPNOW_FRAME_CMD = 1,
@@ -102,7 +109,9 @@ static uint32_t          s_counter_ceiling;
 static SemaphoreHandle_t s_tx_lock;
 static nvs_handle_t      s_nvs;
 static bool              s_nvs_ok;
-static espnow_auth_replay_t s_replay;   /* touched only by espnow_rx_task */
+static espnow_auth_replay_t s_replay;   /* espnow_rx_task and espnow_fw_task, under s_replay_lock */
+static SemaphoreHandle_t    s_replay_lock;
+static QueueHandle_t        s_fw_queue;    /* update frames, when CONFIG_FIREFLY_ESPNOW_FW_FRAMES */
 
 static espnow_link_auth_stats_t s_auth_stats;
 static portMUX_TYPE             s_stats_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -171,6 +180,14 @@ static void espnow_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data,
     item.len = (uint8_t)len;
     memcpy(item.src, info->src_addr, 6);
     memcpy(item.data, data, (size_t)len);
+    /* Byte 1 is the inner type; it is only a routing hint until the tag is
+     * checked, so a forged one just lands in the other queue and fails there. */
+    if (s_fw_queue != NULL && is_fw_type(data[1])) {
+        if (xQueueSend(s_fw_queue, &item, 0) != pdTRUE) {
+            STAT_INC(rx_fw_dropped);
+        }
+        return;
+    }
     if (xQueueSend(s_rx_queue, &item, 0) != pdTRUE) {
         ESP_LOGW(TAG, "rx queue full, dropped a frame");
     }
@@ -269,8 +286,11 @@ static void handle_signed(const rx_item_t *item)
     if (!hello && !fw && m.payload_len != payload_len_for(m.type)) {
         return;   /* unknown inner type from a newer node, or malformed */
     }
-    switch (espnow_auth_replay_check(&s_replay, item->src, m.counter, is_actuating(m.type),
-                                     now_ms())) {
+    xSemaphoreTake(s_replay_lock, portMAX_DELAY);
+    const espnow_auth_verdict_t verdict = espnow_auth_replay_check(
+        &s_replay, item->src, m.counter, is_actuating(m.type), now_ms());
+    xSemaphoreGive(s_replay_lock);
+    switch (verdict) {
     case ESPNOW_AUTH_ACCEPT:
         break;
     case ESPNOW_AUTH_REPLAY:
@@ -297,11 +317,11 @@ static void handle_signed(const rx_item_t *item)
 
 static void espnow_rx_task(void *arg)
 {
-    (void)arg;
+    QueueHandle_t q = (QueueHandle_t)arg;
     rx_item_t item;
 
     for (;;) {
-        if (xQueueReceive(s_rx_queue, &item, portMAX_DELAY) != pdTRUE) {
+        if (xQueueReceive(q, &item, portMAX_DELAY) != pdTRUE) {
             continue;
         }
         handle_signed(&item);
@@ -542,7 +562,8 @@ esp_err_t espnow_link_init(void)
     ESP_ERROR_CHECK(esp_wifi_set_channel(CONFIG_FIREFLY_ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE));
 
     s_rx_queue = xQueueCreate(RX_QUEUE_LEN, sizeof(rx_item_t));
-    if (s_rx_queue == NULL) {
+    s_replay_lock = xSemaphoreCreateMutex();
+    if (s_rx_queue == NULL || s_replay_lock == NULL) {
         return ESP_ERR_NO_MEM;
     }
 
@@ -563,12 +584,24 @@ esp_err_t espnow_link_init(void)
         return err;
     }
 
-    const BaseType_t ok = xTaskCreatePinnedToCore(
-        espnow_rx_task, "espnow_rx", ESPNOW_TASK_STACK, NULL,
+    BaseType_t ok = xTaskCreatePinnedToCore(
+        espnow_rx_task, "espnow_rx", ESPNOW_TASK_STACK, s_rx_queue,
         ESPNOW_TASK_PRIO, NULL, ESPNOW_TASK_CORE);
     if (ok != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
+#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+    QueueHandle_t fwq = xQueueCreate(FW_QUEUE_LEN, sizeof(rx_item_t));
+    if (fwq == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    ok = xTaskCreatePinnedToCore(espnow_rx_task, "espnow_fw", ESPNOW_TASK_STACK, fwq,
+                                 FW_TASK_PRIO, NULL, ESPNOW_TASK_CORE);
+    if (ok != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    s_fw_queue = fwq;   /* only now may the receive callback route to it */
+#endif
     ESP_ERROR_CHECK(esp_now_register_recv_cb(espnow_recv_cb));
 
     ESP_LOGI(TAG, "ESP-NOW up, channel %d", CONFIG_FIREFLY_ESPNOW_CHANNEL);

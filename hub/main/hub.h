@@ -13,7 +13,7 @@
 
 /* The hub's own firmware version. MAJOR follows main/firefly_version.h. */
 #define HUB_FW_MAJOR 2u
-#define HUB_FW_MINOR 3u
+#define HUB_FW_MINOR 4u
 
 /* hub_main.c */
 const uint8_t *hub_key(void);            /* NULL when only the test key is set */

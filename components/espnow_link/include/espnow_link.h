@@ -266,6 +266,7 @@ typedef struct {
     uint32_t rx_bad_tag;        /* wrong key, damaged, or forged */
     uint32_t rx_replay;         /* counter not newer than last accepted */
     uint32_t rx_unsynced;       /* actuating frame from an unsynced sender */
+    uint32_t rx_fw_dropped;     /* update frames dropped because their queue was full */
     uint32_t counter;           /* this node's next send counter */
 } espnow_link_auth_stats_t;
 
