@@ -309,6 +309,35 @@ static void test_window(void)
     fw_window_upload(&w, false, t0 + 71u * MIN);
     assert(!fw_window_is_open(&w, t0 + 71u * MIN));
 
+    /* Power-up window: 30 min, then off; the idle rule still applies. */
+    fw_window_open(&w, t0, 30u * MIN);
+    assert(fw_window_minutes_left(&w, t0) == 30u);
+    assert(fw_window_is_open(&w, t0 + 30u * MIN - 1u));
+    assert(!fw_window_is_open(&w, t0 + 30u * MIN));
+    fw_window_open(&w, t0, 30u * MIN);
+    fw_window_upload(&w, false, t0 + 1u * MIN);
+    assert(fw_window_minutes_left(&w, t0 + 1u * MIN) == 15u);
+    assert(!fw_window_is_open(&w, t0 + 16u * MIN));
+
+    /* USB "net on" while on restarts the clock; 0 means the hour. */
+    fw_window_open(&w, t0, 30u * MIN);
+    fw_window_open(&w, t0 + 20u * MIN, 0u);
+    assert(fw_window_is_open(&w, t0 + 79u * MIN));
+    assert(!fw_window_is_open(&w, t0 + 80u * MIN));
+
+    /* Close: at once when idle; after the upload when one is running. */
+    fw_window_open(&w, t0, 0u);
+    fw_window_close(&w);
+    assert(!fw_window_is_open(&w, t0));
+    fw_window_open(&w, t0, 0u);
+    fw_window_upload(&w, true, t0 + 1u * MIN);
+    fw_window_close(&w);
+    assert(fw_window_is_open(&w, t0 + 2u * MIN));
+    fw_window_upload(&w, false, t0 + 3u * MIN);
+    assert(!fw_window_is_open(&w, t0 + 3u * MIN));
+    fw_window_close(&w);                               /* closing a closed one is harmless */
+    assert(!fw_window_is_open(&w, t0));
+
     /* A second hold turns it off at once. */
     fw_window_toggle(&w, t0);
     fw_window_toggle(&w, t0 + MIN);

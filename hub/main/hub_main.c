@@ -6,9 +6,13 @@
  * passes it to the device over the signed coach radio (hub_send.c), or
  * installs it on itself.
  *
- * The update network is on only when asked for: the hub board's button held
- * for 2 s (the backup), or from main_cabinet (#140 step 5). It goes off by
- * itself under the rules in components/fw_update (fw_window_*).
+ * The update network is on only when asked for (owner's decision 2026-12-27):
+ *   1. for 30 min after the hub powers up (FIREFLY_HUB_BOOT_WINDOW_MIN);
+ *   2. "net on" typed over the USB cable (hub_usb_task; "net off", "reboot");
+ *   3. from main_cabinet (#140 step 5);
+ *   4. later, from the Android app (#142).
+ * The board's BOOT button also works where it can be reached. The network
+ * goes off by itself under the rules in components/fw_update (fw_window_*).
  */
 #include <inttypes.h>
 #include <string.h>
@@ -17,6 +21,7 @@
 #include "freertos/task.h"
 
 #include "driver/gpio.h"
+#include "hal/usb_serial_jtag_ll.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -83,6 +88,23 @@ uint32_t hub_window_minutes_left(void)
     const uint32_t m = fw_window_minutes_left(&s_window, now_ms());
     portEXIT_CRITICAL(&s_window_mux);
     return m;
+}
+
+static void window_open(uint32_t max_ms, const char *why)
+{
+    portENTER_CRITICAL(&s_window_mux);
+    fw_window_open(&s_window, now_ms(), max_ms);
+    const uint32_t m = fw_window_minutes_left(&s_window, now_ms());
+    portEXIT_CRITICAL(&s_window_mux);
+    ESP_LOGW(TAG, "update network ON for %" PRIu32 " min (%s)", m, why);
+}
+
+static void window_close(const char *why)
+{
+    portENTER_CRITICAL(&s_window_mux);
+    fw_window_close(&s_window);
+    portEXIT_CRITICAL(&s_window_mux);
+    ESP_LOGW(TAG, "update network OFF (%s)", why);
 }
 
 static void window_toggle(const char *why)
@@ -175,6 +197,47 @@ static void tick_task(void *arg)
         const bool open = fw_window_is_open(&s_window, now_ms());
         portEXIT_CRITICAL(&s_window_mux);
         ap_set(open);
+    }
+}
+
+/* ------------------------------------------------------ USB commands -- */
+
+/* Lines typed over the USB cable (the console port): someone with a cable
+ * at the board can turn the network on as surely as with its button. Read
+ * straight from the USB-Serial/JTAG FIFO, as the bus-survey build does. */
+static void usb_command(const char *line)
+{
+    if (strcmp(line, "net on") == 0) {
+        window_open(0u, "USB");
+    } else if (strcmp(line, "net off") == 0) {
+        window_close("USB");
+    } else if (strcmp(line, "reboot") == 0) {
+        ESP_LOGW(TAG, "restarting (USB)");
+        vTaskDelay(pdMS_TO_TICKS(200));
+        esp_restart();
+    } else if (line[0] != '\0') {
+        ESP_LOGW(TAG, "USB commands: net on | net off | reboot");
+    }
+}
+
+static void usb_task(void *arg)
+{
+    (void)arg;
+    char line[32];
+    size_t n = 0;
+    for (;;) {
+        uint8_t b;
+        while (usb_serial_jtag_ll_rxfifo_data_available() &&
+               usb_serial_jtag_ll_read_rxfifo(&b, 1) == 1) {
+            if (b == '\r' || b == '\n') {
+                line[n] = '\0';
+                usb_command(line);
+                n = 0;
+            } else if (n < sizeof(line) - 1u) {
+                line[n++] = (char)b;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
     }
 }
 
@@ -287,7 +350,11 @@ void app_main(void)
     ap_prepare();
     const bool sender = hub_send_start() == ESP_OK;
     const bool web = hub_web_start() == ESP_OK;
+    if (CONFIG_FIREFLY_HUB_BOOT_WINDOW_MIN > 0) {
+        window_open((uint32_t)CONFIG_FIREFLY_HUB_BOOT_WINDOW_MIN * 60000u, "power-up");
+    }
     xTaskCreate(tick_task, "hub_tick", 3072, NULL, 5, NULL);
+    xTaskCreate(usb_task, "hub_usb", 3072, NULL, 3, NULL);
     confirm_image(link == ESP_OK && sender && web);
 
     for (;;) {

@@ -215,7 +215,7 @@ bool fw_wire_read_report(const uint8_t *p, uint32_t len, fw_report_t *r);
 
 /* -------------------------------------------------------------- window -- */
 
-#define FW_WINDOW_MAX_MS  (60u * 60u * 1000u)   /* on for at most an hour... */
+#define FW_WINDOW_MAX_MS  (60u * 60u * 1000u)   /* on for at most an hour (a button or USB)... */
 #define FW_WINDOW_IDLE_MS (15u * 60u * 1000u)   /* ...or 15 min after the last upload */
 
 typedef struct {
@@ -224,7 +224,14 @@ typedef struct {
     bool     uploaded;
     uint32_t on_ms;
     uint32_t last_upload_ms;
+    uint32_t max_ms;        /* this opening's limit; 0 = FW_WINDOW_MAX_MS */
 } fw_window_t;
+
+/* Turn on for max_ms (0 = FW_WINDOW_MAX_MS), restarting the clock if already
+ * on: the hub's power-up window, or a USB command. */
+void fw_window_open(fw_window_t *w, uint32_t now_ms, uint32_t max_ms);
+/* Turn off now, unless an upload is running (then it closes when it ends). */
+void fw_window_close(fw_window_t *w);
 
 /* The panel's hold or the hub's button: on if off, off if on. */
 void fw_window_toggle(fw_window_t *w, uint32_t now_ms);

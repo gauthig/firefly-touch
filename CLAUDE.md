@@ -907,9 +907,10 @@ matrix from it, so a new panel gets build coverage automatically.
 
 **Owner's decision 2026-12-26, replacing the one below:** firmware updates go through a new
 node, the services hub (`hub/`), so the busy gateway is not involved. The laptop joins the
-hub's own WPA2 network, which is **off by default** and turned on from `main_cabinet` (hold
-UPDATE NETWORK) or by holding the hub board's button; it goes off 15 min after the last
-upload or 60 min after it was turned on. Every image carries a manifest signed with the
+hub's own WPA2 network (`fireflyupdate`), which is **off by default**. It turns on in four
+ways (2026-12-27): for 30 min after the hub powers up, `net on` over its USB cable, UPDATE
+NETWORK on `main_cabinet` (step 5), and later the Android app (#142). The cased board's buttons
+cannot be reached. It goes off 15 min after the last upload or 60 min after it was turned on. Every image carries a manifest signed with the
 network key, and each device checks it and the image's SHA-256 before switching; a new
 image that does not confirm itself is rolled back. The coach's own Wi-Fi is never joined,
 so the WPA3 problem below does not arise. The plan, staging and test plan are in #140; until

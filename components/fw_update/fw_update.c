@@ -294,6 +294,30 @@ void fw_window_toggle(fw_window_t *w, uint32_t now_ms)
     w->on_ms = now_ms;
 }
 
+void fw_window_open(fw_window_t *w, uint32_t now_ms, uint32_t max_ms)
+{
+    const bool busy = w->on && w->busy;
+    memset(w, 0, sizeof(*w));
+    w->on = true;
+    w->busy = busy;
+    w->on_ms = now_ms;
+    w->max_ms = max_ms;
+}
+
+void fw_window_close(fw_window_t *w)
+{
+    if (w->on && w->busy) {
+        w->max_ms = 1u;          /* already past: closes when the upload ends */
+        return;
+    }
+    memset(w, 0, sizeof(*w));
+}
+
+static uint32_t window_limit(const fw_window_t *w)
+{
+    return w->max_ms != 0u ? w->max_ms : FW_WINDOW_MAX_MS;
+}
+
 void fw_window_upload(fw_window_t *w, bool busy, uint32_t now_ms)
 {
     if (!w->on) {
@@ -312,7 +336,7 @@ bool fw_window_is_open(fw_window_t *w, uint32_t now_ms)
     if (w->busy) {
         return true;
     }
-    if (now_ms - w->on_ms >= FW_WINDOW_MAX_MS ||
+    if (now_ms - w->on_ms >= window_limit(w) ||
         (w->uploaded && now_ms - w->last_upload_ms >= FW_WINDOW_IDLE_MS)) {
         memset(w, 0, sizeof(*w));
         return false;
@@ -326,7 +350,8 @@ uint32_t fw_window_minutes_left(fw_window_t *w, uint32_t now_ms)
         return 0u;
     }
     const uint32_t on_for = now_ms - w->on_ms;
-    uint32_t left = on_for < FW_WINDOW_MAX_MS ? FW_WINDOW_MAX_MS - on_for : 0u;
+    const uint32_t limit = window_limit(w);
+    uint32_t left = on_for < limit ? limit - on_for : 0u;
     if (w->uploaded && !w->busy) {
         const uint32_t idle_left = FW_WINDOW_IDLE_MS - (now_ms - w->last_upload_ms);
         if (idle_left < left) {

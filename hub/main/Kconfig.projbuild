@@ -13,13 +13,24 @@ menu "Firefly services hub"
         default 0
         range -1 48
         help
-            Held for 2 s it turns the update network on, or off if it is on:
-            the backup for when no panel can do it. 0 is the board's BOOT
-            button (active low). Confirm on the bench.
+            Held for 2 s it turns the update network on, or off if it is on.
+            0 is the board's BOOT button (active low). In the cased board the
+            buttons cannot be reached; power-up and the USB command are the
+            ways in there.
 
     config FIREFLY_HUB_AP_SSID
         string "Update network name"
-        default "firefly-hub"
+        default "fireflyupdate"
+
+    config FIREFLY_HUB_BOOT_WINDOW_MIN
+        int "Update network on for this many minutes after power-up (0 = never)"
+        default 30
+        range 0 60
+        help
+            Power-cycling the hub turns its update network on for this long,
+            then it goes off. The way in when no panel button or cable is at
+            hand. Also after the hub updates itself, so the laptop can see the
+            new version.
 
     config FIREFLY_HUB_AP_PASSWORD
         string "Update network password (SET LOCALLY -- the default is a public TEST value)"

@@ -73,7 +73,7 @@ machine setup* below.
 | Stool-room gateway | S3-RS485-CAN | **v2.05** (2026-12-20) | **v2.06** | Optional: retired code removed, no change in behaviour. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
 | Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | ✅ Current: the #124 cleanup changes nothing it does, so no reflash is needed. The 2026-12-20 build was confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
 
-| Services hub (#140, in development) | S3-RS485-CAN | **v2.01** (2026-12-27, bench) | *not on `main` yet* | First flash, step 2 build: clean boot, update network off, radio up on channel 1, hearing the coach's signed frames (about 3 a second, 0 send failures); internal heap 210 KB free (minimum 178 KB), PSRAM 8.1 MB. Over-the-air self-update not yet tried. Native USB; hold the board's BOOT button 2 s for the update network |
+| Services hub (#140, in development) | S3-RS485-CAN | **v2.02** (2026-12-27, bench, USB) | *not on `main` yet* | v2.02: update network ON at power-up for 30 min, `net on`/`net off` over USB confirmed, SSID `fireflyupdate`. v2.01 first flash: clean boot, radio up on channel 1, hearing the coach's signed frames (about 3 a second, 0 send failures); internal heap 210 KB free (minimum 178 KB), PSRAM 8.1 MB. Over-the-air self-update not yet tried. Native USB; hold the board's BOOT button 2 s for the update network |
 ## Local machine setup
 
 ⚠️ **Real MAC addresses, ESP-NOW keys and account passwords are never
@@ -151,7 +151,7 @@ laptop:
 | Secret | Where it lives locally | Password-manager entry |
 |---|---|---|
 | ESP-NOW network key | `hub/sdkconfig`, `gateway/sdkconfig`, `valves/sdkconfig`, `build_bedroom_remote/sdkconfig`, `DEVICES.local.md` | "firefly-touch network key" (64 hex characters) |
-| Hub update-network (Wi-Fi) password | `hub/sdkconfig`, `DEVICES.local.md` | "firefly-hub Wi-Fi" (name `firefly-hub`) |
+| Hub update-network (Wi-Fi) password | `hub/sdkconfig`, `DEVICES.local.md` | "fireflyupdate Wi-Fi" (name `fireflyupdate`) |
 | EasyTouch (Micro-Air) account password | `gateway/sdkconfig` | your Micro-Air account entry |
 
 Device and Bluetooth addresses are not secret and can always be read again (`read_mac`,
@@ -451,10 +451,20 @@ idf.py -p COM5 erase-flash
 **Today:** USB, per the steps above. Panels are mounted inside walls, so that
 means taking one down.
 
-**Coming (#140):** updates without a cable, through the services hub. Hold
-UPDATE NETWORK on `main_cabinet` (or the hub board's button) for 2 s, join the
-`firefly-hub` Wi-Fi from the laptop, and run
-`python tools/remote_flash.py <device>`. Each device needs one last USB flash to
+**Coming (#140):** updates without a cable, through the services hub. Turn on
+its `fireflyupdate` Wi-Fi network, join it from the laptop, and run
+`python tools/remote_flash.py <device>`. The network turns on in four ways
+(owner's decision 2026-12-27):
+
+1. **Power-cycle the hub:** on for 30 minutes after it starts, then off.
+2. **USB cable** at the hub: `python tools/remote_flash.py --usb COM9 "net on"`
+   (also `"net off"` and `"reboot"`).
+3. **`main_cabinet`:** hold UPDATE NETWORK (#140 step 5, not built yet).
+4. **The Android app** (#142, later).
+
+It goes off 15 minutes after the last upload or an hour after it was turned
+on (30 minutes after a power-up). The laptop has no internet while it is on
+that network. Each device needs one last USB flash to
 the two-slot layout first. See [CLAUDE.md](../CLAUDE.md) → *Remote updates* and
 issue #140 for the stages; until they land, use USB.
 

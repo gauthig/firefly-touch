@@ -4,9 +4,11 @@
     python tools/remote_flash.py gateway
     python tools/remote_flash.py hub --dry-run
     python tools/remote_flash.py valves --version 2.01 --image valves/build/firefly_valves.bin
+    python tools/remote_flash.py --usb COM9 "net on"      # over the hub's USB cable
 
-Join the hub's update network first (turn it on from main_cabinet, or hold the
-hub board's button for 2 s). The tool:
+Join the hub's update network ("fireflyupdate") first. It is on for 30 min after
+the hub powers up, or turn it on with --usb ... "net on", from main_cabinet
+(#140 step 5), or with the hub board's button held 2 s. The tool:
 
   1. finds the built image and its version from the source tree,
   2. signs a 64-byte manifest (role, version, size, SHA-256, counter) with the
@@ -16,7 +18,7 @@ hub board's button for 2 s). The tool:
 
 The manifest layout and its signature must match components/fw_update
 (fw_manifest_seal); a test in that component pins the same layout.
-Standard library only.
+Standard library only, except --usb (pyserial, which esptool installs).
 """
 from __future__ import annotations
 
@@ -111,9 +113,55 @@ def get_status(hub: str) -> dict:
         return json.load(r)
 
 
+def usb_command(port: str, command: str) -> None:
+    """Type one command to the hub over its USB cable: net on | net off | reboot."""
+    try:
+        import serial  # pyserial, installed with esptool
+    except ImportError:
+        fail("pyserial is needed for --usb: pip install pyserial")
+    with serial.Serial() as s:
+        s.port, s.baudrate, s.timeout = port, 115200, 0.2
+        s.dtr = s.rts = False          # opening must not reset the board
+        try:
+            s.open()
+        except serial.SerialException as e:
+            fail(f"cannot open {port}: {e}")
+        s.write(command.encode() + b"\r\n")
+        s.flush()
+        end, seen = time.time() + 2.0, b""
+        while time.time() < end:
+            seen += s.read(256)
+    text = seen.decode(errors="replace")
+    lines = [ln for ln in text.splitlines() if "update network" in ln or "restarting" in ln
+             or "USB commands" in ln]
+    print("\n".join(lines) if lines else f"sent '{command}' to {port} (no answer seen)")
+
+
+def wait_for_hub(hub: str, expect: tuple[int, int]) -> None:
+    """After a self-update: wait for the hub's network to come back and report its version."""
+    want = f"{expect[0]}.{expect[1]:02d}"
+    print("waiting for the hub to come back (up to 2 min; Windows may need to rejoin the network)")
+    end = time.time() + 120
+    while time.time() < end:
+        time.sleep(3)
+        try:
+            got = get_status(hub).get("hub", "?")
+        except (urllib.error.URLError, OSError):
+            continue
+        if got == want:
+            print(f"hub: SUCCESS -- now running v{got}")
+            sys.exit(0)
+        fail(f"hub is back but runs v{got}, not v{want}: the new image was rolled back")
+    fail("the hub did not answer within 2 min. Rejoin its network and open http://192.168.4.1, "
+         "or check its USB log")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("device", choices=sorted(ROLES))
+    ap.add_argument("device", nargs="?", choices=sorted(ROLES))
+    ap.add_argument("--usb", nargs=2, metavar=("PORT", "COMMAND"),
+                    help='send a command to the hub over USB, e.g. --usb COM9 "net on" '
+                         '(net on | net off | reboot)')
     ap.add_argument("--image", help="image to send (default: the device's build output)")
     ap.add_argument("--version", help="MAJOR.MINOR, if it cannot be read from the source")
     ap.add_argument("--allow-downgrade", action="store_true",
@@ -122,6 +170,11 @@ def main() -> None:
     ap.add_argument("--sdkconfig", help="local sdkconfig to read the network key from")
     ap.add_argument("--dry-run", action="store_true", help="build and check the manifest only")
     a = ap.parse_args()
+    if a.usb:
+        usb_command(a.usb[0], a.usb[1])
+        return
+    if not a.device:
+        ap.error("name a device, or use --usb")
 
     role_id, default_image, _ = ROLES[a.device]
     img_path = Path(a.image) if a.image else ROOT / default_image
@@ -165,8 +218,7 @@ def main() -> None:
              "update network, and is that network turned on?")
 
     if a.device == "hub":
-        print("the hub is restarting into the new image; it reconfirms itself in about 10 s")
-        return
+        wait_for_hub(a.hub, ver)
 
     last = ""
     while True:
