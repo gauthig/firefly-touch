@@ -40,6 +40,7 @@
 #include "ble_host.h"
 #include "easytouch_client.h"
 #include "gw_can.h"
+#include "gw_cargo.h"
 #include "gw_publish.h"
 #include "gw_valve.h"
 #include "espnow_link.h"
@@ -934,6 +935,7 @@ void app_main(void)
 #if CONFIG_FIREFLY_GW_CAN_PUBLISH
     gw_publish_start();
 #endif
+    gw_cargo_start();
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(REPORT_MS));
@@ -947,6 +949,7 @@ void app_main(void)
         gw_valve_report();
 #endif
         gw_can_report();
+        gw_cargo_report();
 #if CONFIG_FIREFLY_GW_CAN_PUBLISH
         gw_publish_report();
 #endif

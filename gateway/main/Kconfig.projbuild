@@ -176,6 +176,29 @@ menu "Firefly gateway"
                 DC_DIMMER_COMMAND_2; real DC_DIMMER_STATUS_3 changes (and a
                 full resync every 30 s) go back out over ESP-NOW.
 
+        config FIREFLY_GW_CARGO_AUTO_OFF_MIN
+            int "Turn the cargo-bay lights off after this many minutes (0 = never)"
+            default 240
+            range 0 1440
+            depends on FIREFLY_GW_CAN_PUBLISH
+            help
+                Issue #109. Counted from the G6's own status frames, so a light
+                switched on at the wall or from the Firefly app is covered too;
+                the count restarts whenever the light goes off and on again. A
+                gateway restart also restarts the count. OFF is the same frame
+                a panel sends (DC_DIMMER_COMMAND_2, command 3), tried up to 3
+                times 2 s apart; if the light stays on, it is tried again one
+                full period later.
+
+        config FIREFLY_GW_CARGO_INSTANCE
+            int "Cargo-bay light instance"
+            default 43
+            range 1 250
+            depends on FIREFLY_GW_CARGO_AUTO_OFF_MIN > 0
+            help
+                RV-C instance of the cargo (basement) lights. 43 is the factory
+                legend; confirm it on the bus (issue #125).
+
     endmenu
 
     menu "ESP-NOW"

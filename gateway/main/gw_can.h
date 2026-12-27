@@ -41,6 +41,10 @@ void gw_can_set_status_cb(gw_can_status_cb_t cb, void *ctx);
  * every send is refused (#134). */
 bool gw_can_g6_alive(void);
 
+/* One dimmer instance's last status. False if it has never been heard or the
+ * G6 has gone quiet (then the stored value is a memory, not a state). */
+bool gw_can_get_dimmer(uint8_t instance, bool *on);
+
 /* Calls cb for every dimmer instance seen so far (the 30 s resync). */
 void gw_can_for_each_status(gw_can_status_cb_t cb, void *ctx);
 

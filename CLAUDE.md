@@ -19,7 +19,7 @@ link, and `proxy/`, the basement BLE proxy. Tag `v2.00` still has their code.
 
 **Open work is in the GitHub issues**, each with its plan: #123 valve did not open once,
 #125 light instances, #127 publishing, #128 lost frames, #129 library updates, #109 cargo
-lights, #136 turn the `main_cabinet` floor plans round.
+lights (gateway auto-off coded, instance 43 unconfirmed), #136 turn the `main_cabinet` floor plans round.
 
 Panel boards are all ESP32-S3-WROOM-1 with 16 MB flash / 8 MB octal PSRAM, GT911 touch
 on I2C, an IO expander, TJA1051 CAN transceiver and 7-36 V input:
@@ -217,6 +217,9 @@ through the gateway as signed ESP-NOW frames.
   two together byte for byte. Update frames are ESP-NOW types 10–13, received only where
   `CONFIG_FIREFLY_ESPNOW_FW_FRAMES` is on (the hub today), so other nodes keep small radio buffers.
 - `components/valve_relay` — pure C rules for getting a valve command over a lossy radio (see *Dump-valve node*).
+- `components/light_timer` — pure C rule for turning off a light left on too long. The gateway's `gw_cargo.c`
+  feeds it the cargo lights' status (#109): counted from the G6's status frames, OFF after
+  `CONFIG_FIREFLY_GW_CARGO_AUTO_OFF_MIN` (default 240, 0 = never), 3 tries 2 s apart, then a fresh count.
 - `components/espnow_auth` — pure C signing, checking and replay protection for
   ESP-NOW frames (own SHA-256/HMAC, checked against the published vectors).
 - `components/board` — board bring-up: RGB timings, GT911, esp_lvgl_port
