@@ -109,9 +109,18 @@ static uint32_t          s_counter_ceiling;
 static SemaphoreHandle_t s_tx_lock;
 static nvs_handle_t      s_nvs;
 static bool              s_nvs_ok;
-static espnow_auth_replay_t s_replay;   /* espnow_rx_task and espnow_fw_task, under s_replay_lock */
-static SemaphoreHandle_t    s_replay_lock;
-static QueueHandle_t        s_fw_queue;    /* update frames, when CONFIG_FIREFLY_ESPNOW_FW_FRAMES */
+/* Each receive task keeps its own replay table, so each sees one sender's
+ * counters in the order they were sent. A shared table let a HELLO handled on
+ * one task mark update pieces still queued for the other as replays. A
+ * sender's counter rises across all its frames, so it also rises within each
+ * task's share; HELLOs go to both, so both stay in sync. */
+typedef struct {
+    QueueHandle_t        q;
+    espnow_auth_replay_t replay;
+} rx_lane_t;
+static rx_lane_t     s_main_lane;
+static rx_lane_t     s_fw_lane;
+static QueueHandle_t s_fw_queue;   /* update frames, when CONFIG_FIREFLY_ESPNOW_FW_FRAMES */
 
 static espnow_link_auth_stats_t s_auth_stats;
 static portMUX_TYPE             s_stats_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -182,11 +191,13 @@ static void espnow_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data,
     memcpy(item.data, data, (size_t)len);
     /* Byte 1 is the inner type; it is only a routing hint until the tag is
      * checked, so a forged one just lands in the other queue and fails there. */
-    if (s_fw_queue != NULL && is_fw_type(data[1])) {
+    if (s_fw_queue != NULL && (is_fw_type(data[1]) || data[1] == ESPNOW_AUTH_TYPE_HELLO)) {
         if (xQueueSend(s_fw_queue, &item, 0) != pdTRUE) {
             STAT_INC(rx_fw_dropped);
         }
-        return;
+        if (data[1] != ESPNOW_AUTH_TYPE_HELLO) {
+            return;
+        }
     }
     if (xQueueSend(s_rx_queue, &item, 0) != pdTRUE) {
         ESP_LOGW(TAG, "rx queue full, dropped a frame");
@@ -271,7 +282,7 @@ static bool is_actuating(uint8_t type)
            type == ESPNOW_FW_FRAME_OFFER || type == ESPNOW_FW_FRAME_CHUNK;
 }
 
-static void handle_signed(const rx_item_t *item)
+static void handle_signed(const rx_item_t *item, espnow_auth_replay_t *replay)
 {
     espnow_auth_msg_t m;
     if (!espnow_auth_open(s_key, item->src, item->data, item->len, &m)) {
@@ -286,11 +297,8 @@ static void handle_signed(const rx_item_t *item)
     if (!hello && !fw && m.payload_len != payload_len_for(m.type)) {
         return;   /* unknown inner type from a newer node, or malformed */
     }
-    xSemaphoreTake(s_replay_lock, portMAX_DELAY);
-    const espnow_auth_verdict_t verdict = espnow_auth_replay_check(
-        &s_replay, item->src, m.counter, is_actuating(m.type), now_ms());
-    xSemaphoreGive(s_replay_lock);
-    switch (verdict) {
+    switch (espnow_auth_replay_check(replay, item->src, m.counter, is_actuating(m.type),
+                                     now_ms())) {
     case ESPNOW_AUTH_ACCEPT:
         break;
     case ESPNOW_AUTH_REPLAY:
@@ -301,11 +309,14 @@ static void handle_signed(const rx_item_t *item)
         STAT_INC(rx_unsynced);
         return;
     }
-    STAT_INC(rx_signed_ok);
     if (hello) {
-        STAT_INC(rx_hello);
+        if (replay == &s_main_lane.replay) {   /* the fw lane gets a copy: count once */
+            STAT_INC(rx_signed_ok);
+            STAT_INC(rx_hello);
+        }
         return;
     }
+    STAT_INC(rx_signed_ok);
     if (fw) {
         if (s_fw_cb != NULL) {
             s_fw_cb(m.type, m.payload, m.payload_len, s_fw_cb_ctx);
@@ -317,14 +328,14 @@ static void handle_signed(const rx_item_t *item)
 
 static void espnow_rx_task(void *arg)
 {
-    QueueHandle_t q = (QueueHandle_t)arg;
+    rx_lane_t *lane = (rx_lane_t *)arg;
     rx_item_t item;
 
     for (;;) {
-        if (xQueueReceive(q, &item, portMAX_DELAY) != pdTRUE) {
+        if (xQueueReceive(lane->q, &item, portMAX_DELAY) != pdTRUE) {
             continue;
         }
-        handle_signed(&item);
+        handle_signed(&item, &lane->replay);
     }
 }
 
@@ -390,7 +401,8 @@ static esp_err_t signed_init(void)
         return ESP_ERR_INVALID_ARG;
     }
     esp_wifi_get_mac(WIFI_IF_STA, s_my_mac);
-    espnow_auth_replay_init(&s_replay);
+    espnow_auth_replay_init(&s_main_lane.replay);
+    espnow_auth_replay_init(&s_fw_lane.replay);
 
     s_tx_lock = xSemaphoreCreateMutex();
     if (s_tx_lock == NULL) {
@@ -562,8 +574,8 @@ esp_err_t espnow_link_init(void)
     ESP_ERROR_CHECK(esp_wifi_set_channel(CONFIG_FIREFLY_ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE));
 
     s_rx_queue = xQueueCreate(RX_QUEUE_LEN, sizeof(rx_item_t));
-    s_replay_lock = xSemaphoreCreateMutex();
-    if (s_rx_queue == NULL || s_replay_lock == NULL) {
+    s_main_lane.q = s_rx_queue;
+    if (s_rx_queue == NULL) {
         return ESP_ERR_NO_MEM;
     }
 
@@ -585,7 +597,7 @@ esp_err_t espnow_link_init(void)
     }
 
     BaseType_t ok = xTaskCreatePinnedToCore(
-        espnow_rx_task, "espnow_rx", ESPNOW_TASK_STACK, s_rx_queue,
+        espnow_rx_task, "espnow_rx", ESPNOW_TASK_STACK, &s_main_lane,
         ESPNOW_TASK_PRIO, NULL, ESPNOW_TASK_CORE);
     if (ok != pdPASS) {
         return ESP_ERR_NO_MEM;
@@ -595,7 +607,8 @@ esp_err_t espnow_link_init(void)
     if (fwq == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    ok = xTaskCreatePinnedToCore(espnow_rx_task, "espnow_fw", ESPNOW_TASK_STACK, fwq,
+    s_fw_lane.q = fwq;
+    ok = xTaskCreatePinnedToCore(espnow_rx_task, "espnow_fw", ESPNOW_TASK_STACK, &s_fw_lane,
                                  FW_TASK_PRIO, NULL, ESPNOW_TASK_CORE);
     if (ok != pdPASS) {
         return ESP_ERR_NO_MEM;

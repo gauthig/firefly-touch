@@ -92,6 +92,18 @@ static uint32_t          s_report_t0;
 
 /* For fw_receiver_describe(). */
 static volatile uint32_t s_offers, s_installs, s_failures;
+
+/* Transfer diagnostics (#140: bedroom_remote received ~30x slower than the
+ * gateway). Logged every STATS_EVERY_MS while a transfer runs. */
+#define STATS_EVERY_MS 2000u
+typedef struct {
+    uint32_t chunks, written, dup, ahead, q_full, reply_fail;
+    uint64_t write_us, handle_us;
+    uint32_t write_max_us, gap_max_ms;
+} rx_stats_t;
+static rx_stats_t        s_st;
+static volatile uint32_t s_q_full;      /* written by the radio task */
+static uint32_t          s_last_chunk_ms;
 static char              s_last[48] = "none";
 
 static uint32_t now_ms(void)
@@ -130,7 +142,9 @@ static void reply(uint8_t code, uint32_t next)
     const fw_reply_t r = { .role = s_cfg.role, .xfer = s_m.counter, .code = code, .next = next };
     uint8_t buf[FW_REPLY_LEN];
     const uint32_t n = fw_wire_reply(&r, buf);
-    espnow_link_send_fw(ESPNOW_FW_FRAME_REPLY, buf, n);
+    if (!espnow_link_send_fw(ESPNOW_FW_FRAME_REPLY, buf, n)) {
+        s_st.reply_fail++;
+    }
 }
 
 static void close_ota(void)
@@ -194,6 +208,7 @@ static void on_offer(const uint8_t *p, uint32_t len)
     }
     s_ota_open = true;
     s_quarter = 0;
+    s_last_chunk_ms = 0;
     fw_rx_begin(&s_rx, &m, now_ms());
     ESP_LOGW(TAG, "receiving v%u.%02u, %" PRIu32 " bytes, into %s", m.ver_major, m.ver_minor,
              m.size, s_spare->label);
@@ -238,9 +253,22 @@ static void on_chunk(const uint8_t *p, uint32_t len)
         c.xfer != s_m.counter) {
         return;
     }
-    switch (fw_rx_chunk(&s_rx, c.offset, c.data, c.len, now_ms())) {
+    const uint32_t t_ms = now_ms();
+    s_st.chunks++;
+    if (s_last_chunk_ms != 0u && t_ms - s_last_chunk_ms > s_st.gap_max_ms) {
+        s_st.gap_max_ms = t_ms - s_last_chunk_ms;
+    }
+    s_last_chunk_ms = t_ms;
+    switch (fw_rx_chunk(&s_rx, c.offset, c.data, c.len, t_ms)) {
     case FW_RX_WRITE: {
+        const int64_t w0 = esp_timer_get_time();
         const esp_err_t err = esp_ota_write(s_ota, c.data, c.len);
+        const uint32_t wus = (uint32_t)(esp_timer_get_time() - w0);
+        s_st.written++;
+        s_st.write_us += wus;
+        if (wus > s_st.write_max_us) {
+            s_st.write_max_us = wus;
+        }
         if (err != ESP_OK) {
             fail(FW_REPLY_FLASH_ERR, esp_err_to_name(err));
             return;
@@ -257,7 +285,10 @@ static void on_chunk(const uint8_t *p, uint32_t len)
         break;
     }
     case FW_RX_DUPLICATE:
+        s_st.dup++;
+        break;
     case FW_RX_AHEAD:
+        s_st.ahead++;
         break;
     case FW_RX_BAD:
     default:
@@ -276,7 +307,9 @@ static void on_rx(uint8_t type, const uint8_t *payload, size_t len, void *ctx)
     }
     item_t it = { .type = type, .len = (uint8_t)len };
     memcpy(it.data, payload, len);
-    xQueueSend(s_q, &it, 0);                      /* full: the hub resends */
+    if (xQueueSend(s_q, &it, 0) != pdTRUE) {      /* full: the hub resends */
+        s_q_full++;
+    }
 }
 
 static void send_report(void)
@@ -291,15 +324,41 @@ static void rx_task(void *arg)
     (void)arg;
     item_t it;
     uint32_t last_report = 0;
+    uint32_t last_stats = 0;
+    espnow_link_auth_stats_t a0 = {0};
     for (;;) {
         if (xQueueReceive(s_q, &it, pdMS_TO_TICKS(TICK_MS)) == pdTRUE) {
+            const int64_t h0 = esp_timer_get_time();
             if (it.type == ESPNOW_FW_FRAME_OFFER) {
                 on_offer(it.data, it.len);
             } else {
                 on_chunk(it.data, it.len);
             }
+            s_st.handle_us += (uint64_t)(esp_timer_get_time() - h0);
         }
         const uint32_t now = now_ms();
+        if (now - last_stats >= STATS_EVERY_MS) {
+            last_stats = now;
+            espnow_link_auth_stats_t a;
+            espnow_link_get_auth_stats(&a);
+            if (s_rx.active || s_st.chunks != 0u) {
+                const uint32_t qf = s_q_full;
+                ESP_LOGW(TAG, "2s: at %" PRIu32 " | chunks %" PRIu32 " new %" PRIu32 " dup %" PRIu32
+                              " ahead %" PRIu32 " | rxq full %" PRIu32 " fwq drop %" PRIu32
+                              " replay %" PRIu32 " badtag %" PRIu32 " | write avg %" PRIu32
+                              " max %" PRIu32 " us, busy %" PRIu32 " ms, gap max %" PRIu32
+                              " ms | tx fail %" PRIu32 " reply fail %" PRIu32,
+                         s_rx.next, s_st.chunks, s_st.written, s_st.dup, s_st.ahead, qf,
+                         a.rx_fw_dropped - a0.rx_fw_dropped, a.rx_replay - a0.rx_replay,
+                         a.rx_bad_tag - a0.rx_bad_tag,
+                         s_st.written ? (uint32_t)(s_st.write_us / s_st.written) : 0u,
+                         s_st.write_max_us, (uint32_t)(s_st.handle_us / 1000u), s_st.gap_max_ms,
+                         a.tx_failed - a0.tx_failed, s_st.reply_fail);
+                s_q_full = 0;
+                memset(&s_st, 0, sizeof(s_st));
+            }
+            a0 = a;
+        }
         if (s_rx.active && fw_rx_timed_out(&s_rx, now)) {
             s_failures++;
             snprintf(s_last, sizeof(s_last), "v%u.%02u: hub went quiet", s_m.ver_major, s_m.ver_minor);
