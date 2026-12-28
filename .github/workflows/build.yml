@@ -135,7 +135,7 @@ jobs:
             components/renogy_solar components/ws_io_expander \
             components/bus_survey components/firefly_dgn \
             components/espnow_auth components/can_recovery \
-            components/valve_relay
+            components/valve_relay components/fw_update components/fw_receiver components/light_timer
 
   # The coach's real hardware identity -- device MACs, the ESP-NOW network
   # key, BLE peer addresses, the EasyTouch account password -- lives only in
@@ -220,6 +220,19 @@ jobs:
           fi
           echo "OK: only the TEST-ONLY network key is tracked."
 
+      - name: Hub update-network password is the public test value only
+        run: |
+          # The services hub's Wi-Fi password (#140) lives only in hub/sdkconfig
+          # and DEVICES.local.md. The committed default starts "TEST-ONLY".
+          if git grep -nE 'HUB_AP_PASSWORD[^"=]*=[[:space:]]*"[^"]+"' \
+               | grep -vE 'HUB_AP_PASSWORD[^"=]*=[[:space:]]*"(TEST-ONLY|\.\.\.|<)' \
+               > /tmp/hits; then
+            echo "::error::A non-test hub Wi-Fi password appears in a tracked file."
+            cat /tmp/hits
+            exit 1
+          fi
+          echo "OK: only the TEST-ONLY hub password is tracked."
+
       - name: Generic credential shapes
         run: |
           # Cheap, high-signal patterns. Deliberately narrow: this repo has no
@@ -292,6 +305,16 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../include ../valve_relay.c test_valve_relay.c -o test_valve_relay
           ./test_valve_relay
+      - name: Compile and run fw_update tests
+        working-directory: components/fw_update/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../include -I../../espnow_auth/include ../../espnow_auth/espnow_auth_hmac.c ../fw_update.c test_fw_update.c -o test_fw_update
+          ./test_fw_update
+      - name: Compile and run light_timer tests
+        working-directory: components/light_timer/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../include ../light_timer.c test_light_timer.c -o test_light_timer
+          ./test_light_timer
       - name: Compile and run can_recovery tests
         working-directory: components/can_recovery/host_test
         run: |
@@ -381,6 +404,22 @@ jobs:
           esp_idf_version: v5.5.5
           target: esp32s3
           command: idf.py -C gateway -B gateway/build build
+
+  # Services hub (#140): remote firmware updates. Its own project on the
+  # gateway's board; the only build with CONFIG_FIREFLY_ESPNOW_FW_FRAMES on.
+  hub:
+    name: Build hub
+    needs: [changes, lint, host-tests]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: idf.py build
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.5
+          target: esp32s3
+          command: idf.py -C hub -B hub/build build
 
   firmware:
     name: Build ${{ matrix.panel }}

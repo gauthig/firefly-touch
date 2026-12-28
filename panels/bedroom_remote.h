@@ -26,12 +26,27 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 6   /* 1.01: BATHROOM drives both bath lights, 13 and 14 (#93)
+#define PANEL_VERSION_MINOR 20  /* 1.01: BATHROOM drives both bath lights, 13 and 14 (#93)
                                  * 1.02: signed ESP-NOW frames, bridged by the gateway (#115);
                                  *       thermostat resends until confirmed; ALL-zones mode row
                                  * 2.04: inside-only all lights, NO CONNECTION (#132, #133)
                                  * 2.05: open dump valve shown in the header (#124)
-                                 * 2.06: signed radio only, retired code removed (#124) */
+                                 * 2.06: signed radio only, retired code removed (#124)
+                                 * 2.07: remote updates through the services hub (#140)
+                                 * 2.08: first update sent over the air (#140), no change
+                                 * 2.09: update pieces no longer wait behind the screen (#140)
+                                 * 2.10: over-the-air speed test (#140), no change
+                                 * 2.11: update timing counters in the log; own replay table per receive task (#140)
+                                 * 2.12: over-the-air test image (#140), no change
+                                 * 2.13: over-the-air range test from the bedroom (#140), no change
+                                 * 2.14: ESP-NOW restarts itself after 30 s of failed sends (#145)
+                                 * 2.15: update answers held and resent, never piled up; radio power save off (#140)
+                                 * 2.16: over-the-air test image for 2.15 (#140), no change
+                                 * 2.17: over-the-air test image, screen-brightness test (#140), no change
+                                 * 2.18: over-the-air test from the bedroom wall (#140), no change
+                                 * 2.19: encrypted update pieces, last answer and IMAGE_OK retried,
+                                 *       image name checked, health-based confirm (#140 review)
+                                 * 2.20: over-the-air test of the encrypted path (#140), no change */
 #define PANEL_HAS_CAN 0
 #define PANEL_HAS_SCREEN_3 1
 #define PANEL_HAS_TAB_BAR 1

@@ -1,16 +1,18 @@
-# firefly-touch partition table — 16 MB flash, single factory app.
+# firefly-touch partition table — 16 MB flash, two app slots (#140, step 3).
 #
-# Firmware updates are USB-flashed only (no OTA — see CLAUDE.md "OTA / Wi-Fi
-# update path"); a dual-OTA layout would only add complexity with no benefit.
+# Remote updates go through the services hub: an update is written to the
+# spare slot and the bootloader switches to it; a new image that does not
+# confirm itself is rolled back. Same layout as hub/ and gateway/. nvs stays at
+# 0x9000 so keys and counters survive the change; the first flash onto this
+# layout must be by USB. Only panels with CONFIG_FIREFLY_ESPNOW_FW_FRAMES take
+# updates today (bedroom_remote); the wired panels get them in #140 step 5.
 #
-# App partition is 4 MB against a current app of ~0.65 MB — generous room for
-# future LVGL assets. ~11 MB remains for the storage partition (custom icon
-# fonts, captured bus logs, config).
+# App partitions must start on a 64 KB (0x10000) boundary. The unused
+# 0x820000-0xFFFFFF (~7.9 MB) was the old, never-used "storage" partition.
 #
-# App partitions must start on a 64 KB (0x10000) boundary.
-#
-# Name,     Type, SubType, Offset,   Size,     Flags
-nvs,        data, nvs,     0x9000,   0x6000,
-phy_init,   data, phy,     0xf000,   0x1000,
-factory,    app,  factory, 0x10000,  0x400000,
-storage,    data, spiffs,  0x410000, 0xBF0000,
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+otadata,  data, ota,     0xF000,   0x2000
+phy_init, data, phy,     0x11000,  0x1000
+ota_0,    app,  ota_0,   0x20000,  0x400000
+ota_1,    app,  ota_1,   0x420000, 0x400000

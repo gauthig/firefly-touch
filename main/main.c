@@ -34,6 +34,8 @@
 
 #if !PANEL_HAS_CAN
 #include "espnow_link.h"
+#include "fw_receiver.h"
+#include "fw_update.h"
 #endif
 
 static const char *TAG = "main";
@@ -164,6 +166,22 @@ static void remote_telem_rx(const espnow_telem_msg_t *msg, void *ctx)
 }
 #endif
 
+#if !PANEL_HAS_CAN && CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+/* Remote updates through the services hub (#140). A new image keeps itself
+ * once it has run 30 s and verified a signed frame from another node (the
+ * gateway's or the hub's); otherwise it rolls back by 90 s (#140 review ARCH-3). */
+static void fw_start(void)
+{
+    const fw_receiver_cfg_t fw = {
+        .role = FW_ROLE_BEDROOM_REMOTE,   /* the one wireless panel today */
+        .ver_major = FIREFLY_VERSION_MAJOR,
+        .ver_minor = PANEL_VERSION_MINOR,
+    };
+    fw_receiver_start(&fw);
+    fw_receiver_watch(NULL);   /* even if the receiver refused to start: a wrong key must roll back */
+}
+#endif
+
 void app_main(void)
 {
     ESP_LOGI(TAG, "firefly-touch panel '%s' (index %d) " FIREFLY_VERSION_FMT,
@@ -191,6 +209,9 @@ void app_main(void)
     espnow_link_set_status_rx_cb(remote_status_rx, NULL);
     espnow_link_set_valve_status_rx_cb(remote_valve_rx, NULL);
     espnow_link_set_telem_rx_cb(remote_telem_rx, NULL);
+#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+    fw_start();
+#endif
 #endif
 
     ESP_LOGI(TAG, "up");

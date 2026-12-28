@@ -40,3 +40,9 @@ CONFIG_TWAI_ISR_IN_IRAM=y
 # go to PSRAM to keep internal RAM for Bluedroid. Do not add
 # CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY: it makes Bluedroid's start-up allocation fail.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+
+# Remote updates through the services hub (#140): a new image that does not
+# confirm itself is rolled back by the bootloader. The update pieces make the
+# signed frames bigger, and the HELLO timer builds one on its stack.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=3072

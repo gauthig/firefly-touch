@@ -46,5 +46,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/panels/sdkconfig.${PANEL}.defaults")
     message(STATUS "firefly-touch: + panels/sdkconfig.${PANEL}.defaults")
 endif()
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/tools/firefly_version.cmake)
+firefly_project_ver(${PANEL}
+    "${CMAKE_CURRENT_SOURCE_DIR}/main/firefly_version.h" FIREFLY_VERSION_MAJOR
+    "${CMAKE_CURRENT_SOURCE_DIR}/panels/${PANEL}.h" PANEL_VERSION_MINOR)
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(firefly_touch)

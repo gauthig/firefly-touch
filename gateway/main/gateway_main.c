@@ -25,6 +25,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "esp_attr.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_gap_ble_api.h"
@@ -33,16 +34,21 @@
 #include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
 #include "ble_host.h"
 #include "easytouch_client.h"
 #include "gw_can.h"
+#include "gw_cargo.h"
 #include "gw_publish.h"
 #include "gw_valve.h"
 #include "espnow_link.h"
+#include "fw_receiver.h"
+#include "fw_update.h"
 #include "hughes_wd_client.h"
 #include "jbd_bms_client.h"
 #include "renogy_solar_client.h"
@@ -717,6 +723,51 @@ static void stress_task(void *arg)
 }
 #endif
 
+/* Sends have failed for a minute and restarting ESP-NOW did not help (#145).
+ * A full restart cured it on 2026-12-28; the CAN panels never depend on the
+ * gateway, and it is back in ~5 s.
+ *
+ * At most STUCK_RESTARTS_MAX of these an hour (#140 review ARCH-4): a cause
+ * that survives a restart must not cycle the six BLE links, the valve node's
+ * restart handshake and CAN every minute for ever. The count lives in RTC
+ * memory, which a software restart keeps and a power cut clears; "an hour" is
+ * the gateway's run time summed over those restarts. */
+#define STUCK_RESTARTS_MAX 3u
+#define STUCK_WINDOW_MS    (60u * 60u * 1000u)
+#define STUCK_MAGIC        0x57C4A11Eu
+
+typedef struct {
+    uint32_t magic;
+    uint32_t count;
+    uint32_t window_ms;
+} stuck_record_t;
+
+static RTC_NOINIT_ATTR stuck_record_t s_stuck;
+
+static void espnow_stuck(uint32_t failing_ms)
+{
+    if (s_stuck.magic != STUCK_MAGIC) {
+        s_stuck = (stuck_record_t){ .magic = STUCK_MAGIC };
+    }
+    const uint32_t up = now_ms();
+    s_stuck.window_ms = s_stuck.window_ms + up < s_stuck.window_ms ? UINT32_MAX : s_stuck.window_ms + up;
+    if (s_stuck.window_ms >= STUCK_WINDOW_MS) {
+        s_stuck.count = 0;                 /* the last ones were long ago: start afresh */
+        s_stuck.window_ms = up;
+    }
+    if (s_stuck.count >= STUCK_RESTARTS_MAX) {
+        ESP_LOGE(TAG, "ESP-NOW sends failing for %" PRIu32 " s -- NOT restarting: already %" PRIu32
+                      " restarts for this in the last hour; ESP-NOW keeps retrying on its own",
+                 failing_ms / 1000u, s_stuck.count);
+        return;
+    }
+    s_stuck.count++;
+    ESP_LOGE(TAG, "ESP-NOW sends failing for %" PRIu32 " s -- restarting the gateway (%" PRIu32
+                  " of at most %u this hour)", failing_ms / 1000u, s_stuck.count, STUCK_RESTARTS_MAX);
+    vTaskDelay(pdMS_TO_TICKS(200));   /* let the log line out */
+    esp_restart();
+}
+
 /* Before BLE: espnow_link brings WiFi up, and the coexistence manager prefers
  * WiFi to be running before Bluedroid starts. */
 static void espnow_start(void)
@@ -727,6 +778,10 @@ static void espnow_start(void)
                  esp_err_to_name(err));
         return;
     }
+    espnow_link_set_stuck_cb(espnow_stuck);
+    /* espnow_link turns radio power saving off; Wi-Fi and Bluetooth together
+     * need it on (coexistence), so put it back before BLE starts. */
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     s_espnow_up = true;
 }
 
@@ -790,6 +845,12 @@ static void report_espnow(void)
              as.test_key ? " (TEST KEY)" : "",
              as.tx_signed, as.tx_failed, as.counter, as.rx_signed_ok, as.rx_hello, as.rx_bad_tag,
              as.rx_replay, as.rx_unsynced, s_bridge_cmds, s_bridge_status, s_hvac_cmds);
+    if (as.tx_failed != 0 || as.radio_restarts != 0) {
+        ESP_LOGW(TAG, "ESP-NOW send health: last error %s, failing now %" PRIu32
+                      " ms, radio restarts %" PRIu32,
+                 as.tx_last_err ? esp_err_to_name((esp_err_t)as.tx_last_err) : "none",
+                 espnow_link_tx_failing_ms(), as.radio_restarts);
+    }
     prev = now;
     prev_ms = t;
 }
@@ -920,7 +981,8 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    if (gw_can_start() != ESP_OK) {
+    const bool can_ok = gw_can_start() == ESP_OK;
+    if (!can_ok) {
         ESP_LOGE(TAG, "CAN failed to start -- continuing without it");
     }
 #if CONFIG_FIREFLY_GW_ESPNOW_ENABLED
@@ -934,6 +996,20 @@ void app_main(void)
 #if CONFIG_FIREFLY_GW_CAN_PUBLISH
     gw_publish_start();
 #endif
+    gw_cargo_start();
+
+    /* Remote updates through the services hub (#140). */
+    bool fw_on = false;
+    if (s_espnow_up) {
+        const fw_receiver_cfg_t fw = {
+            .role = FW_ROLE_GATEWAY, .ver_major = GW_FW_MAJOR, .ver_minor = GW_FW_MINOR,
+        };
+        fw_on = fw_receiver_start(&fw) == ESP_OK;
+    }
+    /* A new image keeps itself once it has verified a signed frame from
+     * another node and heard the G6 on CAN; otherwise it rolls back by 90 s
+     * (#140 review ARCH-3). Started even if ESP-NOW failed: then it rolls back. */
+    fw_receiver_watch(gw_can_g6_alive);
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(REPORT_MS));
@@ -947,6 +1023,12 @@ void app_main(void)
         gw_valve_report();
 #endif
         gw_can_report();
+        gw_cargo_report();
+        if (fw_on) {
+            char line[96];
+            fw_receiver_describe(line, sizeof(line));
+            ESP_LOGI(TAG, "%s", line);
+        }
 #if CONFIG_FIREFLY_GW_CAN_PUBLISH
         gw_publish_report();
 #endif

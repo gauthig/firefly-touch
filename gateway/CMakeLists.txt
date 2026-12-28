@@ -25,12 +25,20 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_auth"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_link"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/firefly_dgn"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/fw_receiver"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/fw_update"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/hughes_watchdog"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/jbd_bms"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/light_timer"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/renogy_solar"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/rvc_protocol"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/valve_relay"
 )
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/../tools/firefly_version.cmake)
+firefly_project_ver(gateway
+    "${CMAKE_CURRENT_SOURCE_DIR}/main/gw_publish.h" GW_FW_MAJOR
+    "${CMAKE_CURRENT_SOURCE_DIR}/main/gw_publish.h" GW_FW_MINOR)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(firefly_gateway)

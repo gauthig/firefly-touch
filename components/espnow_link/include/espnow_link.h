@@ -16,6 +16,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -265,10 +266,42 @@ typedef struct {
     uint32_t rx_bad_tag;        /* wrong key, damaged, or forged */
     uint32_t rx_replay;         /* counter not newer than last accepted */
     uint32_t rx_unsynced;       /* actuating frame from an unsynced sender */
+    uint32_t rx_fw_dropped;     /* update frames dropped because their queue was full */
     uint32_t counter;           /* this node's next send counter */
+    int32_t  tx_last_err;       /* esp_err_t of the latest failed send, 0 if none */
+    uint32_t radio_restarts;    /* ESP-NOW restarts after a run of failed sends (#145) */
 } espnow_link_auth_stats_t;
 
 void espnow_link_get_auth_stats(espnow_link_auth_stats_t *out);
+
+/*
+ * Send-failure recovery (#145). When every send has failed for 30 s, the link
+ * restarts ESP-NOW itself. If sends are still failing 60 s after the first
+ * failure, the callback set here is called once (from the link's receive
+ * task) with the length of the run in ms. With no callback the link does
+ * nothing more: a node that must not restart on its own (the valve node, mid
+ * drive) simply leaves it unset. The gateway restarts.
+ */
+typedef void (*espnow_link_stuck_cb_t)(uint32_t failing_ms);
+void espnow_link_set_stuck_cb(espnow_link_stuck_cb_t cb);
+/* How long sends have been failing without a success, 0 when they work. */
+uint32_t espnow_link_tx_failing_ms(void);
+
+/*
+ * Firmware-update frames through the services hub (#140). Variable length,
+ * formats in components/fw_update. Received only on a node built with
+ * CONFIG_FIREFLY_ESPNOW_FW_FRAMES; every other node drops them unread.
+ * send_fw takes these four types only and fails on a node without the option.
+ * The callback runs in espnow_rx_task with the payload as received.
+ */
+#define ESPNOW_FW_FRAME_OFFER  10u
+#define ESPNOW_FW_FRAME_REPLY  11u
+#define ESPNOW_FW_FRAME_CHUNK  12u
+#define ESPNOW_FW_FRAME_REPORT 13u
+
+typedef void (*espnow_fw_rx_cb_t)(uint8_t type, const uint8_t *payload, size_t len, void *ctx);
+bool espnow_link_send_fw(uint8_t type, const void *payload, size_t len);
+void espnow_link_set_fw_rx_cb(espnow_fw_rx_cb_t cb, void *ctx);
 
 #ifdef __cplusplus
 }

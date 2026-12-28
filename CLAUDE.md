@@ -12,13 +12,14 @@ Three ESP-IDF projects are in use:
 | `bedroom_remote` | root, `-DPANEL=` | 4.3B | signed ESP-NOW to the gateway, no CAN |
 | **gateway** (stool room) | `gateway/` | ESP32-S3-RS485-CAN | CAN (`0x85`), all six BLE devices, ESP-NOW |
 | **valve node** (basement) | `valves/` | ESP32-S3-ETH-8DI-8RO | ESP-NOW only |
+| **services hub** (#140, in development) | `hub/` | ESP32-S3-RS485-CAN | its own WPA2 update network, ESP-NOW; CAN `0x86` from #140 step 5 |
 
 **Retired in v2 and removed from the tree** (#124): `hvac_panel`, which held the thermostat
 link, and `proxy/`, the basement BLE proxy. Tag `v2.00` still has their code.
 
 **Open work is in the GitHub issues**, each with its plan: #123 valve did not open once,
 #125 light instances, #127 publishing, #128 lost frames, #129 library updates, #109 cargo
-lights, #136 turn the `main_cabinet` floor plans round.
+lights (gateway auto-off coded, instance 43 unconfirmed), #136 turn the `main_cabinet` floor plans round.
 
 Panel boards are all ESP32-S3-WROOM-1 with 16 MB flash / 8 MB octal PSRAM, GT911 touch
 on I2C, an IO expander, TJA1051 CAN transceiver and 7-36 V input:
@@ -109,7 +110,10 @@ worked.
 ⚠️ **Credentials never enter a committed file.** Device MACs, the ESP-NOW
 network key, BLE peer addresses and the EasyTouch account password live only in
 the gitignored `DEVICES.local.md` and each project's own `sdkconfig` — see
-*Local machine setup* in the flashing guide. Committed docs name devices by
+*Local machine setup* in the flashing guide. The hub's Wi-Fi password
+(`CONFIG_FIREFLY_HUB_AP_PASSWORD`) too. A fresh clone has none of them, so the
+owner keeps a copy in a password manager; recovery steps are in the flashing
+guide's *Back up your secrets*. Never print the key or a password. Committed docs name devices by
 role. Run `git grep -nEi "([0-9a-f]{2}:){5}[0-9a-f]{2}"` before a docs commit;
 it should return only `AA:BB:CC:DD:EE:FF` placeholders.
 
@@ -207,7 +211,21 @@ through the gateway as signed ESP-NOW frames.
   wraps. Command decoders reject anything not exact. Host-tested (`host_test/`,
   `-lm`). Produced by `gateway/main/gw_publish.c`, read by `main/dgn_rx.c`.
 - `components/can_recovery` — pure C schedule for restarting a CAN controller that went bus-off.
+- `components/fw_update` — pure C rules for remote updates (#140): the signed 64-byte manifest, the
+  device's accept check, the in-order piece transfer over a lossy radio, the frame layouts, and the
+  hub's update-network window. `tools/remote_flash.py` signs the same manifest; a host test pins the
+  two together byte for byte. Update frames are ESP-NOW types 10–13, received only where
+  `CONFIG_FIREFLY_ESPNOW_FW_FRAMES` is on (hub, gateway, `bedroom_remote`), so other nodes keep small radio buffers.
+- `components/fw_receiver` — the device side (#140 step 3): takes an offer from the hub, writes the
+  pieces to the spare slot on its own task, checks the SHA-256, switches slots and restarts. The new
+  image calls `fw_receiver_confirm()` once it has run 30 s (gateway: radio and CAN up); a reset first
+  rolls it back (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). Either way it reports to the hub. Builds to
+  stubs without `FW_FRAMES`. ⚠️ Gateway and panels now use the two-slot `partitions.csv` (app at
+  0x20000): the first flash onto it must be by USB, and `nvs` stays at 0x9000.
 - `components/valve_relay` — pure C rules for getting a valve command over a lossy radio (see *Dump-valve node*).
+- `components/light_timer` — pure C rule for turning off a light left on too long. The gateway's `gw_cargo.c`
+  feeds it the cargo lights' status (#109): counted from the G6's status frames, OFF after
+  `CONFIG_FIREFLY_GW_CARGO_AUTO_OFF_MIN` (default 240, 0 = never), 3 tries 2 s apart, then a fresh count.
 - `components/espnow_auth` — pure C signing, checking and replay protection for
   ESP-NOW frames (own SHA-256/HMAC, checked against the published vectors).
 - `components/board` — board bring-up: RGB timings, GT911, esp_lvgl_port
@@ -875,7 +893,7 @@ coaches and the 44W floor plan — keep its colour language if extending it).
 ## Panels & source-address allocation
 
 `panels/REGISTRY.md` is the **canonical allocation record** for `PANEL_INDEX` and the
-headless CAN nodes. Next free index: 6. Indices must stay below 15.
+headless CAN nodes. Next free index: 7. Indices must stay below 15.
 Source address = `0x80 + PANEL_INDEX` (`main/panel_config.h`); duplicates put
 two nodes at the same CAN address and produce intermittent frame loss rather
 than an obvious failure.
@@ -894,7 +912,20 @@ matrix from it, so a new panel gets build coverage automatically.
 
 `panels/TEMPLATE.h` carries an `#error` guard so it can never be flashed as-is.
 
-## OTA / Wi-Fi update path — a test, not pursued; USB-only by design (2026-08-16, restated 2026-10-16)
+## Remote updates — reversed 2026-12-26: through the services hub (#140)
+
+**Owner's decision 2026-12-26, replacing the one below:** firmware updates go through a new
+node, the services hub (`hub/`), so the busy gateway is not involved. The laptop joins the
+hub's own WPA2 network (`fireflyupdate`), which is **off by default**. It turns on in four
+ways (2026-12-27): for 30 min after the hub powers up, `net on` over its USB cable, UPDATE
+NETWORK on `main_cabinet` (step 5), and later the Android app (#142). The cased board's buttons
+cannot be reached. It goes off 15 min after the last upload or 60 min after it was turned on. Every image carries a manifest signed with the
+network key, and each device checks it and the image's SHA-256 before switching; a new
+image that does not confirm itself is rolled back. The coach's own Wi-Fi is never joined,
+so the WPA3 problem below does not arise. The plan, staging and test plan are in #140; until
+its steps land, devices are still USB-flashed.
+
+### Earlier decision (2026-08-16, restated 2026-10-16): USB only — superseded
 
 Wi-Fi OTA (issues #15–#18) was a **test**: a working Wi-Fi STA +
 `esp_https_ota` transport (issue #16, PR #20) was built and bench-tested, then
@@ -911,8 +942,7 @@ USB-flashed only — see
 parser + transport), the OTA Kconfig menu, `PANEL_HAS_OTA` panel guards, the
 dual-OTA partition layout, and bootloader rollback were all removed
 accordingly; `partitions.csv` is back to a single `factory` app partition.
-Do not reintroduce Wi-Fi/OTA code without revisiting this decision with the
-project owner first.
+That decision was revisited with the owner on 2026-12-26 (above).
 
 ## Specialist agents
 

@@ -43,7 +43,10 @@ extern "C" {
 #define ESPNOW_AUTH_KEY_LEN      32u
 #define ESPNOW_AUTH_HDR_LEN      6u
 #define ESPNOW_AUTH_TAG_LEN      8u
-#define ESPNOW_AUTH_MAX_PAYLOAD  32u
+/* Big enough for a firmware-update piece (#140: 9-byte header + 192 bytes).
+ * The frame stays under ESP-NOW's 250-byte limit. A node sizes its own
+ * buffers (espnow_link) and drops anything longer than it expects. */
+#define ESPNOW_AUTH_MAX_PAYLOAD  208u
 #define ESPNOW_AUTH_OVERHEAD     (ESPNOW_AUTH_HDR_LEN + ESPNOW_AUTH_TAG_LEN)
 #define ESPNOW_AUTH_MAX_FRAME    (ESPNOW_AUTH_OVERHEAD + ESPNOW_AUTH_MAX_PAYLOAD)
 

@@ -1,0 +1,37 @@
+/*
+ * The services hub's internal interfaces (#140).
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "esp_err.h"
+
+#include "fw_update.h"
+
+/* The hub's own firmware version. MAJOR follows main/firefly_version.h. */
+#define HUB_FW_MAJOR 2u
+#define HUB_FW_MINOR 8u   /* 2.07: resend back-off; 2.08: encrypted pieces, refused piece resent at once, waits for the report after a lost last answer, health-based self-confirm, image name check (#140 review) */
+
+/* hub_main.c */
+const uint8_t *hub_key(void);            /* NULL when only the test key is set */
+void hub_window_upload(bool busy);
+uint32_t hub_window_minutes_left(void);
+const char *hub_role_name(uint8_t role);
+/* Updating the hub itself: whether this manifest may be installed here, and
+ * installing it (restarts on success, does not return). */
+fw_check_t hub_self_check(const fw_manifest_t *m);
+esp_err_t hub_self_install(const fw_manifest_t *m, const uint8_t *image);
+
+/* hub_send.c: passes one image to a device over the coach radio. */
+esp_err_t hub_send_start(void);
+bool hub_send_busy(void);
+/* Takes ownership of image (heap) on success. */
+bool hub_send_begin(const uint8_t manifest[FW_MANIFEST_LEN], const fw_manifest_t *m, uint8_t *image);
+/* The transfer's state as JSON, for /status and the laptop tool. */
+void hub_send_status_json(char *buf, size_t cap);
+
+/* hub_web.c */
+esp_err_t hub_web_start(void);

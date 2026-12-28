@@ -16,7 +16,7 @@ push. A panel header without a row here fails the build.
 | `bedroom_remote` | 2 | `0x82`† | `4_3b` | BEDROOM | Bedroom. Wireless, no CAN wiring; reaches the coach through the gateway |
 | `main_cabinet` | 3 | `0x83` | `lcd7b` | MAIN CABINET | Main cabinet. Waveshare 7B, 1024×600 landscape. CAN only |
 
-**Next free index: 6** (source address `0x86`), counted across the panels above *and*
+**Next free index: 7** (source address `0x87`), counted across the panels above *and*
 the headless CAN nodes below.
 
 Index **1** (`0x81`) was never put on a device and may be used; if you do, add the row
@@ -36,6 +36,7 @@ default that `check_panels.py` compares with this table.
 | Node | Index | Source addr | Project | Role |
 |---|---|---|---|---|
 | `gateway` | 5 | `0x85` | `gateway/` | Stool-room RV-C gateway (epic #98): holds all six BLE links, publishes the custom DGNs `0FFC0`–`0FFCF`, bridges lights and thermostat for the wireless panels, relays the dump valves |
+| `hub` | 6 | `0x86` | `hub/` | Services hub (#140, in development): remote firmware updates over its own WPA2 network; later a phone-app link and timers. Joins CAN in #140 step 5 |
 
 **Addresses the coach's own equipment uses.** Never allocate these;
 `check_panels.py` rejects them: `0x8F` the Firefly G6, `0x9C`–`0x9F` the factory wall

@@ -5,6 +5,27 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Added (in development, #140)
+
+- **Services hub** (`hub/`, v2.03): a new node for remote firmware updates, on the gateway's board.
+  Its WPA2 update network `fireflyupdate` is off by default: on for 30 min after the hub powers up,
+  or with `net on` over its USB cable (a `main_cabinet` button follows), and goes off by itself.
+  Uploads need a manifest signed with the network key; the hub passes the image to the device over
+  the signed coach radio, or installs it on itself. Updated itself over the air on the bench.
+- **The gateway (v2.08) and `bedroom_remote` (v2.07) take updates from the hub**
+  (`components/fw_receiver`). Both move to a two-slot flash layout with bootloader rollback, so
+  their next flash must be by USB; after that, no cable.
+- `components/fw_update` (pure C, host-tested), `tools/remote_flash.py` to send an image, and
+  `tools/find_key.py` to recover a lost network key from a device.
+- Docs: how to back up the key and passwords in a password manager, and how to recover them
+  (`docs/FLASHING.md` → *Back up your secrets*).
+
+### Added
+
+- **The cargo-bay lights turn themselves off after 4 hours** (gateway v2.07 on its branch, shipped in v2.08, #109). The gateway counts from the G6's
+  own status, so lights switched on at the wall or from the Firefly app are covered too. The limit and the instance
+  (43, still to be confirmed on the bus, #125) are gateway settings; 0 minutes turns it off.
+
 ### Removed (cleanup, #124)
 
 New builds for the four devices below, merged before a hardware check and flashed later (owner's decision
