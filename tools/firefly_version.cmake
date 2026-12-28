@@ -14,6 +14,9 @@ function(_firefly_define out header macro)
         message(FATAL_ERROR "firefly_project_ver: expected one '#define ${macro} <n>' in ${header}, found ${_n}")
     endif()
     string(REGEX REPLACE "^#define[ \t]+${macro}[ \t]+([0-9]+).*$" "\\1" _v "${_lines}")
+    # A version bump must re-run CMake, or the image keeps the old name and
+    # remote_flash.py refuses it (seen 2026-12-28: v2.20 built as "-2.19").
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${header}")
     set(${out} "${_v}" PARENT_SCOPE)
 endfunction()
 
