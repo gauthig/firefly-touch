@@ -274,6 +274,43 @@ static void test_tx_rules(void)
     assert(fw_tx_poll(&tx, 2u + FW_TX_RESEND_MS, &off, &len) && off == FW_CHUNK_LEN);
 }
 
+/* Back-off: each go-back in a row waits twice as long, up to the ceiling;
+ * progress halves the wait; no progress for FW_TX_GIVE_UP_MS fails. */
+static void test_tx_backoff(void)
+{
+    fw_tx_t tx;
+    uint32_t off, len, t = 0u - 1000u;                 /* crosses the 32-bit wrap */
+    fw_tx_begin(&tx, 100u * FW_CHUNK_LEN, t);
+    while (fw_tx_poll(&tx, t, &off, &len)) {
+    }
+    uint32_t wait = FW_TX_RESEND_MS;
+    for (unsigned i = 0; i < 6u; i++) {
+        assert(!fw_tx_poll(&tx, t + wait - 1u, &off, &len));
+        t += wait;
+        assert(fw_tx_poll(&tx, t, &off, &len) && off == 0u);   /* go back */
+        while (fw_tx_poll(&tx, t, &off, &len)) {
+        }
+        wait = wait * 2u > FW_TX_RESEND_MAX_MS ? FW_TX_RESEND_MAX_MS : wait * 2u;
+    }
+    assert(tx.wait_ms == FW_TX_RESEND_MAX_MS);
+    fw_tx_ack(&tx, FW_CHUNK_LEN, t);                  /* progress: wait halves */
+    assert(tx.wait_ms == FW_TX_RESEND_MAX_MS / 2u && tx.resends == 0u);
+    for (unsigned i = 0; i < 8u; i++) {
+        fw_tx_ack(&tx, (2u + i) * FW_CHUNK_LEN, t);
+    }
+    assert(tx.wait_ms == FW_TX_RESEND_MS);             /* never below the floor */
+
+    /* Silence: fails once FW_TX_GIVE_UP_MS passes without progress. */
+    const uint32_t p = t;
+    for (; t - p < FW_TX_GIVE_UP_MS - 10u; t += 10u) {
+        while (fw_tx_poll(&tx, t, &off, &len)) {
+        }
+    }
+    assert(tx.state == FW_TX_SENDING);
+    t = p + FW_TX_GIVE_UP_MS;
+    assert(!fw_tx_poll(&tx, t, &off, &len) && tx.state == FW_TX_FAILED);
+}
+
 /* -------------------------------------------------------------- window -- */
 
 static void test_window(void)
@@ -396,6 +433,7 @@ int main(void)
     test_check();
     test_rx_rules();
     test_tx_rules();
+    test_tx_backoff();
     test_transfer();
     test_window();
     puts("fw_update: ALL PASS");

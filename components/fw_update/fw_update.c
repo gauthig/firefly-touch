@@ -163,6 +163,8 @@ void fw_tx_begin(fw_tx_t *tx, uint32_t size, uint32_t now_ms)
     memset(tx, 0, sizeof(*tx));
     tx->size = size;
     tx->last_ms = now_ms;
+    tx->progress_ms = now_ms;
+    tx->wait_ms = FW_TX_RESEND_MS;
     tx->state = size == 0u ? FW_TX_FAILED : FW_TX_SENDING;
 }
 
@@ -178,13 +180,19 @@ bool fw_tx_poll(fw_tx_t *tx, uint32_t now_ms, uint32_t *offset, uint32_t *len)
         tx->pieces++;
         return true;
     }
-    if (now_ms - tx->last_ms < FW_TX_RESEND_MS) {
-        return false;                      /* window full: wait for an ack */
-    }
-    if (++tx->resends > FW_TX_MAX_RESENDS) {
+    /* Signed: an ack stamped a moment after this poll's clock reading must not
+     * look like 49 days of silence. */
+    if ((int32_t)(now_ms - tx->progress_ms) >= (int32_t)FW_TX_GIVE_UP_MS) {
         tx->state = FW_TX_FAILED;
         return false;
     }
+    if (now_ms - tx->last_ms < tx->wait_ms) {
+        return false;                      /* window full: wait for an ack */
+    }
+    /* Back off: the next go-back, if this one brings no progress either,
+     * waits twice as long. */
+    tx->wait_ms = tx->wait_ms * 2u > FW_TX_RESEND_MAX_MS ? FW_TX_RESEND_MAX_MS : tx->wait_ms * 2u;
+    tx->resends++;
     tx->last_ms = now_ms;
     tx->sent = tx->acked;                  /* go back to the first gap */
     *offset = tx->sent;
@@ -205,7 +213,9 @@ void fw_tx_ack(fw_tx_t *tx, uint32_t next, uint32_t now_ms)
         tx->sent = next;
     }
     tx->last_ms = now_ms;
+    tx->progress_ms = now_ms;
     tx->resends = 0u;
+    tx->wait_ms = tx->wait_ms / 2u < FW_TX_RESEND_MS ? FW_TX_RESEND_MS : tx->wait_ms / 2u;
     if (tx->acked == tx->size) {
         tx->state = FW_TX_DONE;
     }
