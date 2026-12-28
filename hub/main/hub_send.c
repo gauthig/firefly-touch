@@ -297,11 +297,11 @@ void hub_send_status_json(char *buf, size_t cap)
     snprintf(buf, cap,
              "{\"hub\":\"%u.%02u\",\"window_minutes\":%" PRIu32 ",\"state\":\"%s\","
              "\"target\":\"%s\",\"version\":\"%u.%02u\",\"size\":%" PRIu32 ",\"acked\":%" PRIu32 ","
-             "\"result\":\"%s\"}",
+             "\"pieces\":%" PRIu32 ",\"result\":\"%s\"}",
              HUB_FW_MAJOR, HUB_FW_MINOR, hub_window_minutes_left(), k_state_names[s_state],
              any ? hub_role_name(s_m.role) : "", any ? s_m.ver_major : 0u, any ? s_m.ver_minor : 0u,
              any ? s_m.size : 0u, s_state == ST_SEND || s_state == ST_RESULT ? s_tx.acked
                                   : (s_state == ST_REPORT || s_state == ST_DONE ? s_m.size : 0u),
-             s_result);
+             any ? s_tx.pieces : 0u, s_result);
     xSemaphoreGive(s_lock);
 }

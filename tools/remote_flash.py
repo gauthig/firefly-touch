@@ -49,6 +49,7 @@ KEY_SOURCES = ["hub/sdkconfig", "gateway/sdkconfig", "valves/sdkconfig",
                "build_bedroom_remote/sdkconfig"]
 LABEL = b"firefly-fw-manifest"
 FLAG_ALLOW_DOWNGRADE = 0x01
+FW_CHUNK_LEN = 192           # bytes per piece on the radio (FW_CHUNK_LEN in fw_update.h)
 RECOVERY = "see docs/FLASHING.md -> Back up your secrets"
 
 
@@ -229,7 +230,12 @@ def main() -> None:
             print("  (hub not answering, retrying)")
             continue
         size = st.get("size") or 1
-        line = f"  {st['state']}: {100 * st.get('acked', 0) // size}%"
+        acked = st.get("acked", 0)
+        line = f"  {st['state']}: {100 * acked // size}%"
+        needed = -(-acked // FW_CHUNK_LEN)
+        pieces = st.get("pieces", 0)
+        if pieces and needed and st["state"] in ("send", "sending"):
+            line += f"  (pieces resent: {100 * max(pieces - needed, 0) // pieces}%)"
         if line != last:
             print(line)
             last = line

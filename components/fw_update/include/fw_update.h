@@ -89,7 +89,9 @@ fw_check_t fw_update_check(const fw_manifest_t *m, const fw_device_t *me);
 #define FW_CHUNK_LEN      192u     /* fits one signed ESP-NOW frame with its offset */
 #define FW_TX_WINDOW      4u       /* chunks in flight */
 #define FW_TX_RESEND_MS   60u      /* no progress for this long: go back and resend */
-#define FW_TX_MAX_RESENDS 50u      /* go-backs in a row without progress: give up (~3 s) */
+#define FW_TX_MAX_RESENDS 130u     /* go-backs in a row without progress: give up (~8 s). Under
+                                      * FW_RX_IDLE_MS, so the sender gives up first. Was 50 (~3 s),
+                                      * which failed through the coach's walls (#140, 2026-12-27). */
 #define FW_RX_IDLE_MS     10000u   /* receiver abandons a transfer silent this long */
 
 /* Length of the chunk at offset (the last one may be short), 0 past the end. */
@@ -141,6 +143,7 @@ typedef struct {
     uint32_t sent;        /* next offset to send */
     uint32_t last_ms;     /* last progress or go-back */
     uint32_t resends;     /* go-backs since the last progress */
+    uint32_t pieces;      /* chunks sent in all, resends included: link quality */
 } fw_tx_t;
 
 void fw_tx_begin(fw_tx_t *tx, uint32_t size, uint32_t now_ms);

@@ -175,6 +175,7 @@ bool fw_tx_poll(fw_tx_t *tx, uint32_t now_ms, uint32_t *offset, uint32_t *len)
         *offset = tx->sent;
         *len = fw_chunk_len(tx->size, tx->sent);
         tx->sent += *len;
+        tx->pieces++;
         return true;
     }
     if (now_ms - tx->last_ms < FW_TX_RESEND_MS) {
@@ -189,6 +190,7 @@ bool fw_tx_poll(fw_tx_t *tx, uint32_t now_ms, uint32_t *offset, uint32_t *len)
     *offset = tx->sent;
     *len = fw_chunk_len(tx->size, tx->sent);
     tx->sent += *len;
+    tx->pieces++;
     return true;
 }
 
