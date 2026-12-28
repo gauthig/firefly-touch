@@ -13,7 +13,7 @@
 
 /* The hub's own firmware version. MAJOR follows main/firefly_version.h. */
 #define HUB_FW_MAJOR 2u
-#define HUB_FW_MINOR 7u
+#define HUB_FW_MINOR 8u   /* 2.07: resend back-off; 2.08: encrypted pieces, refused piece resent at once, waits for the report after a lost last answer, health-based self-confirm, image name check (#140 review) */
 
 /* hub_main.c */
 const uint8_t *hub_key(void);            /* NULL when only the test key is set */

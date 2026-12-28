@@ -168,18 +168,8 @@ static void remote_telem_rx(const espnow_telem_msg_t *msg, void *ctx)
 
 #if !PANEL_HAS_CAN && CONFIG_FIREFLY_ESPNOW_FW_FRAMES
 /* Remote updates through the services hub (#140). A new image keeps itself
- * once it has run for 30 s with its radio up (a crash or hang before then
- * rolls it back). The gateway being away is not a fault of the image. */
-#define FW_CONFIRM_AFTER_MS 30000u
-
-static void fw_confirm_task(void *arg)
-{
-    (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(FW_CONFIRM_AFTER_MS));
-    fw_receiver_confirm(true);
-    vTaskDelete(NULL);
-}
-
+ * once it has run 30 s and verified a signed frame from another node (the
+ * gateway's or the hub's); otherwise it rolls back by 90 s (#140 review ARCH-3). */
 static void fw_start(void)
 {
     const fw_receiver_cfg_t fw = {
@@ -187,9 +177,8 @@ static void fw_start(void)
         .ver_major = FIREFLY_VERSION_MAJOR,
         .ver_minor = PANEL_VERSION_MINOR,
     };
-    if (fw_receiver_start(&fw) == ESP_OK) {
-        xTaskCreate(fw_confirm_task, "fw_confirm", 3072, NULL, 3, NULL);
-    }
+    fw_receiver_start(&fw);
+    fw_receiver_watch(NULL);   /* even if the receiver refused to start: a wrong key must roll back */
 }
 #endif
 

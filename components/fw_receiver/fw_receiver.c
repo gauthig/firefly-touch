@@ -18,6 +18,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -44,6 +45,10 @@ void fw_receiver_describe(char *buf, unsigned cap)
 {
     snprintf(buf, cap, "fw: off");
 }
+void fw_receiver_watch(bool (*extra_ok)(void))
+{
+    (void)extra_ok;
+}
 #else
 #if !CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
 #error "fw_receiver needs CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y: a bad image must roll back by itself"
@@ -55,8 +60,10 @@ static const char *TAG = "fw_rx";
 #define TASK_STACK       4096
 #define TASK_PRIO        5
 #define TICK_MS          100u
-#define REPLY_REPEATS    3u          /* IMAGE_OK is sent this many times... */
-#define REPLY_GAP_MS     100u        /* ...this far apart */
+#define REPLY_REPEATS    3u          /* IMAGE_OK goes out this many times... */
+#define REPLY_GAP_MS     100u        /* ...this far apart... */
+#define REPLY_TRIES      40u         /* ...with up to this many attempts in all, */
+#define REPLY_RETRY_MS   20u         /* this far apart when the radio queue refuses one */
 #define RESTART_DELAY_MS 1000u
 #define REPORT_EVERY_MS  2000u
 #define REPORT_FOR_MS    30000u
@@ -75,6 +82,7 @@ _Static_assert(FW_CHUNK_MAX_LEN >= FW_MANIFEST_LEN && FW_CHUNK_MAX_LEN <= 255u, 
 
 static fw_receiver_cfg_t s_cfg;
 static uint8_t           s_key[ESPNOW_AUTH_KEY_LEN];
+static uint8_t           s_ckey[FW_CRYPT_KEY_LEN];   /* piece decryption */
 static QueueHandle_t     s_q;
 static const esp_partition_t *s_spare;
 
@@ -284,6 +292,35 @@ static void on_offer(const uint8_t *p, uint32_t len)
 
 /* ---------------------------------------------------------------- piece -- */
 
+/*
+ * The image's own name and version, from its app description (PROJECT_VER,
+ * "<device>-<major>.<minor>", set by each project's CMakeLists.txt), must be
+ * this device's name and the manifest's version (#140 review ARCH-7): the
+ * manifest's role comes from the laptop tool's command line, and every panel
+ * builds to the same project name.
+ */
+static bool image_is_mine(void)
+{
+    esp_app_desc_t got;
+    if (esp_ota_get_partition_description(s_spare, &got) != ESP_OK) {
+        return false;
+    }
+    const char *mine = esp_app_get_description()->version;
+    const char *dash = strrchr(mine, '-');
+    if (dash == NULL) {
+        ESP_LOGE(TAG, "running image's version \"%s\" has no device name", mine);
+        return false;
+    }
+    char want[sizeof(got.version)];
+    snprintf(want, sizeof(want), "%.*s-%u.%02u", (int)(dash - mine), mine, s_m.ver_major, s_m.ver_minor);
+    got.version[sizeof(got.version) - 1] = '\0';
+    if (strcmp(got.version, want) != 0) {
+        ESP_LOGE(TAG, "image says \"%s\", expected \"%s\"", got.version, want);
+        return false;
+    }
+    return true;
+}
+
 static void install(void)
 {
     const fw_rx_finish_t f = fw_rx_finish(&s_rx);
@@ -293,9 +330,15 @@ static void install(void)
     }
     s_ota_open = false;
     esp_err_t err = esp_ota_end(s_ota);            /* also checks the image's own format */
-    if (err == ESP_OK) {
-        err = esp_ota_set_boot_partition(s_spare);
+    if (err != ESP_OK) {
+        fail(FW_REPLY_IMAGE_BAD, esp_err_to_name(err));
+        return;
     }
+    if (!image_is_mine()) {
+        fail(FW_REPLY_IMAGE_BAD, "image built for another device or version");
+        return;
+    }
+    err = esp_ota_set_boot_partition(s_spare);
     if (err != ESP_OK) {
         fail(FW_REPLY_IMAGE_BAD, esp_err_to_name(err));
         return;
@@ -305,9 +348,16 @@ static void install(void)
     s_installs++;
     ESP_LOGW(TAG, "v%u.%02u verified and installed in %s: restarting", s_m.ver_major,
              s_m.ver_minor, s_spare->label);
-    for (uint32_t i = 0; i < REPLY_REPEATS; i++) {
-        reply(FW_REPLY_IMAGE_OK, s_m.size);
-        vTaskDelay(pdMS_TO_TICKS(REPLY_GAP_MS));
+    /* The hub waits for this; a send the radio queue refuses is tried again
+     * (#140 review ARCH-2: three unchecked sends could all be lost). */
+    uint32_t sent = 0;
+    for (uint32_t i = 0; i < REPLY_TRIES && sent < REPLY_REPEATS; i++) {
+        if (reply(FW_REPLY_IMAGE_OK, s_m.size)) {
+            sent++;
+            vTaskDelay(pdMS_TO_TICKS(REPLY_GAP_MS));
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(REPLY_RETRY_MS));
+        }
     }
     vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
     esp_restart();
@@ -326,10 +376,19 @@ static void on_chunk(const uint8_t *p, uint32_t len)
         s_st.gap_max_ms = t_ms - s_last_chunk_ms;
     }
     s_last_chunk_ms = t_ms;
-    switch (fw_rx_chunk(&s_rx, c.offset, c.data, c.len, t_ms)) {
+    /* Pieces are encrypted on the air (#140 review ARCH-1). Only the piece
+     * that will be written needs its plain bytes. */
+    uint8_t plain[FW_CHUNK_LEN];
+    const uint8_t *data = c.data;
+    if (c.offset == s_rx.next && c.len <= sizeof(plain)) {
+        memcpy(plain, c.data, c.len);
+        fw_chunk_crypt(s_ckey, c.role, c.xfer, c.offset, plain, c.len);
+        data = plain;
+    }
+    switch (fw_rx_chunk(&s_rx, c.offset, data, c.len, t_ms)) {
     case FW_RX_WRITE: {
         const int64_t w0 = esp_timer_get_time();
-        const esp_err_t err = esp_ota_write(s_ota, c.data, c.len);
+        const esp_err_t err = esp_ota_write(s_ota, data, c.len);
         const uint32_t wus = (uint32_t)(esp_timer_get_time() - w0);
         s_st.written++;
         s_st.write_us += wus;
@@ -346,6 +405,11 @@ static void on_chunk(const uint8_t *p, uint32_t len)
             ESP_LOGI(TAG, "%" PRIu32 "%% received", q * 25u);
         }
         if (s_rx.next >= s_rx.size) {
+            /* Tell the hub every byte is here before the checks, which take a
+             * moment: it then waits for IMAGE_OK, or for the restart report. */
+            for (uint32_t i = 0; i < REPLY_TRIES && !reply(FW_REPLY_RECEIVING, s_rx.size); i++) {
+                vTaskDelay(pdMS_TO_TICKS(REPLY_RETRY_MS));
+            }
             install();                            /* restarts on success */
             return;
         }
@@ -455,6 +519,7 @@ esp_err_t fw_receiver_start(const fw_receiver_cfg_t *cfg)
         ESP_LOGE(TAG, "no real network key: remote updates off");
         return ESP_ERR_INVALID_STATE;
     }
+    fw_crypt_key(s_key, s_ckey);
     s_spare = esp_ota_get_next_update_partition(NULL);
     if (s_spare == NULL) {
         ESP_LOGE(TAG, "no spare app slot (one-slot partition table?): remote updates off");
@@ -504,6 +569,66 @@ void fw_receiver_confirm(bool healthy)
              same ? "installed" : "rolled back");
     s_report_t0 = now_ms();
     s_report_armed = true;
+}
+
+/*
+ * When to keep a new image (#140 review ARCH-3). Starting is not enough: an
+ * image built from a regenerated sdkconfig carries the public test key, comes
+ * up "healthy" and hears nobody, and the gateway would then strand the valves
+ * until a USB flash. A new image is kept once it has run WATCH_AFTER_MS and has
+ * verified at least one signed frame from another node (the key and channel
+ * work), plus the device's own check; if that has not happened by
+ * WATCH_LIMIT_MS it rolls back at once, rather than at some later reset.
+ */
+#define WATCH_AFTER_MS 30000u
+#define WATCH_LIMIT_MS 90000u
+#define WATCH_STEP_MS  1000u
+
+static bool (*s_extra_ok)(void);
+
+static void watch_task(void *arg)
+{
+    const bool trial = (bool)(uintptr_t)arg;
+    vTaskDelay(pdMS_TO_TICKS(WATCH_AFTER_MS));
+    for (;;) {
+        espnow_link_auth_stats_t a;
+        espnow_link_get_auth_stats(&a);
+        const bool heard = a.rx_signed_ok > 0u;
+        const bool extra = s_extra_ok == NULL || s_extra_ok();
+        if (!trial || (heard && extra)) {
+            fw_receiver_confirm(true);
+            break;
+        }
+        if (now_ms() >= WATCH_LIMIT_MS) {          /* time since boot */
+            ESP_LOGE(TAG, "new image not healthy after %u s:%s%s", (unsigned)(WATCH_LIMIT_MS / 1000u),
+                     heard ? "" : " no signed frame heard from another node (key? channel?)",
+                     extra ? "" : " the device's own check failed");
+            fw_receiver_confirm(false);           /* rolls back; does not return */
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(WATCH_STEP_MS));
+    }
+    vTaskDelete(NULL);
+}
+
+void fw_receiver_watch(bool (*extra_ok)(void))
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
+    if (running != NULL) {
+        esp_ota_get_state_partition(running, &st);
+    }
+    if (st == ESP_OTA_IMG_NEW) {
+        /* A rollback bootloader turns NEW into PENDING_VERIFY before the app
+         * starts; seeing NEW means this unit's bootloader cannot roll back. */
+        ESP_LOGE(TAG, "this unit's bootloader has no rollback: a bad remote update would not be "
+                      "undone. USB-flash it (flash_args writes the bootloader too)");
+    }
+    s_extra_ok = extra_ok;
+    const bool trial = st == ESP_OTA_IMG_PENDING_VERIFY;
+    if (xTaskCreate(watch_task, "fw_watch", 3072, (void *)(uintptr_t)trial, 3, NULL) != pdPASS) {
+        fw_receiver_confirm(true);                /* cannot watch: never strand a working unit */
+    }
 }
 
 void fw_receiver_describe(char *buf, unsigned cap)

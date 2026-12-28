@@ -51,6 +51,8 @@ LABEL = b"firefly-fw-manifest"
 FLAG_ALLOW_DOWNGRADE = 0x01
 FW_CHUNK_LEN = 192           # bytes per piece on the radio (FW_CHUNK_LEN in fw_update.h)
 RECOVERY = "see docs/FLASHING.md -> Back up your secrets"
+APP_DESC_OFF = 32            # esp_app_desc_t: after the image header (24) and first segment header (8)
+APP_DESC_MAGIC = 0xABCD5432
 
 
 def fail(msg: str) -> None:
@@ -107,6 +109,16 @@ def manifest(key: bytes, role_id: int, ver: tuple[int, int], flags: int,
     assert len(body) == 48
     tag = hmac.new(key, LABEL + body, hashlib.sha256).digest()[:16]
     return body + tag
+
+
+def image_name(image: bytes) -> str | None:
+    """The image's own PROJECT_VER, "<device>-<major>.<minor>" (tools/firefly_version.cmake)."""
+    if len(image) < APP_DESC_OFF + 48:
+        return None
+    (magic,) = struct.unpack_from("<I", image, APP_DESC_OFF)
+    if magic != APP_DESC_MAGIC:
+        return None
+    return image[APP_DESC_OFF + 16:APP_DESC_OFF + 48].split(b"\0")[0].decode(errors="replace")
 
 
 def get_status(hub: str) -> dict:
@@ -197,7 +209,20 @@ def main() -> None:
         if ver is None:
             fail(f"{a.device} has no version in its source yet; pass --version")
 
+    # The image must say which device and version it is (#140 review ARCH-7): the
+    # device name on the command line alone could sign a main_cabinet image for
+    # bedroom_remote, and a stale build would carry the wrong version.
+    want = f"{a.device}-{ver[0]}.{ver[1]:02d}"
+    got = image_name(image)
+    if got != want:
+        fail(f"{img_path.name} calls itself '{got}', not '{want}': wrong image, or rebuild it")
+
     key = load_key(a.sdkconfig)
+    # An image built without the real key (a regenerated sdkconfig) would come
+    # up deaf and roll back; refuse it here. Yes/no only: the key is never shown.
+    if key.hex().encode() not in image.lower():
+        fail("this image was not built with the network key in your local sdkconfig "
+             f"(regenerated sdkconfig?) -- nothing sent ({RECOVERY})")
     counter = int(time.time())
     flags = FLAG_ALLOW_DOWNGRADE if a.allow_downgrade else 0
     body = manifest(key, role_id, ver, flags, image, counter) + image

@@ -69,6 +69,7 @@ static fw_tx_t       s_tx;
 static uint32_t      s_state_ms;
 static uint32_t      s_last_offer_ms;
 static uint32_t      s_t0;
+static uint8_t       s_ckey[FW_CRYPT_KEY_LEN];   /* piece encryption, from the network key */
 static char          s_result[120];
 
 static uint32_t now_ms(void)
@@ -200,12 +201,22 @@ static void step(uint32_t now)
         uint8_t frame[FW_CHUNK_MAX_LEN];
         while (fw_tx_poll(&s_tx, now, &off, &len)) {
             const uint32_t n = fw_wire_chunk(s_m.role, s_m.counter, off, &s_img[off], len, frame);
+            /* Encrypted on the air: the image holds the network key (#140 review ARCH-1). */
+            fw_chunk_crypt(s_ckey, s_m.role, s_m.counter, off, &frame[FW_CHUNK_HDR_LEN], len);
             if (!espnow_link_send_fw(ESPNOW_FW_FRAME_CHUNK, frame, n)) {
-                break;   /* radio queue full: the resend timer picks it up */
+                fw_tx_unsend(&s_tx, off);   /* radio queue full: this piece goes first next time */
+                break;
             }
         }
         if (s_tx.state == FW_TX_DONE) {
             enter(ST_RESULT, now);
+        } else if (s_tx.state == FW_TX_FAILED && s_tx.high == s_m.size) {
+            /* Every piece went out at least once, so the device may have the
+             * whole image and only its last answers were lost (#140 review
+             * ARCH-2): its report after the restart settles it. */
+            enter(ST_REPORT, now);
+            ESP_LOGW(TAG, "%s stopped answering after the last piece: waiting for its restart report",
+                     hub_role_name(s_m.role));
         } else if (s_tx.state == FW_TX_FAILED) {
             finish(ST_FAILED, "link lost at %" PRIu32 " of %" PRIu32 " bytes; nothing installed",
                    s_tx.acked, s_m.size);
@@ -221,7 +232,7 @@ static void step(uint32_t now)
         break;
     case ST_REPORT:
         if (now - s_state_ms >= REPORT_FOR_MS) {
-            finish(ST_FAILED, "sent and checked, but %s never reported back after restarting: "
+            finish(ST_FAILED, "image sent, but %s never reported running it: "
                               "look at the device", hub_role_name(s_m.role));
         }
         break;
@@ -276,6 +287,7 @@ bool hub_send_begin(const uint8_t manifest[FW_MANIFEST_LEN], const fw_manifest_t
         const uint32_t now = now_ms();
         s_m = *m;
         memcpy(s_offer, manifest, FW_MANIFEST_LEN);
+        fw_crypt_key(hub_key(), s_ckey);   /* uploads are accepted only with the real key */
         s_img = image;
         s_t0 = now;
         s_last_offer_ms = now - OFFER_EVERY_MS;   /* offer at once */

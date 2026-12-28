@@ -178,6 +178,9 @@ bool fw_tx_poll(fw_tx_t *tx, uint32_t now_ms, uint32_t *offset, uint32_t *len)
         *len = fw_chunk_len(tx->size, tx->sent);
         tx->sent += *len;
         tx->pieces++;
+        if (tx->sent > tx->high) {
+            tx->high = tx->sent;
+        }
         return true;
     }
     /* Signed: an ack stamped a moment after this poll's clock reading must not
@@ -202,6 +205,19 @@ bool fw_tx_poll(fw_tx_t *tx, uint32_t now_ms, uint32_t *offset, uint32_t *len)
     return true;
 }
 
+void fw_tx_unsend(fw_tx_t *tx, uint32_t offset)
+{
+    const uint32_t len = fw_chunk_len(tx->size, offset);
+    if (tx->state != FW_TX_SENDING || len == 0u || offset < tx->acked || offset + len != tx->sent) {
+        return;                            /* not the chunk just handed out */
+    }
+    tx->sent = offset;
+    tx->pieces--;
+    if (tx->high == offset + len) {
+        tx->high = offset;
+    }
+}
+
 void fw_tx_ack(fw_tx_t *tx, uint32_t next, uint32_t now_ms)
 {
     if (tx->state != FW_TX_SENDING || next <= tx->acked || next > tx->size ||
@@ -218,6 +234,35 @@ void fw_tx_ack(fw_tx_t *tx, uint32_t next, uint32_t now_ms)
     tx->wait_ms = tx->wait_ms / 2u < FW_TX_RESEND_MS ? FW_TX_RESEND_MS : tx->wait_ms / 2u;
     if (tx->acked == tx->size) {
         tx->state = FW_TX_DONE;
+    }
+}
+
+/* ------------------------------------------------------------ encryption -- */
+
+static const uint8_t k_ckey_label[] = "firefly-fw-chunk-key";
+static const uint8_t k_block_label[] = "firefly-fw-chunk";
+
+void fw_crypt_key(const uint8_t net_key[32], uint8_t out[FW_CRYPT_KEY_LEN])
+{
+    static const uint8_t k = 'K';
+    espnow_hmac_sha256(net_key, 32, k_ckey_label, sizeof(k_ckey_label) - 1u, &k, 1u, out);
+}
+
+void fw_chunk_crypt(const uint8_t ckey[FW_CRYPT_KEY_LEN], uint8_t role, uint32_t xfer,
+                    uint32_t offset, uint8_t *data, uint32_t len)
+{
+    for (uint32_t pos = 0; pos < len; pos += ESPNOW_SHA256_LEN) {
+        uint8_t msg[9];
+        msg[0] = role;
+        put32(&msg[1], xfer);
+        put32(&msg[5], offset + pos);
+        uint8_t ks[ESPNOW_SHA256_LEN];
+        espnow_hmac_sha256(ckey, FW_CRYPT_KEY_LEN, k_block_label, sizeof(k_block_label) - 1u,
+                           msg, sizeof(msg), ks);
+        const uint32_t n = len - pos < ESPNOW_SHA256_LEN ? len - pos : ESPNOW_SHA256_LEN;
+        for (uint32_t i = 0; i < n; i++) {
+            data[pos + i] ^= ks[i];
+        }
     }
 }
 

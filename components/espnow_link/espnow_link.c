@@ -136,9 +136,11 @@ static const uint8_t k_broadcast_mac[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF }
 
 /* Send-failure recovery (#145). The gateway once spent hours with every
  * broadcast failing after 16 h up, and nothing noticed. A run of failures with
- * no success in between restarts ESP-NOW after TX_STUCK_RADIO_MS; if that does
- * not cure it, the application's stuck callback (if any) is called after
- * TX_STUCK_APP_MS. Times compared as differences, so the 49.7-day wrap is safe. */
+ * no success in between restarts ESP-NOW after TX_STUCK_RADIO_MS, and again
+ * every TX_STUCK_RADIO_MS while it lasts (a node with no stuck callback must not
+ * stay deaf after one failed restart); if that does not cure it, the
+ * application's stuck callback (if any) is called once, after TX_STUCK_APP_MS.
+ * Times compared as differences, so the 49.7-day wrap is safe. */
 #define TX_STUCK_RADIO_MS   30000u
 #define TX_STUCK_APP_MS     60000u
 #define TX_FAIL_LOG_MS      10000u
@@ -148,6 +150,7 @@ static bool                   s_tx_failing;       /* in a run of failures */
 static uint32_t               s_tx_fail_start_ms;
 static uint32_t               s_tx_fail_log_ms;
 static bool                   s_radio_restarted;  /* already tried in this run */
+static uint32_t               s_radio_restart_ms; /* last try */
 static bool                   s_app_called;       /* stuck callback already called in this run */
 static espnow_link_stuck_cb_t s_stuck_cb;
 
@@ -443,12 +446,21 @@ static bool send_signed(uint8_t type, const void *payload, size_t len)
 static esp_err_t radio_restart_locked(void)
 {
     esp_now_unregister_recv_cb();
-    esp_err_t err = esp_now_deinit();
+    esp_now_deinit();                      /* an error here (already down) is no reason to stop */
+    esp_err_t err = esp_now_init();
     if (err == ESP_OK) {
-        err = esp_now_init();
-    }
-    if (err == ESP_OK) {
-        err = esp_wifi_set_channel(CONFIG_FIREFLY_ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+        /* Only if it moved: with the hub's update network up, setting the
+         * channel may be refused, and the channel is already right. */
+        uint8_t ch = 0;
+        wifi_second_chan_t second;
+        if (esp_wifi_get_channel(&ch, &second) != ESP_OK || ch != CONFIG_FIREFLY_ESPNOW_CHANNEL) {
+            const esp_err_t cerr = esp_wifi_set_channel(CONFIG_FIREFLY_ESPNOW_CHANNEL,
+                                                        WIFI_SECOND_CHAN_NONE);
+            if (cerr != ESP_OK) {
+                ESP_LOGW(TAG, "radio restart: channel %d not set: %s", CONFIG_FIREFLY_ESPNOW_CHANNEL,
+                         esp_err_to_name(cerr));
+            }
+        }
     }
     if (err == ESP_OK) {
         esp_now_peer_info_t bcast = {0};
@@ -478,8 +490,11 @@ static void tx_health_check(void)
     xSemaphoreTake(s_tx_lock, portMAX_DELAY);
     if (s_tx_failing) {
         run_ms = now_ms() - s_tx_fail_start_ms;
-        if (!s_radio_restarted && run_ms >= TX_STUCK_RADIO_MS) {
+        const uint32_t t = now_ms();
+        if (run_ms >= TX_STUCK_RADIO_MS &&
+            (!s_radio_restarted || t - s_radio_restart_ms >= TX_STUCK_RADIO_MS)) {
             s_radio_restarted = true;
+            s_radio_restart_ms = t;
             restart_radio = true;
             rerr = radio_restart_locked();
         } else if (s_radio_restarted && !s_app_called && run_ms >= TX_STUCK_APP_MS) {

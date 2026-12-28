@@ -25,6 +25,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include "esp_attr.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_gap_ble_api.h"
@@ -724,11 +725,45 @@ static void stress_task(void *arg)
 
 /* Sends have failed for a minute and restarting ESP-NOW did not help (#145).
  * A full restart cured it on 2026-12-28; the CAN panels never depend on the
- * gateway, and it is back in ~5 s. */
+ * gateway, and it is back in ~5 s.
+ *
+ * At most STUCK_RESTARTS_MAX of these an hour (#140 review ARCH-4): a cause
+ * that survives a restart must not cycle the six BLE links, the valve node's
+ * restart handshake and CAN every minute for ever. The count lives in RTC
+ * memory, which a software restart keeps and a power cut clears; "an hour" is
+ * the gateway's run time summed over those restarts. */
+#define STUCK_RESTARTS_MAX 3u
+#define STUCK_WINDOW_MS    (60u * 60u * 1000u)
+#define STUCK_MAGIC        0x57C4A11Eu
+
+typedef struct {
+    uint32_t magic;
+    uint32_t count;
+    uint32_t window_ms;
+} stuck_record_t;
+
+static RTC_NOINIT_ATTR stuck_record_t s_stuck;
+
 static void espnow_stuck(uint32_t failing_ms)
 {
-    ESP_LOGE(TAG, "ESP-NOW sends failing for %" PRIu32 " s -- restarting the gateway",
-             failing_ms / 1000u);
+    if (s_stuck.magic != STUCK_MAGIC) {
+        s_stuck = (stuck_record_t){ .magic = STUCK_MAGIC };
+    }
+    const uint32_t up = now_ms();
+    s_stuck.window_ms = s_stuck.window_ms + up < s_stuck.window_ms ? UINT32_MAX : s_stuck.window_ms + up;
+    if (s_stuck.window_ms >= STUCK_WINDOW_MS) {
+        s_stuck.count = 0;                 /* the last ones were long ago: start afresh */
+        s_stuck.window_ms = up;
+    }
+    if (s_stuck.count >= STUCK_RESTARTS_MAX) {
+        ESP_LOGE(TAG, "ESP-NOW sends failing for %" PRIu32 " s -- NOT restarting: already %" PRIu32
+                      " restarts for this in the last hour; ESP-NOW keeps retrying on its own",
+                 failing_ms / 1000u, s_stuck.count);
+        return;
+    }
+    s_stuck.count++;
+    ESP_LOGE(TAG, "ESP-NOW sends failing for %" PRIu32 " s -- restarting the gateway (%" PRIu32
+                  " of at most %u this hour)", failing_ms / 1000u, s_stuck.count, STUCK_RESTARTS_MAX);
     vTaskDelay(pdMS_TO_TICKS(200));   /* let the log line out */
     esp_restart();
 }
@@ -971,16 +1006,13 @@ void app_main(void)
         };
         fw_on = fw_receiver_start(&fw) == ESP_OK;
     }
-    bool confirmed = false;
+    /* A new image keeps itself once it has verified a signed frame from
+     * another node and heard the G6 on CAN; otherwise it rolls back by 90 s
+     * (#140 review ARCH-3). Started even if ESP-NOW failed: then it rolls back. */
+    fw_receiver_watch(gw_can_g6_alive);
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(REPORT_MS));
-        if (!confirmed) {
-            /* A first report period without a crash, with the radio and the bus
-             * up: a new image keeps itself; otherwise it rolls back. */
-            confirmed = true;
-            fw_receiver_confirm(s_espnow_up && can_ok);
-        }
         ESP_LOGI(TAG, "---- report @ %" PRIu32 " s | heap internal %u B (min %u), PSRAM %u B ----",
                  now_ms() / 1000u, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),

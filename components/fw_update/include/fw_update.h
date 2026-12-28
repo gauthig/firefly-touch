@@ -152,13 +152,41 @@ typedef struct {
     uint32_t wait_ms;     /* current resend wait, FW_TX_RESEND_MS..FW_TX_RESEND_MAX_MS */
     uint32_t resends;     /* go-backs since the last progress */
     uint32_t pieces;      /* chunks sent in all, resends included: link quality */
+    uint32_t high;        /* end of the furthest chunk handed out: == size once every
+                           * piece has gone out at least once */
 } fw_tx_t;
 
 void fw_tx_begin(fw_tx_t *tx, uint32_t size, uint32_t now_ms);
 /* Call often (every few ms). True with the next chunk to send now. */
 bool fw_tx_poll(fw_tx_t *tx, uint32_t now_ms, uint32_t *offset, uint32_t *len);
+/* The chunk fw_tx_poll() just returned at offset could not be sent (the radio's
+ * queue was full): hand it out again on the next poll, instead of leaving a gap
+ * that only a go-back fills (#140 review ARCH-5). */
+void fw_tx_unsend(fw_tx_t *tx, uint32_t offset);
 /* An acknowledgement from the receiver. */
 void fw_tx_ack(fw_tx_t *tx, uint32_t next, uint32_t now_ms);
+
+/* ---------------------------------------------------------- encryption -- */
+/*
+ * Image pieces are encrypted on the air (#140 review ARCH-1, 2026-12-28). An
+ * image holds the network key and other local secrets in its read-only data,
+ * and signed frames are readable by anyone on the channel, so sending images
+ * in the clear published the key. The cipher is a keystream from the HMAC
+ * already used (and checked against the published vectors) for signing:
+ *
+ *   ckey  = HMAC-SHA256(net_key, "firefly-fw-chunk-key" || "K")
+ *   block = HMAC-SHA256(ckey, "firefly-fw-chunk" || role || xfer LE || offset LE)
+ *
+ * one 32-byte block per 32 bytes of image at absolute offset `offset`, XORed
+ * with the data. role + xfer (the manifest counter) make every transfer's
+ * keystream different. Encrypting and decrypting are the same call. The SHA-256
+ * in the manifest is over the plain image.
+ */
+#define FW_CRYPT_KEY_LEN 32u
+void fw_crypt_key(const uint8_t net_key[32], uint8_t out[FW_CRYPT_KEY_LEN]);
+/* offset must be a multiple of 32 (every chunk offset is). */
+void fw_chunk_crypt(const uint8_t ckey[FW_CRYPT_KEY_LEN], uint8_t role, uint32_t xfer,
+                    uint32_t offset, uint8_t *data, uint32_t len);
 
 /* ---------------------------------------------------------------- wire -- */
 /*

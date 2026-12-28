@@ -42,6 +42,14 @@ esp_err_t fw_receiver_start(const fw_receiver_cfg_t *cfg);
  * update, the outcome is reported to the hub. Harmless on a normal boot. */
 void fw_receiver_confirm(bool healthy);
 
+/* The usual way to call fw_receiver_confirm(): from its own task, after 30 s,
+ * once a signed frame from another node has been verified and extra_ok (NULL =
+ * none) says yes; a new image that gets there by 90 s is kept, otherwise it is
+ * rolled back at once. Also logs an error if this unit's bootloader cannot roll
+ * back. Call it whether or not fw_receiver_start() succeeded: an image with the
+ * wrong key must still roll back. extra_ok runs on that task, once a second. */
+void fw_receiver_watch(bool (*extra_ok)(void));
+
 /* One line for the device's periodic report. */
 void fw_receiver_describe(char *buf, unsigned cap);
 

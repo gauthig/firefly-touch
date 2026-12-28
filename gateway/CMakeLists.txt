@@ -35,5 +35,10 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/valve_relay"
 )
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../tools/firefly_version.cmake)
+firefly_project_ver(gateway
+    "${CMAKE_CURRENT_SOURCE_DIR}/main/gw_publish.h" GW_FW_MAJOR
+    "${CMAKE_CURRENT_SOURCE_DIR}/main/gw_publish.h" GW_FW_MINOR)
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(firefly_gateway)

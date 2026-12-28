@@ -142,6 +142,9 @@ static run_t transfer(uint32_t size, loss_t data_loss, loss_t ack_loss,
     fw_manifest_t m = sample();
     m.size = size;
     espnow_sha256(s_img, size, m.sha256);
+    uint8_t netkey[32] = { 9 };
+    uint8_t ck[FW_CRYPT_KEY_LEN];
+    fw_crypt_key(netkey, ck);
 
     fw_tx_t tx;
     fw_rx_t rx;
@@ -158,6 +161,7 @@ static run_t transfer(uint32_t size, loss_t data_loss, loss_t ack_loss,
             r.frames++;
             uint8_t frame[FW_CHUNK_LEN];
             memcpy(frame, &s_img[off], len);
+            fw_chunk_crypt(ck, m.role, m.counter, off, frame, len);   /* on the air: encrypted */
             if ((long)off == corrupt_at && !corrupted) {
                 frame[len / 2u] ^= 0x40u;
                 corrupted = true;
@@ -165,6 +169,7 @@ static run_t transfer(uint32_t size, loss_t data_loss, loss_t ack_loss,
             if (dead_link || lost(&data_loss, nd++)) {
                 continue;
             }
+            fw_chunk_crypt(ck, m.role, m.counter, off, frame, len);       /* the receiver decrypts */
             for (unsigned copy = 0; copy < (dup ? 2u : 1u); copy++) {
                 const fw_rx_result_t res = fw_rx_chunk(&rx, off, frame, len, now + 2u);
                 assert(res != FW_RX_BAD);
@@ -272,6 +277,98 @@ static void test_tx_rules(void)
     /* No ack for a while: back to the first gap. */
     assert(!fw_tx_poll(&tx, 2u + FW_TX_RESEND_MS - 1u, &off, &len));
     assert(fw_tx_poll(&tx, 2u + FW_TX_RESEND_MS, &off, &len) && off == FW_CHUNK_LEN);
+}
+
+/* A refused send is handed out again at once; anything but the chunk just
+ * handed out is ignored. high marks the furthest chunk that went out. */
+static void test_tx_unsend(void)
+{
+    fw_tx_t tx;
+    uint32_t off, len;
+    fw_tx_begin(&tx, 2u * FW_CHUNK_LEN + 10u, 0);
+    assert(fw_tx_poll(&tx, 0, &off, &len) && off == 0u);
+    assert(fw_tx_poll(&tx, 0, &off, &len) && off == FW_CHUNK_LEN);
+    assert(tx.pieces == 2u && tx.high == 2u * FW_CHUNK_LEN);
+    fw_tx_unsend(&tx, 0u);                              /* not the last one: ignored */
+    assert(tx.sent == 2u * FW_CHUNK_LEN);
+    fw_tx_unsend(&tx, FW_CHUNK_LEN);
+    assert(tx.sent == FW_CHUNK_LEN && tx.pieces == 1u && tx.high == FW_CHUNK_LEN);
+    assert(fw_tx_poll(&tx, 0, &off, &len) && off == FW_CHUNK_LEN);   /* again, no wait */
+    assert(fw_tx_poll(&tx, 0, &off, &len) && off == 2u * FW_CHUNK_LEN && len == 10u);
+    assert(tx.high == tx.size);
+    fw_tx_unsend(&tx, 2u * FW_CHUNK_LEN);               /* the short last piece */
+    assert(tx.high == 2u * FW_CHUNK_LEN);
+    assert(fw_tx_poll(&tx, 0, &off, &len) && off == 2u * FW_CHUNK_LEN);
+    fw_tx_ack(&tx, FW_CHUNK_LEN, 1);
+    fw_tx_unsend(&tx, 0u);                              /* below acked: ignored */
+    assert(tx.sent == tx.size);
+
+    /* Every piece went out, no answer came back (the device's last answers
+     * lost): the sender fails, but high says the device may have it all. */
+    fw_tx_begin(&tx, 3u * FW_CHUNK_LEN, 0);
+    while (fw_tx_poll(&tx, 0, &off, &len)) {
+    }
+    for (uint32_t t = 0; tx.state == FW_TX_SENDING; t += 10u) {
+        while (fw_tx_poll(&tx, t, &off, &len)) {
+        }
+    }
+    assert(tx.state == FW_TX_FAILED && tx.high == tx.size);
+}
+
+/* Piece encryption: the same call both ways, a keystream that depends on the
+ * key, role, transfer and offset, and on nothing else (how an image is cut
+ * into pieces does not change the bytes on the air). */
+static void test_crypt(void)
+{
+    uint8_t key[32], key2[32], ck[FW_CRYPT_KEY_LEN], ck2[FW_CRYPT_KEY_LEN];
+    for (unsigned i = 0; i < 32u; i++) {
+        key[i] = (uint8_t)(i * 7u + 1u);
+        key2[i] = key[i];
+    }
+    key2[31] ^= 1u;
+    fw_crypt_key(key, ck);
+    fw_crypt_key(key2, ck2);
+    assert(memcmp(ck, ck2, sizeof(ck)) != 0);
+    assert(memcmp(ck, key, sizeof(ck)) != 0);
+
+    uint8_t plain[FW_CHUNK_LEN], a[FW_CHUNK_LEN], b[FW_CHUNK_LEN];
+    for (unsigned i = 0; i < FW_CHUNK_LEN; i++) {
+        plain[i] = (uint8_t)i;
+    }
+    memcpy(a, plain, sizeof(a));
+    fw_chunk_crypt(ck, 4u, 1000u, 5u * FW_CHUNK_LEN, a, FW_CHUNK_LEN);
+    unsigned same = 0;
+    for (unsigned i = 0; i < FW_CHUNK_LEN; i++) {
+        same += a[i] == plain[i];
+    }
+    assert(same < 8u);                                  /* scrambled */
+    memcpy(b, a, sizeof(b));
+    fw_chunk_crypt(ck, 4u, 1000u, 5u * FW_CHUNK_LEN, b, FW_CHUNK_LEN);
+    assert(memcmp(b, plain, sizeof(b)) == 0);           /* and back */
+
+    /* Two halves at their own offsets = the whole piece. */
+    memcpy(b, plain, sizeof(b));
+    fw_chunk_crypt(ck, 4u, 1000u, 5u * FW_CHUNK_LEN, b, 96u);
+    fw_chunk_crypt(ck, 4u, 1000u, 5u * FW_CHUNK_LEN + 96u, &b[96], 96u);
+    assert(memcmp(a, b, sizeof(a)) == 0);
+
+    /* A short last piece. */
+    memcpy(b, plain, 10u);
+    fw_chunk_crypt(ck, 4u, 1000u, 5u * FW_CHUNK_LEN, b, 10u);
+    assert(memcmp(a, b, 10u) == 0);
+
+    /* Each input changes the keystream. */
+    const struct { uint8_t role; uint32_t xfer, off; const uint8_t *k; } v[] = {
+        { 1u, 1000u, 5u * FW_CHUNK_LEN, ck },
+        { 4u, 1001u, 5u * FW_CHUNK_LEN, ck },
+        { 4u, 1000u, 6u * FW_CHUNK_LEN, ck },
+        { 4u, 1000u, 5u * FW_CHUNK_LEN, ck2 },
+    };
+    for (unsigned i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
+        memcpy(b, plain, sizeof(b));
+        fw_chunk_crypt(v[i].k, v[i].role, v[i].xfer, v[i].off, b, FW_CHUNK_LEN);
+        assert(memcmp(a, b, sizeof(a)) != 0);
+    }
 }
 
 /* Back-off: each go-back in a row waits twice as long, up to the ceiling;
@@ -434,6 +531,8 @@ int main(void)
     test_rx_rules();
     test_tx_rules();
     test_tx_backoff();
+    test_tx_unsend();
+    test_crypt();
     test_transfer();
     test_window();
     puts("fw_update: ALL PASS");

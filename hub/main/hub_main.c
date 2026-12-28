@@ -22,6 +22,7 @@
 
 #include "driver/gpio.h"
 #include "hal/usb_serial_jtag_ll.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -294,6 +295,18 @@ esp_err_t hub_self_install(const fw_manifest_t *m, const uint8_t *image)
         }
     }
     if (err == ESP_OK) {
+        /* The image must call itself the hub, at the manifest's version
+         * (PROJECT_VER in hub/CMakeLists.txt; #140 review ARCH-7). */
+        esp_app_desc_t d;
+        char want[sizeof(d.version)];
+        snprintf(want, sizeof(want), "hub-%u.%02u", m->ver_major, m->ver_minor);
+        if (esp_ota_get_partition_description(spare, &d) != ESP_OK ||
+            strncmp(d.version, want, sizeof(d.version)) != 0) {
+            ESP_LOGE(TAG, "self-update refused: the image is not %s", want);
+            err = ESP_ERR_INVALID_VERSION;
+        }
+    }
+    if (err == ESP_OK) {
         err = esp_ota_set_boot_partition(spare);
     }
     if (err != ESP_OK) {
@@ -312,22 +325,52 @@ esp_err_t hub_self_install(const fw_manifest_t *m, const uint8_t *image)
     return ESP_OK;
 }
 
-/* A new image confirms itself once the parts the next update needs are up;
- * otherwise the bootloader returns to the old one at the next reset. */
-static void confirm_image(bool healthy)
+/*
+ * A new image keeps itself only once it has run 30 s with everything the next
+ * update needs: radio, sender and web server up, the update network up if this
+ * build opens it at power-up, and a signed frame verified from another node
+ * (the key and channel work). Not there by 90 s: it rolls back at once
+ * (#140 review ARCH-6; it used to confirm the moment it booted). On the coach
+ * the gateway's HELLOs arrive every 3 s; a hub updated on a bench with no
+ * other node powered will roll back.
+ */
+#define CONFIRM_AFTER_MS 30000u
+#define CONFIRM_LIMIT_MS 90000u
+
+static bool s_parts_ok;
+
+static void confirm_task(void *arg)
 {
+    (void)arg;
     const esp_partition_t *running = esp_ota_get_running_partition();
-    esp_ota_img_states_t st;
-    if (esp_ota_get_state_partition(running, &st) != ESP_OK || st != ESP_OTA_IMG_PENDING_VERIFY) {
-        return;
+    esp_ota_img_states_t st = ESP_OTA_IMG_UNDEFINED;
+    esp_ota_get_state_partition(running, &st);
+    if (st == ESP_OTA_IMG_NEW) {
+        ESP_LOGE(TAG, "this unit's bootloader has no rollback: USB-flash it (flash_args writes it)");
     }
-    if (healthy) {
-        esp_ota_mark_app_valid_cancel_rollback();
-        ESP_LOGW(TAG, "new image confirmed (%s)", running->label);
-    } else {
-        ESP_LOGE(TAG, "new image failed its checks: rolling back");
-        esp_ota_mark_app_invalid_rollback_and_reboot();
+    if (st != ESP_OTA_IMG_PENDING_VERIFY) {
+        vTaskDelete(NULL);
     }
+    vTaskDelay(pdMS_TO_TICKS(CONFIRM_AFTER_MS));
+    for (;;) {
+        espnow_link_auth_stats_t a;
+        espnow_link_get_auth_stats(&a);
+        const bool ap = CONFIG_FIREFLY_HUB_BOOT_WINDOW_MIN == 0 || s_ap_on;
+        const bool heard = a.rx_signed_ok > 0u;
+        if (s_parts_ok && ap && heard) {
+            esp_ota_mark_app_valid_cancel_rollback();
+            ESP_LOGW(TAG, "new image confirmed (%s)", running->label);
+            break;
+        }
+        if (now_ms() >= CONFIRM_LIMIT_MS) {
+            ESP_LOGE(TAG, "new image not healthy after %u s (%s%s%s): rolling back",
+                     (unsigned)(CONFIRM_LIMIT_MS / 1000u), s_parts_ok ? "" : "radio/sender/web down ",
+                     ap ? "" : "update network down ", heard ? "" : "no signed frame heard");
+            esp_ota_mark_app_invalid_rollback_and_reboot();   /* does not return */
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+    vTaskDelete(NULL);
 }
 
 void app_main(void)
@@ -355,7 +398,8 @@ void app_main(void)
     }
     xTaskCreate(tick_task, "hub_tick", 3072, NULL, 5, NULL);
     xTaskCreate(usb_task, "hub_usb", 3072, NULL, 3, NULL);
-    confirm_image(link == ESP_OK && sender && web);
+    s_parts_ok = link == ESP_OK && sender && web;
+    xTaskCreate(confirm_task, "hub_confirm", 3072, NULL, 3, NULL);
 
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(REPORT_MS));

@@ -24,5 +24,10 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/rvc_protocol"
 )
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../tools/firefly_version.cmake)
+firefly_project_ver(hub
+    "${CMAKE_CURRENT_SOURCE_DIR}/main/hub.h" HUB_FW_MAJOR
+    "${CMAKE_CURRENT_SOURCE_DIR}/main/hub.h" HUB_FW_MINOR)
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(firefly_hub)
