@@ -33,6 +33,7 @@
 #include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
@@ -720,6 +721,17 @@ static void stress_task(void *arg)
 }
 #endif
 
+/* Sends have failed for a minute and restarting ESP-NOW did not help (#145).
+ * A full restart cured it on 2026-12-28; the CAN panels never depend on the
+ * gateway, and it is back in ~5 s. */
+static void espnow_stuck(uint32_t failing_ms)
+{
+    ESP_LOGE(TAG, "ESP-NOW sends failing for %" PRIu32 " s -- restarting the gateway",
+             failing_ms / 1000u);
+    vTaskDelay(pdMS_TO_TICKS(200));   /* let the log line out */
+    esp_restart();
+}
+
 /* Before BLE: espnow_link brings WiFi up, and the coexistence manager prefers
  * WiFi to be running before Bluedroid starts. */
 static void espnow_start(void)
@@ -730,6 +742,7 @@ static void espnow_start(void)
                  esp_err_to_name(err));
         return;
     }
+    espnow_link_set_stuck_cb(espnow_stuck);
     s_espnow_up = true;
 }
 
@@ -793,6 +806,12 @@ static void report_espnow(void)
              as.test_key ? " (TEST KEY)" : "",
              as.tx_signed, as.tx_failed, as.counter, as.rx_signed_ok, as.rx_hello, as.rx_bad_tag,
              as.rx_replay, as.rx_unsynced, s_bridge_cmds, s_bridge_status, s_hvac_cmds);
+    if (as.tx_failed != 0 || as.radio_restarts != 0) {
+        ESP_LOGW(TAG, "ESP-NOW send health: last error %s, failing now %" PRIu32
+                      " ms, radio restarts %" PRIu32,
+                 as.tx_last_err ? esp_err_to_name((esp_err_t)as.tx_last_err) : "none",
+                 espnow_link_tx_failing_ms(), as.radio_restarts);
+    }
     prev = now;
     prev_ms = t;
 }

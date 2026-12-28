@@ -268,9 +268,24 @@ typedef struct {
     uint32_t rx_unsynced;       /* actuating frame from an unsynced sender */
     uint32_t rx_fw_dropped;     /* update frames dropped because their queue was full */
     uint32_t counter;           /* this node's next send counter */
+    int32_t  tx_last_err;       /* esp_err_t of the latest failed send, 0 if none */
+    uint32_t radio_restarts;    /* ESP-NOW restarts after a run of failed sends (#145) */
 } espnow_link_auth_stats_t;
 
 void espnow_link_get_auth_stats(espnow_link_auth_stats_t *out);
+
+/*
+ * Send-failure recovery (#145). When every send has failed for 30 s, the link
+ * restarts ESP-NOW itself. If sends are still failing 60 s after the first
+ * failure, the callback set here is called once (from the link's receive
+ * task) with the length of the run in ms. With no callback the link does
+ * nothing more: a node that must not restart on its own (the valve node, mid
+ * drive) simply leaves it unset. The gateway restarts.
+ */
+typedef void (*espnow_link_stuck_cb_t)(uint32_t failing_ms);
+void espnow_link_set_stuck_cb(espnow_link_stuck_cb_t cb);
+/* How long sends have been failing without a success, 0 when they work. */
+uint32_t espnow_link_tx_failing_ms(void);
 
 /*
  * Firmware-update frames through the services hub (#140). Variable length,

@@ -134,6 +134,23 @@ static portMUX_TYPE             s_stats_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static const uint8_t k_broadcast_mac[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 
+/* Send-failure recovery (#145). The gateway once spent hours with every
+ * broadcast failing after 16 h up, and nothing noticed. A run of failures with
+ * no success in between restarts ESP-NOW after TX_STUCK_RADIO_MS; if that does
+ * not cure it, the application's stuck callback (if any) is called after
+ * TX_STUCK_APP_MS. Times compared as differences, so the 49.7-day wrap is safe. */
+#define TX_STUCK_RADIO_MS   30000u
+#define TX_STUCK_APP_MS     60000u
+#define TX_FAIL_LOG_MS      10000u
+#define HEALTH_CHECK_MS     1000u
+
+static bool                   s_tx_failing;       /* in a run of failures */
+static uint32_t               s_tx_fail_start_ms;
+static uint32_t               s_tx_fail_log_ms;
+static bool                   s_radio_restarted;  /* already tried in this run */
+static bool                   s_app_called;       /* stuck callback already called in this run */
+static espnow_link_stuck_cb_t s_stuck_cb;
+
 static QueueHandle_t s_rx_queue;
 
 static espnow_cmd_rx_cb_t s_cmd_cb;
@@ -326,16 +343,26 @@ static void handle_signed(const rx_item_t *item, espnow_auth_replay_t *replay)
     dispatch(m.type, m.payload);
 }
 
+static void tx_health_check(void);
+
 static void espnow_rx_task(void *arg)
 {
     rx_lane_t *lane = (rx_lane_t *)arg;
+    const bool main_lane = (lane == &s_main_lane);
     rx_item_t item;
+    uint32_t last_check = now_ms();
 
     for (;;) {
-        if (xQueueReceive(lane->q, &item, portMAX_DELAY) != pdTRUE) {
-            continue;
+        /* The main lane also runs the send-health check about once a second,
+         * so it must not wait forever when nothing arrives. */
+        const TickType_t wait = main_lane ? pdMS_TO_TICKS(HEALTH_CHECK_MS) : portMAX_DELAY;
+        if (xQueueReceive(lane->q, &item, wait) == pdTRUE) {
+            handle_signed(&item, &lane->replay);
         }
-        handle_signed(&item, &lane->replay);
+        if (main_lane && now_ms() - last_check >= HEALTH_CHECK_MS) {
+            last_check = now_ms();
+            tx_health_check();
+        }
     }
 }
 
@@ -368,14 +395,131 @@ static bool send_signed(uint8_t type, const void *payload, size_t len)
     /* Sent under the lock so counters reach the air in order; a receiver
      * drops anything not newer than what it last accepted. */
     const esp_err_t err = n ? esp_now_send(k_broadcast_mac, frame, n) : ESP_ERR_INVALID_SIZE;
+    const uint32_t t = now_ms();
+    bool log_it = false;
+    bool recovered = false;
+    uint32_t run_ms = 0;
+    if (err != ESP_OK) {
+        if (!s_tx_failing) {
+            s_tx_failing = true;
+            s_tx_fail_start_ms = t;
+            s_radio_restarted = false;
+            s_app_called = false;
+            log_it = true;
+        } else if (t - s_tx_fail_log_ms >= TX_FAIL_LOG_MS) {
+            log_it = true;
+        }
+        if (log_it) {
+            s_tx_fail_log_ms = t;
+        }
+        run_ms = t - s_tx_fail_start_ms;
+    } else if (s_tx_failing) {
+        s_tx_failing = false;
+        recovered = true;
+        run_ms = t - s_tx_fail_start_ms;
+    }
     xSemaphoreGive(s_tx_lock);
     if (err != ESP_OK) {
-        STAT_INC(tx_failed);
-        ESP_LOGW(TAG, "signed send (type %u) failed: %s", type, esp_err_to_name(err));
+        portENTER_CRITICAL(&s_stats_mux);
+        s_auth_stats.tx_failed++;
+        s_auth_stats.tx_last_err = (int32_t)err;
+        portEXIT_CRITICAL(&s_stats_mux);
+        if (log_it) {
+            ESP_LOGW(TAG, "signed send (type %u) failed: %s (0x%x), failing for %" PRIu32 " ms",
+                     type, esp_err_to_name(err), (unsigned)err, run_ms);
+        }
         return false;
+    }
+    if (recovered) {
+        ESP_LOGW(TAG, "sends working again after %" PRIu32 " ms of failures", run_ms);
     }
     STAT_INC(tx_signed);
     return true;
+}
+
+/* Tears ESP-NOW down and brings it back on the same channel, with the same
+ * broadcast peer and receive callback. Wi-Fi itself is left running. Called
+ * with s_tx_lock held, so no send is in flight. */
+static esp_err_t radio_restart_locked(void)
+{
+    esp_now_unregister_recv_cb();
+    esp_err_t err = esp_now_deinit();
+    if (err == ESP_OK) {
+        err = esp_now_init();
+    }
+    if (err == ESP_OK) {
+        err = esp_wifi_set_channel(CONFIG_FIREFLY_ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
+    }
+    if (err == ESP_OK) {
+        esp_now_peer_info_t bcast = {0};
+        memcpy(bcast.peer_addr, k_broadcast_mac, sizeof(k_broadcast_mac));
+        bcast.channel = CONFIG_FIREFLY_ESPNOW_CHANNEL;
+        bcast.ifidx = WIFI_IF_STA;
+        bcast.encrypt = false;
+        err = esp_now_add_peer(&bcast);
+    }
+    if (err == ESP_OK) {
+        err = esp_now_register_recv_cb(espnow_recv_cb);
+    }
+    return err;
+}
+
+/* About once a second, from the main receive task. */
+static void tx_health_check(void)
+{
+    if (s_tx_lock == NULL) {
+        return;
+    }
+    bool restart_radio = false;
+    bool call_app = false;
+    uint32_t run_ms = 0;
+    esp_err_t rerr = ESP_OK;
+
+    xSemaphoreTake(s_tx_lock, portMAX_DELAY);
+    if (s_tx_failing) {
+        run_ms = now_ms() - s_tx_fail_start_ms;
+        if (!s_radio_restarted && run_ms >= TX_STUCK_RADIO_MS) {
+            s_radio_restarted = true;
+            restart_radio = true;
+            rerr = radio_restart_locked();
+        } else if (s_radio_restarted && !s_app_called && run_ms >= TX_STUCK_APP_MS) {
+            s_app_called = true;
+            call_app = true;
+        }
+    }
+    xSemaphoreGive(s_tx_lock);
+
+    if (restart_radio) {
+        STAT_INC(radio_restarts);
+        if (rerr == ESP_OK) {
+            ESP_LOGE(TAG, "sends failing for %" PRIu32 " ms -- ESP-NOW restarted", run_ms);
+        } else {
+            ESP_LOGE(TAG, "sends failing for %" PRIu32 " ms -- ESP-NOW restart failed: %s",
+                     run_ms, esp_err_to_name(rerr));
+        }
+    }
+    if (call_app) {
+        ESP_LOGE(TAG, "sends still failing after %" PRIu32 " ms and a radio restart", run_ms);
+        if (s_stuck_cb != NULL) {
+            s_stuck_cb(run_ms);
+        }
+    }
+}
+
+void espnow_link_set_stuck_cb(espnow_link_stuck_cb_t cb)
+{
+    s_stuck_cb = cb;
+}
+
+uint32_t espnow_link_tx_failing_ms(void)
+{
+    if (s_tx_lock == NULL) {
+        return 0;
+    }
+    xSemaphoreTake(s_tx_lock, portMAX_DELAY);
+    const uint32_t ms = s_tx_failing ? now_ms() - s_tx_fail_start_ms : 0;
+    xSemaphoreGive(s_tx_lock);
+    return ms;
 }
 
 static void hello_timer_cb(TimerHandle_t t)
