@@ -48,6 +48,7 @@ ROLES = {            # role: (wire id, image, how to find the version)
 KEY_SOURCES = ["hub/sdkconfig", "gateway/sdkconfig", "valves/sdkconfig",
                "build_bedroom_remote/sdkconfig"]
 LABEL = b"firefly-fw-manifest"
+KEY_SETTING = "CONFIG_FIREFLY_ESPNOW_NET_KEY"   # its value is read from a local sdkconfig, never stored here
 FLAG_ALLOW_DOWNGRADE = 0x01
 FW_CHUNK_LEN = 192           # bytes per piece on the radio (FW_CHUNK_LEN in fw_update.h)
 RECOVERY = "see docs/FLASHING.md -> Back up your secrets"
@@ -87,7 +88,7 @@ def load_key(explicit: str | None) -> bytes:
     for p in paths:
         if not p.is_file():
             continue
-        m = re.search(r'^CONFIG_FIREFLY_ESPNOW_NET_KEY="([^"]*)"', p.read_text(encoding="utf-8"),
+        m = re.search(rf'^{KEY_SETTING}="([^"]*)"', p.read_text(encoding="utf-8"),
                       re.MULTILINE)
         if not m or not m.group(1):
             continue

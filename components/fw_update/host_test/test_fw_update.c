@@ -331,7 +331,8 @@ static void test_crypt(void)
     assert(memcmp(ck, ck2, sizeof(ck)) != 0);
     assert(memcmp(ck, key, sizeof(ck)) != 0);
 
-    uint8_t plain[FW_CHUNK_LEN], a[FW_CHUNK_LEN], b[FW_CHUNK_LEN];
+    uint8_t plain[FW_CHUNK_LEN] = { 0 };
+    uint8_t a[FW_CHUNK_LEN], b[FW_CHUNK_LEN];
     for (unsigned i = 0; i < FW_CHUNK_LEN; i++) {
         plain[i] = (uint8_t)i;
     }

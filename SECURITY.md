@@ -6,11 +6,13 @@ It is a personal project, provided without warranty.
 
 ## In short
 
-- **Nothing here connects to the internet.** The devices don't join a Wi-Fi network, have
-  no IP address, web page, cloud service, account or app, and collect no data.
+- **Nothing here connects to the internet.** No device joins an outside Wi-Fi network or uses a
+  cloud service, account or app, and none collects data. The one exception to "no network" is
+  the services hub's own update network, below: off by default, local only.
 - **Everything runs locally in the coach**, over its wired RV-C bus and two low-power,
   short-range radio links: ESP-NOW and Bluetooth Low Energy.
-- **Updates are by USB cable only.** There is no over-the-air update.
+- **Updates go by USB cable, or through the services hub** (#140, in development): signed,
+  checked and encrypted on the radio, and rolled back if the new firmware does not work.
 - **An attacker has to be near the coach**, within radio range, or inside it.
 - **Every radio command is signed.** The older unsigned kind is gone from the code.
 
@@ -21,6 +23,8 @@ It is a personal project, provided without warranty.
 | RV-C (CAN bus) | Lights, tanks, thermostat and the gateway's readings | Wired. RV-C itself has no passwords or signing, so any device wired to the bus can send commands. The Firefly G6 and the factory switches work the same way. |
 | ESP-NOW, signed | `bedroom_remote`, the gateway and the dump-valve node | Every message is signed (HMAC-SHA256) with a key that only this coach's devices have. Altered and replayed messages are refused. Messages are signed, not encrypted, so someone nearby could read values such as battery level. |
 | Bluetooth LE | The gateway reads the batteries, shore-power monitor and solar controller, and reads and controls the thermostat | The gateway only connects out; nothing can connect to it. These products don't use an encrypted link with us. The thermostat's account password is sent over that link each time the gateway connects. |
+| Services hub update network (Wi-Fi, `fireflyupdate`) | A laptop uploads firmware to the hub | WPA2 with its own password, **off by default**: on for 30 min after the hub powers up, or on a USB command. It only reaches the hub, which has no other job. The password only lets a laptop upload; every image must still carry a manifest signed with the network key. |
+| ESP-NOW, firmware updates | The hub sends an image to a device | The manifest (device, version, size, SHA-256, counter) is signed with the network key; the device refuses replays and older versions, checks the SHA-256 and the image's own name and version, and only then switches. The image pieces are **encrypted** (a keystream from HMAC-SHA256 of the network key), because an image holds the key. A new image is kept only after it has heard another node within 90 s; otherwise the bootloader returns to the old one. |
 | USB | Flashing and logs | Needs physical access. |
 
 ESP-NOW uses the ESP32's 2.4 GHz Wi-Fi radio, but only for direct messages between these
@@ -47,6 +51,12 @@ professional audit or a radio penetration test.
    turned on. If a panel is lost, stolen or sold, set a new key on the others.
 4. **The radio can be jammed**, as any 2.4 GHz device can. The factory switches don't
    depend on it.
+5. **Remote updates before hub v2.08 / gateway v2.12 / `bedroom_remote` v2.19 sent images
+   unencrypted** (found in review, 2026-12-28). Every image holds the network key, so anyone
+   who recorded channel 1 during one of those updates could recover it. Set a new key on every
+   device if that matters to you. Signed updates were never forgeable without the key.
+6. **Each image still holds the network key in plain form**, so a stolen image or device
+   reveals it (point 3). Moving the key out of the image is planned.
 
 ### In the libraries it uses
 
