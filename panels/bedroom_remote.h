@@ -26,7 +26,7 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 16  /* 1.01: BATHROOM drives both bath lights, 13 and 14 (#93)
+#define PANEL_VERSION_MINOR 17  /* 1.01: BATHROOM drives both bath lights, 13 and 14 (#93)
                                  * 1.02: signed ESP-NOW frames, bridged by the gateway (#115);
                                  *       thermostat resends until confirmed; ALL-zones mode row
                                  * 2.04: inside-only all lights, NO CONNECTION (#132, #133)
@@ -41,7 +41,8 @@
                                  * 2.13: over-the-air range test from the bedroom (#140), no change
                                  * 2.14: ESP-NOW restarts itself after 30 s of failed sends (#145)
                                  * 2.15: update answers held and resent, never piled up; radio power save off (#140)
-                                 * 2.16: over-the-air test image for 2.15 (#140), no change */
+                                 * 2.16: over-the-air test image for 2.15 (#140), no change
+                                 * 2.17: over-the-air test image, screen-brightness test (#140), no change */
 #define PANEL_HAS_CAN 0
 #define PANEL_HAS_SCREEN_3 1
 #define PANEL_HAS_TAB_BAR 1
