@@ -21,12 +21,13 @@
 
 #define PANEL_NAME  "BEDROOM"
 #define PANEL_INDEX 2
+#define PANEL_FW_ROLE FW_ROLE_BEDROOM_REMOTE   /* remote updates through the services hub (#140) */
 
 /* Per-panel version minor; the major is global in main/firefly_version.h.
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 20  /* 1.01: BATHROOM drives both bath lights, 13 and 14 (#93)
+#define PANEL_VERSION_MINOR 21  /* 1.01: BATHROOM drives both bath lights, 13 and 14 (#93)
                                  * 1.02: signed ESP-NOW frames, bridged by the gateway (#115);
                                  *       thermostat resends until confirmed; ALL-zones mode row
                                  * 2.04: inside-only all lights, NO CONNECTION (#132, #133)
@@ -46,7 +47,8 @@
                                  * 2.18: over-the-air test from the bedroom wall (#140), no change
                                  * 2.19: encrypted update pieces, last answer and IMAGE_OK retried,
                                  *       image name checked, health-based confirm (#140 review)
-                                 * 2.20: over-the-air test of the encrypted path (#140), no change */
+                                 * 2.20: over-the-air test of the encrypted path (#140), no change
+                                 * 2.21: radio buffers and LVGL memory to PSRAM, rollback reported at once (#140) */
 #define PANEL_HAS_CAN 0
 #define PANEL_HAS_SCREEN_3 1
 #define PANEL_HAS_TAB_BAR 1

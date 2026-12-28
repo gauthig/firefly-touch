@@ -23,6 +23,18 @@
 #endif
 
 /*
+ * PANEL_FW_ROLE: which device this panel is to the services hub's remote
+ * updates (#140), one of the FW_ROLE_* in components/fw_update/include/
+ * fw_update.h (never renumbered: they are on the wire). 0 = none: the panel
+ * takes no remote updates. Only used when its sdkconfig has
+ * CONFIG_FIREFLY_ESPNOW_FW_FRAMES=y; a wired panel then turns its radio on for
+ * updates only (signed HELLOs and update frames, nothing else).
+ */
+#ifndef PANEL_FW_ROLE
+#define PANEL_FW_ROLE 0
+#endif
+
+/*
  * PANEL_HAS_CAN 0 = a wireless panel: no bus, everything goes through the
  * gateway in signed ESP-NOW frames (components/espnow_link). It still takes a
  * PANEL_INDEX from panels/REGISTRY.md, so there is one table for all panels.

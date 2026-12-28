@@ -32,7 +32,7 @@ static const char *TAG = "hub_send";
 #define OFFER_EVERY_MS   500u
 #define OFFER_FOR_MS     15000u
 #define RESULT_FOR_MS    20000u
-#define REPORT_FOR_MS    120000u
+#define REPORT_FOR_MS    180000u   /* a rolled-back image reports ~100 s after the last piece (restart, 90 s trial, restart); 120 s was too short */
 #define POLL_MS          2u
 
 typedef enum {
