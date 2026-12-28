@@ -698,6 +698,24 @@ void espnow_link_set_fw_rx_cb(espnow_fw_rx_cb_t cb, void *ctx)
     s_fw_cb_ctx = ctx;
 }
 
+/* Radio power saving (#140). While stuck, bedroom_remote got only ~10 sends
+ * a second out -- about the beacon rate -- with the rest failing NO_MEM, which
+ * looks like power save holding the queue. ESP-NOW nodes here are all on
+ * vehicle power, so the radio stays awake. A node that also runs Bluetooth
+ * (the gateway) must turn it back on: Wi-Fi/BLE coexistence needs it. */
+static void set_power_save(void)
+{
+    wifi_ps_type_t before = WIFI_PS_NONE;
+    esp_wifi_get_ps(&before);
+    const esp_err_t err = esp_wifi_set_ps(WIFI_PS_NONE);
+    wifi_ps_type_t after = before;
+    esp_wifi_get_ps(&after);
+    static const char *const name[] = { "none", "min modem", "max modem" };
+    ESP_LOGI(TAG, "radio power save: was %s, now %s%s%s",
+             (unsigned)before < 3u ? name[before] : "?", (unsigned)after < 3u ? name[after] : "?",
+             err == ESP_OK ? "" : " -- not changed: ", err == ESP_OK ? "" : esp_err_to_name(err));
+}
+
 esp_err_t espnow_link_init(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -716,6 +734,7 @@ esp_err_t espnow_link_init(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_start());
     ESP_ERROR_CHECK(esp_wifi_set_channel(CONFIG_FIREFLY_ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE));
+    set_power_save();
 
     s_rx_queue = xQueueCreate(RX_QUEUE_LEN, sizeof(rx_item_t));
     s_main_lane.q = s_rx_queue;

@@ -97,7 +97,7 @@ static volatile uint32_t s_offers, s_installs, s_failures;
  * gateway). Logged every STATS_EVERY_MS while a transfer runs. */
 #define STATS_EVERY_MS 2000u
 typedef struct {
-    uint32_t chunks, written, dup, ahead, q_full, reply_fail;
+    uint32_t chunks, written, dup, ahead, q_full, reply_fail, acks;
     uint64_t write_us, handle_us;
     uint32_t write_max_us, gap_max_ms;
 } rx_stats_t;
@@ -137,14 +137,79 @@ static void nvs_set(const char *key, uint32_t v, bool erase)
     nvs_close(h);
 }
 
-static void reply(uint8_t code, uint32_t next)
+static bool reply(uint8_t code, uint32_t next)
 {
     const fw_reply_t r = { .role = s_cfg.role, .xfer = s_m.counter, .code = code, .next = next };
     uint8_t buf[FW_REPLY_LEN];
     const uint32_t n = fw_wire_reply(&r, buf);
     if (!espnow_link_send_fw(ESPNOW_FW_FRAME_REPLY, buf, n)) {
         s_st.reply_fail++;
+        return false;
     }
+    return true;
+}
+
+/*
+ * Piece acknowledgements (#140). Answering every piece, duplicates included,
+ * locked bedroom_remote up for minutes: once a few answers were lost the hub
+ * resent, every resent piece drew another answer, the radio's send queue
+ * stayed full (ESP_ERR_ESPNOW_NO_MEM on ~85% of them) and the hub heard almost
+ * nothing. Each answer is cumulative -- "I have everything before N" -- so only
+ * the newest matters: it is held here and sent at most every ACK_GAP_MS, and a
+ * send the queue refuses is retried with whatever is newest then, ACK_RETRY_MS
+ * later, instead of piling up.
+ */
+#define ACK_GAP_MS   20u
+#define ACK_RETRY_MS 5u
+
+static bool     s_ack_pending;
+static uint32_t s_ack_next;
+static uint32_t s_ack_sent_ms;   /* last time one went out */
+static uint32_t s_ack_try_ms;    /* last attempt, sent or refused */
+static bool     s_ack_ever;
+
+static void ack_note(uint32_t next)
+{
+    s_ack_pending = true;
+    s_ack_next = next;
+}
+
+static void ack_flush(uint32_t now)
+{
+    if (!s_ack_pending || !s_rx.active) {
+        s_ack_pending = false;
+        return;
+    }
+    if (s_ack_ever && now - s_ack_sent_ms < ACK_GAP_MS) {
+        return;
+    }
+    if (now - s_ack_try_ms < ACK_RETRY_MS) {
+        return;
+    }
+    s_ack_try_ms = now;
+    if (reply(FW_REPLY_RECEIVING, s_ack_next)) {
+        s_ack_pending = false;
+        s_ack_sent_ms = now;
+        s_st.acks++;
+        s_ack_ever = true;
+    }
+}
+
+/* How long the task may sleep before the held answer is due. */
+static TickType_t ack_wait(uint32_t now, TickType_t idle)
+{
+    if (!s_ack_pending) {
+        return idle;
+    }
+    uint32_t due = 0;
+    if (s_ack_ever && now - s_ack_sent_ms < ACK_GAP_MS) {
+        due = ACK_GAP_MS - (now - s_ack_sent_ms);
+    }
+    if (now - s_ack_try_ms < ACK_RETRY_MS && ACK_RETRY_MS - (now - s_ack_try_ms) > due) {
+        due = ACK_RETRY_MS - (now - s_ack_try_ms);
+    }
+    const TickType_t t = pdMS_TO_TICKS(due);
+    return t > 0 ? t : 1;
 }
 
 static void close_ota(void)
@@ -209,6 +274,8 @@ static void on_offer(const uint8_t *p, uint32_t len)
     s_ota_open = true;
     s_quarter = 0;
     s_last_chunk_ms = 0;
+    s_ack_pending = false;
+    s_ack_ever = false;
     fw_rx_begin(&s_rx, &m, now_ms());
     ESP_LOGW(TAG, "receiving v%u.%02u, %" PRIu32 " bytes, into %s", m.ver_major, m.ver_minor,
              m.size, s_spare->label);
@@ -294,7 +361,7 @@ static void on_chunk(const uint8_t *p, uint32_t len)
     default:
         return;
     }
-    reply(FW_REPLY_RECEIVING, fw_rx_ack(&s_rx));
+    ack_note(fw_rx_ack(&s_rx));
 }
 
 /* ----------------------------------------------------------------- task -- */
@@ -327,7 +394,8 @@ static void rx_task(void *arg)
     uint32_t last_stats = 0;
     espnow_link_auth_stats_t a0 = {0};
     for (;;) {
-        if (xQueueReceive(s_q, &it, pdMS_TO_TICKS(TICK_MS)) == pdTRUE) {
+        const TickType_t wait = ack_wait(now_ms(), pdMS_TO_TICKS(TICK_MS));
+        if (xQueueReceive(s_q, &it, wait) == pdTRUE) {
             const int64_t h0 = esp_timer_get_time();
             if (it.type == ESPNOW_FW_FRAME_OFFER) {
                 on_offer(it.data, it.len);
@@ -337,6 +405,7 @@ static void rx_task(void *arg)
             s_st.handle_us += (uint64_t)(esp_timer_get_time() - h0);
         }
         const uint32_t now = now_ms();
+        ack_flush(now);
         if (now - last_stats >= STATS_EVERY_MS) {
             last_stats = now;
             espnow_link_auth_stats_t a;
@@ -347,13 +416,13 @@ static void rx_task(void *arg)
                               " ahead %" PRIu32 " | rxq full %" PRIu32 " fwq drop %" PRIu32
                               " replay %" PRIu32 " badtag %" PRIu32 " | write avg %" PRIu32
                               " max %" PRIu32 " us, busy %" PRIu32 " ms, gap max %" PRIu32
-                              " ms | tx fail %" PRIu32 " reply fail %" PRIu32,
+                              " ms | acks %" PRIu32 " tx fail %" PRIu32 " reply fail %" PRIu32,
                          s_rx.next, s_st.chunks, s_st.written, s_st.dup, s_st.ahead, qf,
                          a.rx_fw_dropped - a0.rx_fw_dropped, a.rx_replay - a0.rx_replay,
                          a.rx_bad_tag - a0.rx_bad_tag,
                          s_st.written ? (uint32_t)(s_st.write_us / s_st.written) : 0u,
                          s_st.write_max_us, (uint32_t)(s_st.handle_us / 1000u), s_st.gap_max_ms,
-                         a.tx_failed - a0.tx_failed, s_st.reply_fail);
+                         s_st.acks, a.tx_failed - a0.tx_failed, s_st.reply_fail);
                 s_q_full = 0;
                 memset(&s_st, 0, sizeof(s_st));
             }

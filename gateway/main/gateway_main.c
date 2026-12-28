@@ -35,6 +35,7 @@
 #include "esp_mac.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
@@ -743,6 +744,9 @@ static void espnow_start(void)
         return;
     }
     espnow_link_set_stuck_cb(espnow_stuck);
+    /* espnow_link turns radio power saving off; Wi-Fi and Bluetooth together
+     * need it on (coexistence), so put it back before BLE starts. */
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     s_espnow_up = true;
 }
 
