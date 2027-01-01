@@ -3,7 +3,8 @@
  * coach.
  *
  * A wired panel is a peer on the 250 kbps RV-C bus and takes everything from
- * it, including the gateway's own DGNs (dgn_rx.c). It runs no Wi-Fi. A
+ * it, including the gateway's own DGNs (dgn_rx.c). Its radio is on only if it
+ * takes remote updates (CONFIG_FIREFLY_ESPNOW_FW_FRAMES), and then only for them. A
  * wireless panel (PANEL_HAS_CAN 0) has no bus: the gateway passes lights and
  * readings to it in signed ESP-NOW frames and puts its commands on the bus.
  *
@@ -32,11 +33,20 @@
 #include "dgn_rx.h"
 #endif
 
-#if !PANEL_HAS_CAN
+#if !PANEL_HAS_CAN || CONFIG_FIREFLY_ESPNOW_FW_FRAMES
 #include "espnow_link.h"
+#endif
+#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
 #include "fw_receiver.h"
 #include "fw_update.h"
 #endif
+#if PANEL_HAS_CAN && CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+#include "state_manager.h"
+#endif
+
+#include "esp_heap_caps.h"
+#include "freertos/timers.h"
+#include "esp_lvgl_port.h"
 
 static const char *TAG = "main";
 
@@ -166,21 +176,54 @@ static void remote_telem_rx(const espnow_telem_msg_t *msg, void *ctx)
 }
 #endif
 
-#if !PANEL_HAS_CAN && CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+_Static_assert(PANEL_FW_ROLE != 0, "CONFIG_FIREFLY_ESPNOW_FW_FRAMES needs PANEL_FW_ROLE in the panel header");
+
+#if PANEL_HAS_CAN
+/* A wired panel's new image must also hear the G6 on CAN before it is kept. */
+static bool fw_bus_ok(void)
+{
+    return state_manager_bus_healthy();
+}
+#define FW_EXTRA_OK fw_bus_ok
+#else
+#define FW_EXTRA_OK NULL
+#endif
+
 /* Remote updates through the services hub (#140). A new image keeps itself
  * once it has run 30 s and verified a signed frame from another node (the
- * gateway's or the hub's); otherwise it rolls back by 90 s (#140 review ARCH-3). */
+ * gateway's or the hub's), and on a wired panel heard the G6; otherwise it
+ * rolls back by 90 s (#140 review ARCH-3). */
 static void fw_start(void)
 {
     const fw_receiver_cfg_t fw = {
-        .role = FW_ROLE_BEDROOM_REMOTE,   /* the one wireless panel today */
+        .role = PANEL_FW_ROLE,
         .ver_major = FIREFLY_VERSION_MAJOR,
         .ver_minor = PANEL_VERSION_MINOR,
     };
     fw_receiver_start(&fw);
-    fw_receiver_watch(NULL);   /* even if the receiver refused to start: a wrong key must roll back */
+    fw_receiver_watch(FW_EXTRA_OK);   /* even if the receiver refused to start: a wrong key must roll back */
 }
 #endif
+
+/* Internal RAM now and its lowest point, once a minute: the radio and the
+ * display share it, and running out shows up as unrelated faults. */
+static void heap_report(TimerHandle_t t)
+{
+    (void)t;
+    ESP_LOGI(TAG, "internal RAM free %u B, lowest %u B; PSRAM free %u B",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    if (lvgl_port_lock(100)) {
+        lv_mem_monitor_t m;
+        lv_mem_monitor(&m);
+        lvgl_port_unlock();
+        ESP_LOGI(TAG, "LVGL heap used %u B, peak %u B of %u B",
+                 (unsigned)(m.total_size - m.free_size), (unsigned)m.max_used,
+                 (unsigned)m.total_size);
+    }
+}
 
 void app_main(void)
 {
@@ -209,10 +252,22 @@ void app_main(void)
     espnow_link_set_status_rx_cb(remote_status_rx, NULL);
     espnow_link_set_valve_status_rx_cb(remote_valve_rx, NULL);
     espnow_link_set_telem_rx_cb(remote_telem_rx, NULL);
-#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
-    fw_start();
 #endif
+
+#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+#if PANEL_HAS_CAN
+    /* A wired panel turns its radio on for remote updates only (#140 step 5):
+     * signed HELLOs and update frames. Lights and readings stay on CAN; no
+     * other ESP-NOW callback is registered, so anything else heard is dropped. */
+    ESP_ERROR_CHECK(espnow_link_init());
+#endif
+    fw_start();
 #endif
 
     ESP_LOGI(TAG, "up");
+    heap_report(NULL);
+    TimerHandle_t heap_timer = xTimerCreate("heap", pdMS_TO_TICKS(60000), pdTRUE, NULL, heap_report);
+    if (heap_timer != NULL) {
+        xTimerStart(heap_timer, 0);
+    }
 }

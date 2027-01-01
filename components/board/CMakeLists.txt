@@ -42,7 +42,16 @@ endif()
 if(PANEL STREQUAL "bedroom_remote")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE
         BOARD_LVGL_TASK_STACK=24576
-        BOARD_LVGL_TASK_STACK_PSRAM=1)
+        BOARD_LVGL_TASK_STACK_PSRAM=1
+        BOARD_LVGL_PSRAM_POOL_KB=128)   # with a 64 KiB internal pool, as mid_coach below (#140)
+endif()
+
+# mid_coach and bedroom_remote (4.3B): the radio is on for remote updates (#140 step 5) and needs
+# internal RAM, so LVGL's internal pool is cut to 64 KiB
+# (panels/sdkconfig.mid_coach.defaults) and a 128 KiB pool in PSRAM is added.
+if(PANEL STREQUAL "mid_coach")   # bedroom_remote sets its pool above
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        BOARD_LVGL_PSRAM_POOL_KB=128)
 endif()
 
 # main_cabinet (7B): plain internal stack -- it has ~125 KiB free internal DRAM, and an internal stack renders faster than

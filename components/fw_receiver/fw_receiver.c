@@ -589,13 +589,20 @@ static bool (*s_extra_ok)(void);
 static void watch_task(void *arg)
 {
     const bool trial = (bool)(uintptr_t)arg;
+    if (!trial) {
+        /* Not a new image: nothing to prove. If it is here because a new one
+         * rolled back, say so now -- the hub is waiting (it stops at 180 s). */
+        fw_receiver_confirm(true);
+        vTaskDelete(NULL);
+        return;
+    }
     vTaskDelay(pdMS_TO_TICKS(WATCH_AFTER_MS));
     for (;;) {
         espnow_link_auth_stats_t a;
         espnow_link_get_auth_stats(&a);
         const bool heard = a.rx_signed_ok > 0u;
         const bool extra = s_extra_ok == NULL || s_extra_ok();
-        if (!trial || (heard && extra)) {
+        if (heard && extra) {
             fw_receiver_confirm(true);
             break;
         }

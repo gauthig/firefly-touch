@@ -31,7 +31,7 @@ graph TB
     end
 
     GW["<b>gateway</b> · 0x85<br/>ESP32-S3 RS485-CAN, headless<br/><i>stool room, next to the G6</i>"]
-    MID["<b>mid_coach</b> · 0x80<br/>4.3-inch panel<br/><i>CAN only, no Wi-Fi</i>"]
+    MID["<b>mid_coach</b> · 0x80<br/>4.3-inch panel<br/><i>CAN; radio for updates only</i>"]
     MAIN["<b>main_cabinet</b> · 0x83<br/>7-inch panel<br/><i>CAN only, no Wi-Fi</i>"]
     BED["<b>bedroom_remote</b><br/>4.3-inch panel<br/><i>wireless, no CAN</i>"]
     VALVE["<b>valve node</b><br/>ESP32-S3 relay board, headless<br/><i>in the basement bay</i>"]
@@ -206,7 +206,7 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 | `gateway` v2.05 | 1,152,688 B (1.10 MiB) | 73 % |
 | valve node | 766,304 B (0.73 MiB) | 76 % of 3 MiB |
 
-`main_cabinet` and `mid_coach` are the small ones because they have no Wi-Fi code at all.
+`main_cabinet` is small because it has no Wi-Fi code at all. `mid_coach` has carried it since v2.09 (1.45 MB), for remote updates.
 
 ### RAM: free on the hardware
 
@@ -215,7 +215,7 @@ these are the last measured versions; capture them again when v2 goes on.
 
 | Device | Internal RAM free | PSRAM free | Measured |
 |---|---|---|---|
-| `mid_coach` | 183,011 B | 3,678,100 B | v2.07, 2026-12-19 |
+| `mid_coach` | 102,711 B, lowest 58,348 B (radio on; LVGL 64 KiB internal + 128 KiB PSRAM, peak use 42 KB) | 2,962,052 B | v2.09, 2026-12-28 |
 | `bedroom_remote` | 142,455 B | 3,126,440 B | v2.05, 2026-12-19 |
 | `main_cabinet` | 157,003 B | 4,841,524 B | v2.06, 2026-12-24 |
 | `gateway` | 109,255 B, lowest 76,316 B | 8,288,272 B | v2.05, 90 s after start with 6 links, 2026-12-20 |

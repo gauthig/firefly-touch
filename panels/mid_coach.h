@@ -17,21 +17,25 @@
 
 #define PANEL_NAME  "MID COACH"
 #define PANEL_INDEX 0
+#define PANEL_FW_ROLE FW_ROLE_MID_COACH   /* remote updates through the services hub (#140) */
 
 /* Per-panel version minor; the major is global in main/firefly_version.h.
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 8   /* 1.01: GREY/BLACK valve controls driven by the valve node's sensors (#64)
+#define PANEL_VERSION_MINOR 11  /* 1.01: GREY/BLACK valve controls driven by the valve node's sensors (#64)
                                  * 1.02: valve tap is a strict toggle on the sensed state
                                  * 1.03: battery/shore/solar from the gateway's DGNs on CAN (#115)
                                  * 1.04: tab bar, all-coach light master, new tanks and power screens (#122)
                                  * 2.05: inside-only all lights, offline states, CAN recovery (#131-#134)
                                  * 2.06: valves through the gateway, Wi-Fi off (#124)
-                                 * 2.08: retired code removed (#124) */
+                                 * 2.08: retired code removed (#124)
+                                 * 2.09: remote updates through the services hub, radio on for them only (#140)
+                                 * 2.10: first over-the-air test image, same code as 2.09 (#140)
+                                 * 2.11: reports a rollback at once after the restart (#140) */
 
 /* Battery, shore power, solar and valve positions come from the gateway's
- * custom DGNs on CAN (main/dgn_rx.c). This panel runs no Wi-Fi. */
+ * custom DGNs on CAN (main/dgn_rx.c). Its radio is on for remote updates only. */
 #define PANEL_DGN_RX 1
 
 /* Dump valves, through the gateway (main/bridge_tx.c). */

@@ -85,7 +85,9 @@ menu "Firefly Touch Panel"
             bool "Take remote firmware updates from the services hub (#140)"
             default n
             help
-                Wireless panels only (set in panels/sdkconfig.<panel>.defaults).
+                Set in panels/sdkconfig.<panel>.defaults; the panel header must
+                name PANEL_FW_ROLE. On a wired panel it also turns the radio on,
+                for updates only (about 120 KB of internal RAM).
                 Larger radio buffers for the update pieces, and
                 components/fw_receiver. Needs the two-slot partition table and
                 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE.
