@@ -144,6 +144,7 @@ From the app (`command`):
 | `HVAC` | the `0FFCA` payload | forwards it to the bus |
 | `VALVE_OPEN_ARM` / `VALVE_OPEN_CONFIRM` / `VALVE_CLOSE` | valve, token | §5.4 |
 | `TIME` | Unix time, UTC offset | sets the hub's clock (for later timers) |
+| `SYNC` (0x26) | none | "subscribed and listening": the hub sends the light catalog and everything it holds, then changes. Sent after every sign-in; the hub streams nothing before it (an OS may keep a subscription from an earlier run without writing it again; found with Windows, #154) |
 | `POWER` | dBm (3, 6, 9, 12, 15, 18 or 20) | the hub's Bluetooth power, stored and applied at once; the app offers +9 and +20 |
 
 ### 5.4 Dump valves on the phone

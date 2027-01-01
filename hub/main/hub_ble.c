@@ -38,6 +38,7 @@
 #include "host/ble_hs.h"
 #include "host/ble_store.h"
 #include "host/util/util.h"
+#include "os/os_mbuf.h"
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "services/gap/ble_svc_gap.h"
@@ -67,6 +68,8 @@ void ble_store_config_init(void);
 #define TICK_MS          20u
 #define SWEEP_STEP_MS    100u
 #define OUT_QUEUE_LEN    96u
+#define SEND_PER_TICK    2        /* at most 100 status messages a second... */
+#define MBUF_RESERVE     6        /* ...and never the last buffers: an incoming write needs one (#154) */
 #define ALL_CONNS        0xFFFFu
 
 /* The level the hub starts at when none is stored (Kconfig FIREFLY_HUB_BLE_TX_POWER). */
@@ -117,6 +120,7 @@ typedef struct {
     ble_addr_t   id_addr;
     pl_session_t ses;
     bool         status_sub;
+    bool         synced;         /* the app said SYNC since its last HELLO */
     bool         want_snapshot;
     uint32_t     drop_at_ms;     /* 0 = not dropping */
     int8_t       rssi;
@@ -497,6 +501,12 @@ static int session_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt
         unlock();
         return BLE_ATT_ERR_INSUFFICIENT_AUTHEN;
     }
+    if (msg[0] == PL_SES_HELLO) {
+        /* A new app start, perhaps on a link the OS kept open: stream nothing
+         * until this run says SYNC, or the first messages reach no one. */
+        c->synced = false;
+        c->want_snapshot = false;
+    }
     uint8_t result = PL_RES_REFUSED;
     const bool was_authed = pl_session_may_command(&c->ses);
     const pl_step_t step = pl_session_write(&c->ses, msg, len, now_ms(), &result);
@@ -597,6 +607,14 @@ static int command_access(uint16_t h, uint16_t attr, struct ble_gatt_access_ctxt
     switch (cmd.type) {
     case PL_CMD_DIMMER:
         do_dimmer(&cmd);
+        break;
+    case PL_CMD_SYNC:
+        lock();
+        if (conn_find(h) != NULL) {
+            conn_find(h)->synced = true;
+            conn_find(h)->want_snapshot = true;
+        }
+        unlock();
         break;
     case PL_CMD_SWEEP:
         s_sweep_on = cmd.u.sweep_on;
@@ -934,6 +952,7 @@ static void ble_task(void *arg)
     (void)arg;
     out_t o;
     bool have = false;
+    unsigned tries = 0;   /* ticks the message in hand has waited for a buffer */
     uint32_t last_link = 0, last_state = 0, last_sweep = 0, last_rssi = 0;
     uint8_t sweep_i = 0, sweep_j = 0;
     for (;;) {
@@ -946,7 +965,7 @@ static void ble_task(void *arg)
             if (!c->used) {
                 continue;
             }
-            if (c->want_snapshot && c->status_sub) {
+            if (c->want_snapshot && c->synced) {
                 c->want_snapshot = false;
                 snapshot(c->handle);
             }
@@ -994,7 +1013,10 @@ static void ble_task(void *arg)
             }
         }
         /* Status out: a few per tick; one that did not fit waits for the next. */
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < SEND_PER_TICK; k++) {
+            if (os_msys_num_free() < MBUF_RESERVE) {
+                break;   /* leave room for what the phone sends; the rest waits a tick */
+            }
             if (!have && xQueueReceive(s_out, &o, 0) != pdTRUE) {
                 break;
             }
@@ -1003,18 +1025,22 @@ static void ble_task(void *arg)
             for (unsigned i = 0; i < MAX_CONN; i++) {
                 const conn_t *c = &s_conns[i];
                 const bool target = o.conn == ALL_CONNS || c->handle == o.conn;
-                if (c->used && target && c->status_sub && pl_session_may_command(&c->ses) &&
+                if (c->used && target && c->synced && pl_session_may_command(&c->ses) &&
                     !c->want_snapshot) {
                     if (notify(c->handle, o.data, o.len)) {
                         s_sent++;
-                    } else if (o.conn != ALL_CONNS) {
+                    } else {
                         retry = true;   /* out of buffers: this one again next tick */
                     }
                 }
             }
-            if (retry) {
+            if (retry && ++tries < 1000u / TICK_MS) {
                 break;
             }
+            if (retry) {
+                s_out_dropped++;   /* a second without a buffer: let it go, don't hold up the rest */
+            }
+            tries = 0;
             have = false;
         }
         unlock();

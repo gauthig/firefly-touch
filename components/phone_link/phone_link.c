@@ -339,6 +339,8 @@ bool pl_decode_command(const uint8_t *m, size_t len, pl_command_t *c)
         c->u.dbm = d;
         return true;
     }
+    case PL_CMD_SYNC:
+        return len == 1u;
     default:
         return false;
     }
