@@ -8,7 +8,7 @@ Three ESP-IDF projects are in use:
 
 | Node | Project | Board | Links |
 |---|---|---|---|
-| `mid_coach`, `main_cabinet` | root, `-DPANEL=` | 4.3B / 7B | RV-C CAN; `mid_coach` turns its radio on for remote updates only (#140 step 5) |
+| `mid_coach`, `main_cabinet` | root, `-DPANEL=` | 4.3B / 7B | RV-C CAN; both turn their radio on for remote updates only (#140 step 5) |
 | `bedroom_remote` | root, `-DPANEL=` | 4.3B | signed ESP-NOW to the gateway, no CAN |
 | **gateway** (stool room) | `gateway/` | ESP32-S3-RS485-CAN | CAN (`0x85`), all six BLE devices, ESP-NOW |
 | **valve node** (basement) | `valves/` | ESP32-S3-ETH-8DI-8RO | ESP-NOW only |
@@ -223,12 +223,12 @@ through the gateway as signed ESP-NOW frames.
   device's accept check, the in-order piece transfer over a lossy radio, the frame layouts, and the
   hub's update-network window. `tools/remote_flash.py` signs the same manifest; a host test pins the
   two together byte for byte. Update frames are ESP-NOW types 10–13, received only where
-  `CONFIG_FIREFLY_ESPNOW_FW_FRAMES` is on (hub, gateway, `bedroom_remote`, `mid_coach`), so other nodes keep small radio buffers.
+  `CONFIG_FIREFLY_ESPNOW_FW_FRAMES` is on (hub, gateway, `bedroom_remote`, `mid_coach`, `main_cabinet`), so other nodes keep small radio buffers.
 - `components/fw_receiver` — the device side (#140 step 3): takes an offer from the hub, writes the
   pieces to the spare slot on its own task, checks the SHA-256, switches slots and restarts. The new
   image keeps itself (`fw_receiver_watch()`) after 30 s once it has verified a signed frame from another node and passed
-  the device's own check (gateway and `mid_coach`: the G6 heard on CAN); if not by 90 s, or on a reset first, it rolls back
-  (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, proven on `mid_coach` 2026-12-28). Either way it reports to the hub, a rollback at once. Builds to
+  the device's own check (gateway and the CAN panels: the G6 heard on CAN); if not by 90 s, or on a reset first, it rolls back
+  (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, proven on `mid_coach` 2026-12-28 and `main_cabinet` 2027-01-01). Either way it reports to the hub, a rollback at once. Builds to
   stubs without `FW_FRAMES`. ⚠️ Gateway and panels now use the two-slot `partitions.csv` (app at
   0x20000): the first flash onto it must be by USB, and `nvs` stays at 0x9000.
 - `components/valve_relay` — pure C rules for getting a valve command over a lossy radio (see *Dump-valve node*).

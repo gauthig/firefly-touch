@@ -15,6 +15,9 @@ Notable changes to firefly-touch. Format follows
 
 ### Added (in development, #140)
 
+- **`main_cabinet` takes remote updates (v2.09).** Radio on for updates only, LVGL and radio memory
+  moved to PSRAM, rollback on. v2.09 arrived over the air, and a deliberately bad v2.10 rolled back.
+
 - **Services hub** (`hub/`, v2.03): a new node for remote firmware updates, on the gateway's board.
   Its WPA2 update network `fireflyupdate` is off by default: on for 30 min after the hub powers up,
   or with `net on` over its USB cable (a `main_cabinet` button follows), and goes off by itself.

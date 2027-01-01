@@ -32,7 +32,7 @@ graph TB
 
     GW["<b>gateway</b> · 0x85<br/>ESP32-S3 RS485-CAN, headless<br/><i>stool room, next to the G6</i>"]
     MID["<b>mid_coach</b> · 0x80<br/>4.3-inch panel<br/><i>CAN; radio for updates only</i>"]
-    MAIN["<b>main_cabinet</b> · 0x83<br/>7-inch panel<br/><i>CAN only, no Wi-Fi</i>"]
+    MAIN["<b>main_cabinet</b> · 0x83<br/>7-inch panel<br/><i>CAN; radio for updates only</i>"]
     BED["<b>bedroom_remote</b><br/>4.3-inch panel<br/><i>wireless, no CAN</i>"]
     VALVE["<b>valve node</b><br/>ESP32-S3 relay board, headless<br/><i>in the basement bay</i>"]
 
@@ -91,7 +91,7 @@ way. The factory switches work whatever happens to the gateway or the radio.
 |---|---|---|---|
 | **`gateway`** | Waveshare ESP32-S3-RS485-CAN, external antenna | Headless, in the stool room. Holds all six Bluetooth links, publishes them as custom DGNs, passes lights and thermostat commands for the wireless panel, and valve commands from the wired ones. Turns the cargo-bay lights off after 4 hours on (#109). Own project: `gateway/`. | RV-C CAN, BLE (6 links), ESP-NOW |
 | **`mid_coach`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, tanks with dump valves, power. | RV-C CAN only |
-| **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard, floor-plan lights, outside lights, climate, power, solar, tanks. | RV-C CAN only |
+| **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard, floor-plan lights, outside lights, climate, power, solar, tanks. | RV-C CAN; radio for remote updates only |
 | **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, climate, power. No CAN wiring. | ESP-NOW (signed) |
 | **valve node** | Waveshare ESP32-S3-ETH-8DI-8RO | Headless, in the bay. Drives the two dump valves and reports their position from reed sensors, so a valve moved with the wall rocker shows too. Relay interlock and an independent 2 s cut-off. Own project: `valves/`. | ESP-NOW |
 
@@ -200,13 +200,13 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 
 | Device | App image | Free |
 |---|---|---|
-| `main_cabinet` v2.06 | 948,176 B (0.90 MiB) | 77 % |
+| `main_cabinet` v2.09 | 1,492,208 B (1.42 MiB) | 64 % |
 | `mid_coach` v2.07 | 916,768 B (0.87 MiB) | 78 % |
 | `bedroom_remote` v2.05 | 1,467,200 B (1.40 MiB) | 65 % |
 | `gateway` v2.05 | 1,152,688 B (1.10 MiB) | 73 % |
 | valve node | 766,304 B (0.73 MiB) | 76 % of 3 MiB |
 
-`main_cabinet` is small because it has no Wi-Fi code at all. `mid_coach` has carried it since v2.09 (1.45 MB), for remote updates.
+Both CAN panels carry Wi-Fi code for remote updates: `mid_coach` since v2.09 (1.45 MB), `main_cabinet` since v2.08.
 
 ### RAM: free on the hardware
 
@@ -217,7 +217,7 @@ these are the last measured versions; capture them again when v2 goes on.
 |---|---|---|---|
 | `mid_coach` | 102,711 B, lowest 58,348 B (radio on; LVGL 64 KiB internal + 128 KiB PSRAM, peak use 42 KB) | 2,962,052 B | v2.09, 2026-12-28 |
 | `bedroom_remote` | 142,455 B | 3,126,440 B | v2.05, 2026-12-19 |
-| `main_cabinet` | 157,003 B | 4,841,524 B | v2.06, 2026-12-24 |
+| `main_cabinet` | 76,583 B, lowest 40,972 B (radio on; LVGL 64 KiB internal + 192 KiB PSRAM, peak use 117 KB; 24 KiB LVGL stack internal) | 4,255,864 B | v2.08, 2027-01-01 |
 | `gateway` | 109,255 B, lowest 76,316 B | 8,288,272 B | v2.05, 90 s after start with 6 links, 2026-12-20 |
 
 On the gateway, Wi-Fi costs about 120 KB of internal RAM. Anything large added there
@@ -234,7 +234,7 @@ instead of failing cleanly**, which looks like a frozen panel with blank readout
 
 | Panel | Pool | Peak in the simulator | Spare |
 |---|---|---|---|
-| `main_cabinet` | 128 KiB internal + 192 KiB PSRAM | 207,312 B | about 120 KB |
+| `main_cabinet` | 64 KiB internal + 192 KiB PSRAM | 207,312 B (117 KB measured on the panel) | about 50 KB |
 | `mid_coach` | 128 KiB | 68,320 B | about 62 KB |
 | `bedroom_remote` | 128 KiB | 76,704 B | about 54 KB |
 
