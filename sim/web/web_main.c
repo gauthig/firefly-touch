@@ -185,6 +185,56 @@ bool bridge_enqueue_update_net(bool on)
     hub_say();
     return true;
 }
+
+/* A pretend pairing window (#154): ADD waits 4 s for "the phone", shows a code,
+ * and 8 s later the phone is paired; the result stays up 30 s. */
+static uint8_t s_pair_state, s_pair_count;
+static uint16_t s_pair_req;
+static uint32_t s_pair_ms, s_pair_said_ms;
+
+static void pair_say(void)
+{
+    const uint32_t d = s_ms - s_pair_ms;
+    const uint8_t secs = (s_pair_state == 1u || s_pair_state == 2u) && d < 120000u
+                             ? (uint8_t)((120000u - d + 999u) / 1000u) : 0u;
+    ui_on_pair_state(s_pair_state, secs, s_pair_count, 6, s_pair_req,
+                     s_pair_state == 2u ? 482915u : 0u);
+    s_pair_said_ms = s_ms;
+}
+
+static void pair_tick(void)
+{
+    const uint32_t d = s_ms - s_pair_ms;
+    if (s_pair_state == 1u && d >= 4000u) {
+        s_pair_state = 2u;
+    } else if (s_pair_state == 2u && d >= 12000u) {
+        s_pair_state = 3u;
+        s_pair_count++;
+    } else if (s_pair_state >= 3u && d >= 42000u) {
+        s_pair_state = 0u;
+    }
+    if (s_ms - s_pair_said_ms >= (s_pair_state != 0u ? 1000u : 5000u)) {
+        pair_say();
+    }
+}
+
+bool bridge_enqueue_pair(uint8_t action, uint16_t req)
+{
+    if (req != s_pair_req) {
+        s_pair_req = req;
+        s_pair_ms = s_ms;
+        if (action == 1u) {
+            s_pair_state = s_pair_count >= 6u ? 6u : 1u;
+        } else if (action == 2u) {
+            s_pair_state = 0u;
+        } else if (action == 3u) {
+            s_pair_count = 0u;
+            s_pair_state = 0u;
+        }
+    }
+    pair_say();
+    return true;
+}
 #endif
 
 
@@ -250,6 +300,7 @@ void WEB(web_frame)(int32_t elapsed_ms)
     if (s_ms - s_hub_said_ms >= 5000u) {
         hub_say();
     }
+    pair_tick();
 #endif
     lv_timer_handler();
 }
