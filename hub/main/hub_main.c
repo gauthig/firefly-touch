@@ -16,6 +16,7 @@
  * goes off by itself under the rules in components/fw_update (fw_window_*).
  */
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
@@ -38,6 +39,7 @@
 #include "espnow_link.h"
 #include "fw_update.h"
 #include "hub.h"
+#include "hub_can.h"
 
 static const char *TAG = "hub";
 
@@ -260,8 +262,25 @@ static void usb_command(const char *line)
         ESP_LOGW(TAG, "restarting (USB)");
         vTaskDelay(pdMS_TO_TICKS(200));
         esp_restart();
+    } else if (strcmp(line, "can") == 0) {
+        hub_can_report();
+    } else if (strncmp(line, "light ", 6) == 0) {
+        /* Test only (#152): "light <instance> on|off", the frame a panel sends. */
+        char *end = NULL;
+        const long inst = strtol(line + 6, &end, 10);
+        const bool on = end != NULL && strcmp(end, " on") == 0;
+        const bool off = end != NULL && strcmp(end, " off") == 0;
+        if (inst < 0 || inst > 250 || (!on && !off)) {
+            ESP_LOGW(TAG, "usage: light <instance> on|off");
+        } else {
+            const bool ok = hub_can_send_dimmer((uint8_t)inst,
+                                                on ? RVC_DIMMER_CMD_ON_DELAY : RVC_DIMMER_CMD_OFF,
+                                                RVC_LEVEL_MAX);
+            ESP_LOGW(TAG, "light %ld %s: %s", inst, on ? "ON" : "OFF",
+                     ok ? "sent" : "NOT sent (G6 not heard yet, or CAN down)");
+        }
     } else if (line[0] != '\0') {
-        ESP_LOGW(TAG, "USB commands: net on | net off | reboot");
+        ESP_LOGW(TAG, "USB commands: net on | net off | reboot | can | light <n> on|off");
     }
 }
 
@@ -439,6 +458,8 @@ void app_main(void)
      * need it on (coexistence), as on the gateway. */
     esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
     const bool ble = hub_ble_start() == ESP_OK;
+    /* The hub runs without CAN too (bench, cable not fitted): it just hears nothing. */
+    hub_can_start();
     ap_prepare();
     const bool sender = hub_send_start() == ESP_OK;
     const bool web = hub_web_start() == ESP_OK;
@@ -461,5 +482,6 @@ void app_main(void)
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), s_ap_on ? "ON" : "off",
                  hub_window_minutes_left(), st.tx_signed, st.tx_failed, st.rx_signed_ok);
         hub_ble_report();
+        hub_can_report();
     }
 }

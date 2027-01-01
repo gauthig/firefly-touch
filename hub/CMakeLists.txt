@@ -8,7 +8,7 @@
 #
 # Hardware: Waveshare ESP32-S3-RS485-CAN, the gateway's board (8 MB octal PSRAM,
 # 16 MB flash, native USB-Serial/JTAG). Index 6 / 0x86 in panels/REGISTRY.md;
-# CAN arrives with #140 step 5.
+# on the RV-C bus since #152 (the phone app, #142).
 #
 # Build:
 #   idf.py -C hub -B hub/build set-target esp32s3     # once
@@ -22,6 +22,8 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/espnow_link"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/fw_update"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/rvc_protocol"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/can_recovery"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/firefly_dgn"
 )
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/../tools/firefly_version.cmake)

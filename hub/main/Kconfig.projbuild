@@ -5,8 +5,18 @@ menu "Firefly services hub"
         default 0x86
         range 0x80 0x8E
         help
-            Index 6 in panels/REGISTRY.md (Headless CAN nodes). Reserved now;
-            the hub joins the bus in #140 step 5.
+            Index 6 in panels/REGISTRY.md (Headless CAN nodes). The hub joins
+            the bus for the phone app (#142 stage 1, #152).
+
+    config FIREFLY_HUB_CAN_TX_GPIO
+        int "CAN TX GPIO"
+        default 15
+        help
+            The ESP32-S3-RS485-CAN board's CAN transceiver, as on the gateway.
+
+    config FIREFLY_HUB_CAN_RX_GPIO
+        int "CAN RX GPIO"
+        default 16
 
     config FIREFLY_HUB_BUTTON_GPIO
         int "Update-network button GPIO (-1 = none)"

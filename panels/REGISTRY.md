@@ -36,7 +36,7 @@ default that `check_panels.py` compares with this table.
 | Node | Index | Source addr | Project | Role |
 |---|---|---|---|---|
 | `gateway` | 5 | `0x85` | `gateway/` | Stool-room RV-C gateway (epic #98): holds all six BLE links, publishes the custom DGNs `0FFC0`–`0FFCF`, bridges lights and thermostat for the wireless panels, relays the dump valves |
-| `hub` | 6 | `0x86` | `hub/` | Services hub (#140, in development): remote firmware updates over its own WPA2 network; later a phone-app link and timers. Joins CAN in #140 step 5 |
+| `hub` | 6 | `0x86` | `hub/` | Services hub (#140, #142): remote firmware updates; Bluetooth link for the phone app. On CAN from v2.12 (#152) |
 
 **Addresses the coach's own equipment uses.** Never allocate these;
 `check_panels.py` rejects them: `0x8F` the Firefly G6, `0x9C`–`0x9F` the factory wall

@@ -12,7 +12,7 @@ Three ESP-IDF projects are in use:
 | `bedroom_remote` | root, `-DPANEL=` | 4.3B | signed ESP-NOW to the gateway, no CAN |
 | **gateway** (stool room) | `gateway/` | ESP32-S3-RS485-CAN | CAN (`0x85`), all six BLE devices, ESP-NOW |
 | **valve node** (basement) | `valves/` | ESP32-S3-ETH-8DI-8RO | ESP-NOW only |
-| **services hub** (#140, in development) | `hub/` | ESP32-S3-RS485-CAN | its own WPA2 update network, ESP-NOW; CAN `0x86` from #140 step 5 |
+| **services hub** (#140, #142) | `hub/` | ESP32-S3-RS485-CAN | its own WPA2 update network, ESP-NOW, Bluetooth LE for the phone app (NimBLE); CAN `0x86` from v2.12 (#152) |
 
 **Retired in v2 and removed from the tree** (#124): `hvac_panel`, which held the thermostat
 link, and `proxy/`, the basement BLE proxy. Tag `v2.00` still has their code.
