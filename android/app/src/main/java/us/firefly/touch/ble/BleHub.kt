@@ -96,6 +96,7 @@ class BleHub(
     private var refreshed = false
 
     @Volatile private var mtu = DEFAULT_MTU
+    @Volatile private var mtuStatus = STATUS_NOT_STARTED
 
     private val opLock = Mutex()
     @Volatile private var pending: CompletableDeferred<Any?>? = null
@@ -440,6 +441,7 @@ class BleHub(
 
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
             if (status == BluetoothGatt.GATT_SUCCESS) this@BleHub.mtu = mtu
+            mtuStatus = status
             done("mtu", status)
         }
 
@@ -554,11 +556,22 @@ class BleHub(
     private suspend fun signIn(g: BluetoothGatt) {
         _state.value = LinkState.SigningIn(afterLoss)
         while (session.tryReceive().isSuccess) { /* drop anything left from the last link */ }
+        // Android does its own work on a new link to a bonded device (encryption, its
+        // own MTU exchange, reading the server's features). A request sent in the middle
+        // of that sometimes got no answer and cost a 10 s timeout and a reconnect
+        // (Galaxy Z Fold, Android 17). Let the link settle first.
+        delay(SETTLE_MS)
+        if (g !== gatt) return
         // The largest message is SET_SECRET / ANSWER (33 bytes) plus 3 of ATT header:
         // the default MTU of 23 cannot carry it, so a bigger MTU is required.
+        // Android 14+ agrees the MTU itself as the link comes up, and then refuses a
+        // second exchange: status 6 (REQUEST_NOT_SUPPORTED) with a meaningless 23
+        // (Galaxy Z Fold, Android 17, 2027-01-01: every reconnect failed here). Only
+        // an exchange that SUCCEEDED with a small MTU is a reason to give up.
         mtu = DEFAULT_MTU
+        mtuStatus = STATUS_NOT_STARTED
         op("mtu") { g.requestMtu(247) }
-        if (mtu < MIN_MTU) {
+        if (mtuStatus == BluetoothGatt.GATT_SUCCESS && mtu < MIN_MTU) {
             return fail("This phone's Bluetooth would only send $mtu-byte messages; the coach needs $MIN_MTU. Turn Bluetooth off and on, then try again.")
         }
         if (op("discover") { g.discoverServices() } == null) return linkLost("discover")
@@ -569,7 +582,9 @@ class BleHub(
             delay(500)
             if (op("discover") { g.discoverServices() } == null || !hasAll(g)) return linkLost("no Firefly service after refresh")
         }
-        _info.value = read(g, PhoneLink.INFO)?.toString(Charsets.UTF_8)
+        // No read of INFO here: a request that goes unanswered leaves Android refusing
+        // every later one ("prior command is not finished") until it times out, and the
+        // hub's version already comes in LINK. INFO is for generic tools (nRF Connect).
         if (!subscribe(g, PhoneLink.SESSION, indicate = true)) return linkLost("session subscribe")
         write(g, PhoneLink.SESSION, PhoneLink.hello()).let { if (it != 0) return linkLost("hello, status $it", isAuthStatus(it)) }
 
@@ -679,6 +694,7 @@ class BleHub(
         private const val TAG = "FireflyBle"
         private const val K_ADDRESS = "hub_address"
         private const val OP_TIMEOUT_MS = 10_000L
+        private const val SETTLE_MS = 600L
         private const val SESSION_TIMEOUT_MS = 10_000L
         private const val SCAN_MS = 20_000L
         private const val BOND_MS = 120_000L
