@@ -57,7 +57,7 @@ code against a pretend coach.
 | `bedroom_remote` panel | Waveshare ESP32-S3-Touch-LCD-4.3B | ESP-NOW to the gateway |
 | Gateway | Waveshare ESP32-S3-RS485-CAN, external antenna | RV-C CAN, Bluetooth × 6, ESP-NOW |
 | Dump-valve node | Waveshare ESP32-S3-ETH-8DI-8RO | ESP-NOW |
-| Services hub (remote updates) | Waveshare ESP32-S3-RS485-CAN | its own Wi-Fi network for updates, ESP-NOW |
+| Services hub (remote updates, phone link) | Waveshare ESP32-S3-RS485-CAN | RV-C CAN (`0x86`), Bluetooth LE, its own Wi-Fi network for updates, ESP-NOW |
 
 An earlier version used a fourth panel (`hvac_panel`) and a Bluetooth proxy in the
 basement (`proxy/`). The gateway replaced both; their code is in tag `v2.00`.
@@ -80,6 +80,7 @@ wiring: **[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md)**
 | Floor-plan lights and home dashboard on `main_cabinet` | Confirmed on the coach, 2026-12-18 |
 | New v2 screens on all three panels | ✅ Confirmed on the coach 2026-12-19 ([#126](https://github.com/gauthig/firefly-touch/issues/126)) |
 | Dump valves through the gateway, from both wired panels | ✅ Confirmed on the coach 2026-12-20 ([#124](https://github.com/gauthig/firefly-touch/issues/124)). A failure to open seen once on 2026-12-13 was never explained ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
+| Phone app over Bluetooth ([#142](https://github.com/gauthig/firefly-touch/issues/142)) | 🚧 Hub on the bus and Bluetooth range confirmed 2027-01-01; the app is not built yet |
 | Updates without a cable, through the services hub | ✅ Gateway, all three panels and the hub itself, confirmed 2027-01-01, including rollback of a bad image. Valve node still by USB ([#140](https://github.com/gauthig/firefly-touch/issues/140)) |
 
 All open work is in the [issue list](https://github.com/gauthig/firefly-touch/issues).
