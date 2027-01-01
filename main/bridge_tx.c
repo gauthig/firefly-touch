@@ -9,6 +9,23 @@
 #include "espnow_link.h"
 #endif
 
+#if PANEL_HAS_UPDATE_NET
+#include "espnow_link.h"
+#include "fw_update.h"
+
+bool bridge_enqueue_update_net(bool on)
+{
+#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+    const fw_net_cmd_t c = { .role = PANEL_FW_ROLE, .action = on ? FW_NET_ON : FW_NET_OFF };
+    uint8_t buf[FW_NET_CMD_LEN];
+    return espnow_link_send_fw(ESPNOW_FW_FRAME_NET_CMD, buf, fw_wire_net_cmd(&c, buf));
+#else
+    (void)on;
+    return false;   /* no radio on this build */
+#endif
+}
+#endif
+
 #if PANEL_HAS_THERMOSTAT
 bool bridge_enqueue_hvac_change(const easytouch_change_t *change)
 {

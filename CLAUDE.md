@@ -222,7 +222,8 @@ through the gateway as signed ESP-NOW frames.
 - `components/fw_update` — pure C rules for remote updates (#140): the signed 64-byte manifest, the
   device's accept check, the in-order piece transfer over a lossy radio, the frame layouts, and the
   hub's update-network window. `tools/remote_flash.py` signs the same manifest; a host test pins the
-  two together byte for byte. Update frames are ESP-NOW types 10–13, received only where
+  two together byte for byte. Update frames are ESP-NOW types 10–13, plus 14/15 for `main_cabinet` turning the hub's network on or off
+  and the hub reporting it (`main/ui/update_net.c`, pure C); all received only where
   `CONFIG_FIREFLY_ESPNOW_FW_FRAMES` is on (hub, gateway, `bedroom_remote`, `mid_coach`, `main_cabinet`), so other nodes keep small radio buffers.
 - `components/fw_receiver` — the device side (#140 step 3): takes an offer from the hub, writes the
   pieces to the spare slot on its own task, checks the SHA-256, switches slots and restarts. The new
@@ -926,8 +927,8 @@ matrix from it, so a new panel gets build coverage automatically.
 **Owner's decision 2026-12-26, replacing the one below:** firmware updates go through a new
 node, the services hub (`hub/`), so the busy gateway is not involved. The laptop joins the
 hub's own WPA2 network (`fireflyupdate`), which is **off by default**. It turns on in four
-ways (2026-12-27): for 30 min after the hub powers up, `net on` over its USB cable, UPDATE
-NETWORK on `main_cabinet` (step 5), and later the Android app (#142). The cased board's buttons
+ways (2026-12-27): for 30 min after the hub powers up, `net on` over its USB cable, holding
+the UPDATES chip beside the version on `main_cabinet`'s home screen (built 2027-01-01), and later the Android app (#142). The cased board's buttons
 cannot be reached. It goes off 15 min after the last upload or 60 min after it was turned on. Every image carries a manifest signed with the
 network key, and each device checks it and the image's SHA-256 before switching; a new
 image that does not confirm itself is rolled back. The coach's own Wi-Fi is never joined,

@@ -457,6 +457,37 @@ static void light_resync_timer_cb(lv_timer_t *t)
     }
 }
 
+#if PANEL_HAS_UPDATE_NET
+/*
+ * Pretend services hub (#140 step 5): answers NET_CMD at once and repeats its
+ * state every 5 s. SIM_HUB=on starts with the network on, SIM_HUB=none with no
+ * hub at all (the card's NOT HEARD state).
+ */
+static bool s_hub_on;
+static uint32_t s_hub_on_ms;
+
+static void hub_state_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    const uint32_t left_ms = 60u * 60000u - (lv_tick_get() - s_hub_on_ms);
+    ui_on_update_net_state(s_hub_on, false, s_hub_on ? (uint16_t)((left_ms + 59999u) / 60000u) : 0u);
+}
+
+bool bridge_enqueue_update_net(bool on)
+{
+    const char *hub = getenv("SIM_HUB");
+    printf("[hub] update network %s%s\n", on ? "ON" : "OFF",
+           hub != NULL && strcmp(hub, "none") == 0 ? " (no hub)" : "");
+    if (hub != NULL && strcmp(hub, "none") == 0) {
+        return true;
+    }
+    s_hub_on = on;
+    s_hub_on_ms = lv_tick_get();
+    hub_state_timer_cb(NULL);
+    return true;
+}
+#endif
+
 /* Called from main_sim to make the screen look alive at startup. */
 void sim_seed_demo_state(void)
 {
@@ -493,6 +524,17 @@ void sim_seed_demo_state(void)
         const ui_valve_status_t vs = { .valve = v, .position = s_valve_pos[v] };
         ui_on_valve_status(&vs);
     }
+#if PANEL_HAS_UPDATE_NET
+    {
+        const char *hub = getenv("SIM_HUB");
+        if (hub == NULL || strcmp(hub, "none") != 0) {
+            s_hub_on = hub != NULL && strcmp(hub, "on") == 0;
+            s_hub_on_ms = lv_tick_get() - 2u * 60000u;   /* as if turned on 2 min ago */
+            lv_timer_create(hub_state_timer_cb, 5000, NULL);
+            hub_state_timer_cb(NULL);
+        }
+    }
+#endif
     /* The node repeats its status every 15 s; SIM_VALVE_DIES=1 stops that. */
     if (!valve_silent() && getenv("SIM_VALVE_DIES") == NULL) {
         lv_timer_create(valve_resync_timer_cb, 15000, NULL);

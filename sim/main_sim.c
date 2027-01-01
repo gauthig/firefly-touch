@@ -146,13 +146,17 @@ static void pump(int iterations)
  * threshold, only LV_EVENT_CLICKED. Any widget that listens solely for
  * SHORT_CLICKED silently ignores a slow tap.
  */
+static int s_next_hold_ms = -1;   /* one step's "hold<ms>:" prefix */
+
 static void tap_at(int32_t x, int32_t y)
 {
-    static int hold_ms = -1;
-    if (hold_ms < 0) {
+    static int default_hold_ms = -1;
+    if (default_hold_ms < 0) {
         const char *env = getenv("SIM_TAP_HOLD_MS");
-        hold_ms = (env != NULL) ? atoi(env) : 80;
+        default_hold_ms = (env != NULL) ? atoi(env) : 80;
     }
+    const int hold_ms = s_next_hold_ms >= 0 ? s_next_hold_ms : default_hold_ms;
+    s_next_hold_ms = -1;
 
     s_ptr.x = x;
     s_ptr.y = y;
@@ -162,16 +166,19 @@ static void tap_at(int32_t x, int32_t y)
     pump(6);
 }
 
-/* Recursively finds the widget whose direct child label matches `text`. */
+/* Recursively finds the widget whose direct child label matches `text`;
+ * "~text" matches any label containing it. */
 static lv_obj_t *find_button_labeled(lv_obj_t *obj, const char *text)
 {
+    const bool part = text[0] == '~';
     uint32_t n = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < n; i++) {
         lv_obj_t *child = lv_obj_get_child(obj, i);
         /* Clickable parents only: main_cabinet's dashboard has card titles
          * ("TANKS", "CLIMATE") that read the same as its tiles. */
         if (lv_obj_check_type(child, &lv_label_class) &&
-            strcmp(lv_label_get_text(child), text) == 0 &&
+            (part ? strstr(lv_label_get_text(child), text + 1) != NULL
+                  : strcmp(lv_label_get_text(child), text) == 0) &&
             lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE)) {
             return obj;
         }
@@ -229,6 +236,11 @@ static int run_screenshot(const char *path, const char *section)
             if (strcmp(label, "+") == 0) {
                 label = LV_SYMBOL_PLUS;
             }
+            /* "hold<ms>:LABEL" presses that long, e.g. hold2500:~v2. */
+            if (strncmp(label, "hold", 4) == 0 && strchr(label, ':') != NULL) {
+                s_next_hold_ms = atoi(label + 4);
+                label = strchr(label, ':') + 1;
+            }
             if (label[0] == '@') {
                 for (int ms = atoi(label + 1); ms > 0; ms -= 20) {
                     lv_timer_handler();
@@ -237,6 +249,12 @@ static int run_screenshot(const char *path, const char *section)
                 continue;
             }
             lv_timer_handler();   /* let the previous tap's screen appear */
+            /* Popups on the top layer first (only visible ones can be hit). */
+            lv_obj_t *top = lv_layer_top();
+            lv_obj_t *hit = find_button_labeled(top, label);
+            if (hit != NULL && lv_obj_is_visible(hit) && click_button_labeled(top, label)) {
+                continue;
+            }
             if (!click_button_labeled(lv_screen_active(), label)) {
                 fprintf(stderr, "[sim] no button labeled \"%s\" on this panel\n",
                         label);

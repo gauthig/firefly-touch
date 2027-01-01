@@ -117,6 +117,16 @@ coach's own LIGHT MASTER wall switch still works as before.
 
 ![Main cabinet home](images/main-cabinet-home.png)
 
+### Updates
+
+The grey **UPDATES OFF** chip beside the version is where the services hub's update network
+is turned on: hold it (or the version) for 2 seconds and this card opens, then hold **HOLD TO
+TURN ON** for 1 second. While the network is on, a blue **UPDATES ON** chip with the minutes
+left replaces the version on every screen; tap it for the card and **TURN OFF**. If the hub
+has not been heard for a minute the chip reads **UPDATES --** and the button is greyed.
+
+![Main cabinet updates card](images/main-cabinet-updates.png)
+
 ### Lights, inside
 
 A top view of the 44W, turned to match where the panel hangs: it is above the door on the
@@ -156,7 +166,8 @@ The same one-button valve controls as `mid_coach`.
 ## Taking these captures again
 
 Build the simulator, then take one image per screen from `sim/`. A list in `-Section`
-is a sequence of taps, and `@1500` waits 1.5 seconds:
+is a sequence of taps, and `@1500` waits 1.5 seconds. `hold2500:LABEL` presses for 2.5 s,
+`~TEXT` taps a label that contains TEXT, and popups on top of the screen are tapped first:
 
 ```powershell
 cd sim
@@ -177,5 +188,6 @@ These environment variables pick the made-up readings:
 | `SIM_VALVE_DIES=1` | the valve node reports once, then goes silent (wait 66 s) |
 | `SIM_VALVE_SILENT=1` | no report from the valve node |
 | `SIM_HVAC_SILENT=1` | the thermostat never confirms a change |
+| `SIM_HUB` | `on` update network on, `none` no services hub (default: heard, off) |
 
 The images here use 150, 115 and 45, then get converted from BMP to PNG.

@@ -200,7 +200,7 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 
 | Device | App image | Free |
 |---|---|---|
-| `main_cabinet` v2.09 | 1,492,208 B (1.42 MiB) | 64 % |
+| `main_cabinet` v2.11 | 1,500,336 B (1.43 MiB) | 64 % |
 | `mid_coach` v2.07 | 916,768 B (0.87 MiB) | 78 % |
 | `bedroom_remote` v2.05 | 1,467,200 B (1.40 MiB) | 65 % |
 | `gateway` v2.05 | 1,152,688 B (1.10 MiB) | 73 % |

@@ -519,6 +519,33 @@ static void test_wire(void)
     assert(fw_wire_read_report(pb, FW_REPORT_LEN, &p2) && memcmp(&p, &p2, sizeof(p)) == 0);
     assert(!fw_wire_read_report(pb, FW_REPORT_LEN + 1u, &p2));
 
+    /* Update-network command and state (#140 step 5). */
+    const fw_net_cmd_t nc = { FW_ROLE_MAIN_CABINET, FW_NET_ON };
+    uint8_t nb[FW_NET_CMD_LEN];
+    assert(fw_wire_net_cmd(&nc, nb) == FW_NET_CMD_LEN && nb[0] == 5 && nb[1] == 1);
+    fw_net_cmd_t nc2;
+    assert(fw_wire_read_net_cmd(nb, FW_NET_CMD_LEN, &nc2) && nc2.role == 5 && nc2.action == FW_NET_ON);
+    assert(!fw_wire_read_net_cmd(nb, FW_NET_CMD_LEN + 1u, &nc2));
+    nb[1] = 0;
+    assert(!fw_wire_read_net_cmd(nb, FW_NET_CMD_LEN, &nc2));   /* not on or off */
+    nb[1] = 3;
+    assert(!fw_wire_read_net_cmd(nb, FW_NET_CMD_LEN, &nc2));
+
+    const fw_net_state_t ns = { true, false, 300 };
+    uint8_t sb[FW_NET_STATE_LEN];
+    assert(fw_wire_net_state(&ns, sb) == FW_NET_STATE_LEN);
+    assert(sb[0] == 1 && sb[1] == 0 && sb[2] == 0x2C && sb[3] == 0x01);   /* 300 LE */
+    fw_net_state_t ns2;
+    assert(fw_wire_read_net_state(sb, FW_NET_STATE_LEN, &ns2) && ns2.on && !ns2.busy &&
+           ns2.minutes_left == 300);
+    assert(!fw_wire_read_net_state(sb, FW_NET_STATE_LEN - 1u, &ns2));
+    sb[0] = 0;
+    assert(!fw_wire_read_net_state(sb, FW_NET_STATE_LEN, &ns2));   /* off with minutes left */
+    sb[2] = 0; sb[3] = 0;
+    assert(fw_wire_read_net_state(sb, FW_NET_STATE_LEN, &ns2) && !ns2.on && ns2.minutes_left == 0);
+    sb[1] = 2;
+    assert(!fw_wire_read_net_state(sb, FW_NET_STATE_LEN, &ns2));
+
     /* Refusal codes are the check reasons, unchanged. */
     assert(FW_CHECK_WRONG_ROLE == 1 && FW_CHECK_REPLAY == 4 && FW_REPLY_BUSY == 5);
 }

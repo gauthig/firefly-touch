@@ -166,6 +166,28 @@ void WEB(web_zone)(int32_t zone, int32_t mode, int32_t doing, int32_t inside, in
 
 /* ------------------------------------------------------- display --------- */
 
+#if PANEL_HAS_UPDATE_NET
+/* A pretend services hub (#140 step 5): answers at once, repeats every 5 s. */
+static bool s_hub_on;
+static uint32_t s_hub_on_ms, s_hub_said_ms;
+
+static void hub_say(void)
+{
+    const uint32_t left = 60u * 60000u - (s_ms - s_hub_on_ms);
+    ui_on_update_net_state(s_hub_on, false, s_hub_on ? (uint16_t)((left + 59999u) / 60000u) : 0u);
+    s_hub_said_ms = s_ms;
+}
+
+bool bridge_enqueue_update_net(bool on)
+{
+    s_hub_on = on;
+    s_hub_on_ms = s_ms;
+    hub_say();
+    return true;
+}
+#endif
+
+
 static uint32_t tick_cb(void)
 {
     return s_ms;
@@ -224,6 +246,11 @@ void WEB(web_init)(void)
 void WEB(web_frame)(int32_t elapsed_ms)
 {
     s_ms += (uint32_t)elapsed_ms;
+#if PANEL_HAS_UPDATE_NET
+    if (s_ms - s_hub_said_ms >= 5000u) {
+        hub_say();
+    }
+#endif
     lv_timer_handler();
 }
 

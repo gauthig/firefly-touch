@@ -48,6 +48,8 @@ add_executable(sim
     ${REPO}/main/ui/ui_tabs.c
     ${REPO}/main/ui/ui_valve_card.c
     ${REPO}/main/ui/valve_tap.c
+    ${REPO}/main/ui/update_net.c
+    ${REPO}/main/ui/ui_update_net.c
     ${REPO}/components/ui_common/ui_theme.c
     ${REPO}/components/ui_common/ui_dimmer_button.c
     ${REPO}/components/ui_common/ui_tank_wave.c

@@ -190,6 +190,18 @@ static bool fw_bus_ok(void)
 #define FW_EXTRA_OK NULL
 #endif
 
+#if PANEL_HAS_UPDATE_NET && CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+/* The hub says whether its update network is on (#140 step 5). */
+static void net_state_rx(uint8_t type, const uint8_t *payload, size_t len, void *ctx)
+{
+    (void)ctx;
+    fw_net_state_t s;
+    if (type == ESPNOW_FW_FRAME_NET_STATE && fw_wire_read_net_state(payload, (uint32_t)len, &s)) {
+        ui_on_update_net_state(s.on, s.busy, s.minutes_left);
+    }
+}
+#endif
+
 /* Remote updates through the services hub (#140). A new image keeps itself
  * once it has run 30 s and verified a signed frame from another node (the
  * gateway's or the hub's), and on a wired panel heard the G6; otherwise it
@@ -260,6 +272,9 @@ void app_main(void)
      * signed HELLOs and update frames. Lights and readings stay on CAN; no
      * other ESP-NOW callback is registered, so anything else heard is dropped. */
     ESP_ERROR_CHECK(espnow_link_init());
+#endif
+#if PANEL_HAS_UPDATE_NET
+    espnow_link_set_net_rx_cb(net_state_rx, NULL);
 #endif
     fw_start();
 #endif

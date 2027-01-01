@@ -97,3 +97,7 @@ void ui_on_valve_lost(uint8_t valve);
  * reading at once; `st` may then be NULL.
  */
 void ui_on_hvac_status(const easytouch_status_t *st, bool valid);
+
+/* The services hub's update network, as the hub reports it (#140 step 5). Any
+ * task; does nothing on a panel without PANEL_HAS_UPDATE_NET. */
+void ui_on_update_net_state(bool on, bool busy, uint16_t minutes);
