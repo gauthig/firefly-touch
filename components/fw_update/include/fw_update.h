@@ -200,11 +200,15 @@ void fw_chunk_crypt(const uint8_t ckey[FW_CRYPT_KEY_LEN], uint8_t role, uint32_t
  *   CHUNK   hub -> device   role, xfer u32, offset u32, data
  *   REPLY   device -> hub   role, xfer u32, code, next u32
  *   REPORT  device -> hub   role, ver_major, ver_minor, state (after a restart)
+ *   NET_CMD   panel -> hub  role, action: turn the update network on or off (#140 step 5)
+ *   NET_STATE hub -> all    on, busy, minutes left u16: every 5 s while on, 30 s while off
  */
 #define FW_CHUNK_HDR_LEN   9u
 #define FW_CHUNK_MAX_LEN   (FW_CHUNK_HDR_LEN + FW_CHUNK_LEN)
 #define FW_REPLY_LEN       10u
 #define FW_REPORT_LEN      4u
+#define FW_NET_CMD_LEN     2u
+#define FW_NET_STATE_LEN   4u
 
 typedef enum {
     FW_REPLY_RECEIVING  = 0,   /* send from offset `next` */
@@ -242,15 +246,35 @@ typedef struct {
     uint8_t state;
 } fw_report_t;
 
+typedef enum {
+    FW_NET_ON  = 1,
+    FW_NET_OFF = 2,
+} fw_net_action_t;
+
+typedef struct {
+    uint8_t role;              /* who asks, for the hub's log */
+    uint8_t action;            /* fw_net_action_t */
+} fw_net_cmd_t;
+
+typedef struct {
+    bool     on;
+    bool     busy;             /* an upload is running */
+    uint16_t minutes_left;     /* 0 when off */
+} fw_net_state_t;
+
 /* Encoders return the payload length written (out must hold the maximum). */
 uint32_t fw_wire_chunk(uint8_t role, uint32_t xfer, uint32_t offset, const uint8_t *data,
                        uint32_t len, uint8_t out[FW_CHUNK_MAX_LEN]);
 uint32_t fw_wire_reply(const fw_reply_t *r, uint8_t out[FW_REPLY_LEN]);
 uint32_t fw_wire_report(const fw_report_t *r, uint8_t out[FW_REPORT_LEN]);
+uint32_t fw_wire_net_cmd(const fw_net_cmd_t *c, uint8_t out[FW_NET_CMD_LEN]);
+uint32_t fw_wire_net_state(const fw_net_state_t *s, uint8_t out[FW_NET_STATE_LEN]);
 /* Decoders: false unless the length is exactly right for the content. */
 bool fw_wire_read_chunk(const uint8_t *p, uint32_t len, fw_chunk_t *c);
 bool fw_wire_read_reply(const uint8_t *p, uint32_t len, fw_reply_t *r);
 bool fw_wire_read_report(const uint8_t *p, uint32_t len, fw_report_t *r);
+bool fw_wire_read_net_cmd(const uint8_t *p, uint32_t len, fw_net_cmd_t *c);
+bool fw_wire_read_net_state(const uint8_t *p, uint32_t len, fw_net_state_t *s);
 
 /* -------------------------------------------------------------- window -- */
 

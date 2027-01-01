@@ -42,6 +42,7 @@
 #include "valve_tap.h"
 #if PANEL_PLAN_SCREEN_COUNT > 0
 #include "ui_plan.h"
+#include "ui_update_net.h"
 #endif
 #include "ui_theme.h"
 
@@ -1133,6 +1134,11 @@ static void build_screen(void)
     ui_tabs_bar_build(scr, kinds, SCREEN_DEFS_COUNT, tab_tapped);
 #endif
 
+#if PANEL_HAS_UPDATE_NET
+    /* Before the idle-dim overlay, which must stay above the card. */
+    ui_update_net_build(bar, s_version_label);
+#endif
+
     /* --- idle-dim overlay (top layer, above everything) --- */
     s_dim_overlay = lv_obj_create(lv_layer_top());
     lv_obj_set_size(s_dim_overlay, LV_PCT(100), LV_PCT(100));
@@ -1225,6 +1231,22 @@ void ui_on_shore_power(const ui_shore_power_t *sp)
     note_news();
     s_shore_last_ms = lv_tick_get();
     lvgl_port_unlock();
+}
+
+void ui_on_update_net_state(bool on, bool busy, uint16_t minutes)
+{
+#if PANEL_HAS_UPDATE_NET
+    if (!s_ui_ready) {
+        return;
+    }
+    lvgl_port_lock(0);
+    ui_update_net_note(on, busy, minutes);
+    lvgl_port_unlock();
+#else
+    (void)on;
+    (void)busy;
+    (void)minutes;
+#endif
 }
 
 void ui_on_battery_status(const ui_battery_pack_t *pack)

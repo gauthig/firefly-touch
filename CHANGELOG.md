@@ -15,9 +15,16 @@ Notable changes to firefly-touch. Format follows
 
 ### Added (in development, #140)
 
+- **`main_cabinet` turns the update network on and off (v2.11, hub v2.10).** Hold the UPDATES OFF
+  chip beside the version on the home screen for 2 s, then hold HOLD TO TURN ON for 1 s; while it
+  is on, a blue chip shows the minutes left on every screen and one tap turns it off. The panel
+  asks with a signed frame and repeats until the hub's report agrees.
+- **`main_cabinet` takes remote updates (v2.09).** Radio on for updates only, LVGL and radio memory
+  moved to PSRAM, rollback on. v2.09 arrived over the air, and a deliberately bad v2.10 rolled back.
+
 - **Services hub** (`hub/`, v2.03): a new node for remote firmware updates, on the gateway's board.
   Its WPA2 update network `fireflyupdate` is off by default: on for 30 min after the hub powers up,
-  or with `net on` over its USB cable (a `main_cabinet` button follows), and goes off by itself.
+  or with `net on` over its USB cable (or from `main_cabinet`, above), and goes off by itself.
   Uploads need a manifest signed with the network key; the hub passes the image to the device over
   the signed coach radio, or installs it on itself. Updated itself over the air on the bench.
 - **The gateway (v2.08) and `bedroom_remote` (v2.07) take updates from the hub**

@@ -9,7 +9,8 @@
  * The update network is on only when asked for (owner's decision 2026-12-27):
  *   1. for 30 min after the hub powers up (FIREFLY_HUB_BOOT_WINDOW_MIN);
  *   2. "net on" typed over the USB cable (hub_usb_task; "net off", "reboot");
- *   3. from main_cabinet (#140 step 5);
+ *   3. from main_cabinet (#140 step 5): a signed NET_CMD; the hub answers with
+ *      NET_STATE, and repeats it every 5 s while on and 30 s while off;
  *   4. later, from the Android app (#142).
  * The board's BOOT button also works where it can be reached. The network
  * goes off by itself under the rules in components/fw_update (fw_window_*).
@@ -43,6 +44,8 @@ static const char *TAG = "hub";
 #define TICK_MS        100u
 #define BUTTON_HOLD_MS 2000u
 #define REPORT_MS      30000u
+#define NET_STATE_ON_MS  5000u    /* NET_STATE while the network is on... */
+#define NET_STATE_OFF_MS 30000u   /* ...and while it is off */
 
 static uint8_t     s_key[ESPNOW_AUTH_KEY_LEN];
 static bool        s_key_ok;
@@ -50,6 +53,7 @@ static fw_window_t s_window;
 static portMUX_TYPE s_window_mux = portMUX_INITIALIZER_UNLOCKED;
 static bool        s_ap_on;
 static bool        s_ap_ok;
+static volatile bool s_state_now;   /* send NET_STATE at the next tick */
 
 static uint32_t now_ms(void)
 {
@@ -117,6 +121,35 @@ static void window_toggle(const char *why)
     ESP_LOGW(TAG, "update network %s (%s)", open ? "ON" : "OFF", why);
 }
 
+/* A panel asks for the network (#140 step 5). Runs in the link's receive task,
+ * only for a signed command from a recently heard sender. */
+static void net_rx(uint8_t type, const uint8_t *payload, size_t len, void *ctx)
+{
+    (void)ctx;
+    fw_net_cmd_t c;
+    if (type != ESPNOW_FW_FRAME_NET_CMD || !fw_wire_read_net_cmd(payload, (uint32_t)len, &c)) {
+        return;
+    }
+    if (c.action == FW_NET_ON) {
+        window_open(0u, hub_role_name(c.role));
+    } else {
+        window_close(hub_role_name(c.role));
+    }
+    s_state_now = true;
+}
+
+/* Tells every panel whether the network is on, and for how long. */
+static void net_state_send(bool open)
+{
+    fw_net_state_t s = { .on = open, .busy = hub_send_busy(), .minutes_left = 0 };
+    if (open) {
+        const uint32_t m = hub_window_minutes_left();
+        s.minutes_left = (uint16_t)(m > 0xFFFFu ? 0xFFFFu : m);
+    }
+    uint8_t buf[FW_NET_STATE_LEN];
+    espnow_link_send_fw(ESPNOW_FW_FRAME_NET_STATE, buf, fw_wire_net_state(&s, buf));
+}
+
 /* The access point shares the ESP-NOW channel, so the coach radio carries on
  * while it is up. */
 static void ap_set(bool on)
@@ -180,6 +213,8 @@ static void tick_task(void *arg)
     }
     uint32_t held_ms = 0;
     bool fired = false;
+    bool was_open = false;
+    uint32_t state_ms = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(TICK_MS));
         if (pin >= 0) {
@@ -198,6 +233,15 @@ static void tick_task(void *arg)
         const bool open = fw_window_is_open(&s_window, now_ms());
         portEXIT_CRITICAL(&s_window_mux);
         ap_set(open);
+
+        const uint32_t now = now_ms();
+        if (s_state_now || open != was_open ||
+            now - state_ms >= (open ? NET_STATE_ON_MS : NET_STATE_OFF_MS)) {
+            s_state_now = false;
+            was_open = open;
+            state_ms = now;
+            net_state_send(open);
+        }
     }
 }
 
@@ -390,6 +434,7 @@ void app_main(void)
         ESP_LOGE(TAG, "no real network key: every upload will be refused");
     }
 
+    espnow_link_set_net_rx_cb(net_rx, NULL);
     ap_prepare();
     const bool sender = hub_send_start() == ESP_OK;
     const bool web = hub_web_start() == ESP_OK;

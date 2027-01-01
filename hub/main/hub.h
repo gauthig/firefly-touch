@@ -13,7 +13,7 @@
 
 /* The hub's own firmware version. MAJOR follows main/firefly_version.h. */
 #define HUB_FW_MAJOR 2u
-#define HUB_FW_MINOR 9u   /* 2.07: resend back-off; 2.08: encrypted pieces, refused piece resent at once, waits for the report after a lost last answer, health-based self-confirm, image name check (#140 review); 2.09: waits 180 s for the restart report, so a rollback is reported (#140) */
+#define HUB_FW_MINOR 10u  /* 2.07: resend back-off; 2.08: encrypted pieces, refused piece resent at once, waits for the report after a lost last answer, health-based self-confirm, image name check (#140 review); 2.09: waits 180 s for the restart report, so a rollback is reported (#140); 2.10: main_cabinet's UPDATE NETWORK -- NET_CMD turns the network on/off, NET_STATE says so (#140 step 5) */
 
 /* hub_main.c */
 const uint8_t *hub_key(void);            /* NULL when only the test key is set */

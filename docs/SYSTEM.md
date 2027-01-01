@@ -20,6 +20,11 @@ If the gateway stops, the CAN panels still control lights and show tanks. Batter
 shore, solar and climate go blank everywhere, and the wireless panel loses its
 lights too.
 
+A fourth rule came with remote updates (#140): **firmware goes through its own box.** The
+*services hub* sits next to the gateway and does nothing else for now. A laptop joins the hub's
+own Wi-Fi network, uploads a signed image, and the hub passes it to the device over the same
+signed radio. The busy gateway is not involved, and no device joins the coach's Wi-Fi.
+
 ## Architecture
 
 ```mermaid
@@ -32,9 +37,11 @@ graph TB
 
     GW["<b>gateway</b> · 0x85<br/>ESP32-S3 RS485-CAN, headless<br/><i>stool room, next to the G6</i>"]
     MID["<b>mid_coach</b> · 0x80<br/>4.3-inch panel<br/><i>CAN; radio for updates only</i>"]
-    MAIN["<b>main_cabinet</b> · 0x83<br/>7-inch panel<br/><i>CAN only, no Wi-Fi</i>"]
+    MAIN["<b>main_cabinet</b> · 0x83<br/>7-inch panel<br/><i>CAN; radio for updates only</i>"]
     BED["<b>bedroom_remote</b><br/>4.3-inch panel<br/><i>wireless, no CAN</i>"]
     VALVE["<b>valve node</b><br/>ESP32-S3 relay board, headless<br/><i>in the basement bay</i>"]
+    HUB["<b>services hub</b><br/>ESP32-S3 RS485-CAN, headless<br/><i>stool room; remote updates</i>"]
+    LAP["Laptop<br/><i>tools/remote_flash.py</i>"]
 
     ET["Micro-Air EasyTouch 355<br/>3-zone thermostat"]
 
@@ -67,17 +74,26 @@ graph TB
     GW -->|BLE| SOL
     GW -->|"BLE, connect-poll-release"| ET
 
+    LAP -.->|"Wi-Fi fireflyupdate (WPA2)<br/>off by default; signed image"| HUB
+    HUB <-.->|"ESP-NOW, signed<br/>update pieces, on/off request"| MAIN
+    HUB <-.->|"ESP-NOW, signed<br/>update pieces"| GW
+    HUB <-.->|"ESP-NOW, signed<br/>update pieces"| MID
+    HUB <-.->|"ESP-NOW, signed<br/>update pieces"| BED
+
     VALVE -->|"4 relays + 1 sensor each"| VGY
     VALVE --> VBK
 
     classDef panel fill:#0D1B3A,stroke:#5DADE2,color:#EDE4D3
     classDef coach fill:#1A1F2E,stroke:#8A8375,color:#EDE4D3
-    class GW,MID,BED,MAIN,VALVE panel
+    classDef tool fill:#13202B,stroke:#38BDF8,color:#EDE4D3,stroke-dasharray: 4 3
+    class GW,MID,BED,MAIN,VALVE,HUB panel
     class G6A,SEE,FSW,BAT,WD,SOL,VGY,VBK,ET coach
+    class LAP tool
 ```
 
-Double lines are the shared RV-C bus, dashed lines are ESP-NOW, and plain lines are
-Bluetooth or direct wiring.
+Double lines are the shared RV-C bus, dashed lines are radio (ESP-NOW, and the hub's Wi-Fi),
+and plain lines are Bluetooth or direct wiring. The hub's lines carry firmware only, and only
+while an update is running; the valve node will join them in #140 step 4.
 
 **Valves go through the gateway.** A wired panel puts a valve command on the bus, the
 gateway passes it to the valve node by signed radio, and the position comes back the same
@@ -90,9 +106,10 @@ way. The factory switches work whatever happens to the gateway or the radio.
 | Device | Hardware | Role | Talks |
 |---|---|---|---|
 | **`gateway`** | Waveshare ESP32-S3-RS485-CAN, external antenna | Headless, in the stool room. Holds all six Bluetooth links, publishes them as custom DGNs, passes lights and thermostat commands for the wireless panel, and valve commands from the wired ones. Turns the cargo-bay lights off after 4 hours on (#109). Own project: `gateway/`. | RV-C CAN, BLE (6 links), ESP-NOW |
-| **`mid_coach`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, tanks with dump valves, power. | RV-C CAN only |
-| **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard, floor-plan lights, outside lights, climate, power, solar, tanks. | RV-C CAN only |
+| **`mid_coach`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, tanks with dump valves, power. | RV-C CAN; radio for remote updates only |
+| **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard, floor-plan lights, outside lights, climate, power, solar, tanks. The UPDATES chip turns the hub's update network on and off. | RV-C CAN; radio for remote updates only |
 | **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, climate, power. No CAN wiring. | ESP-NOW (signed) |
+| **services hub** | Waveshare ESP32-S3-RS485-CAN | Headless, in the stool room beside the gateway. Remote firmware updates (#140): runs its own WPA2 Wi-Fi network `fireflyupdate`, **off by default**, takes a signed image from a laptop and passes it to the device piece by piece. Can also update itself. Turned on by power-up (30 min), its USB cable, or `main_cabinet`'s UPDATES chip. Own project: `hub/`. | Wi-Fi (its own network), ESP-NOW |
 | **valve node** | Waveshare ESP32-S3-ETH-8DI-8RO | Headless, in the bay. Drives the two dump valves and reports their position from reed sensors, so a valve moved with the wall rocker shows too. Relay interlock and an independent 2 s cut-off. Own project: `valves/`. | ESP-NOW |
 
 **Retired:** `hvac_panel` (a 4.3B that held the thermostat link) and the basement Bluetooth
@@ -200,13 +217,13 @@ From the builds of 2026-12-19. There is one app partition and no OTA slot.
 
 | Device | App image | Free |
 |---|---|---|
-| `main_cabinet` v2.06 | 948,176 B (0.90 MiB) | 77 % |
+| `main_cabinet` v2.11 | 1,500,336 B (1.43 MiB) | 64 % |
 | `mid_coach` v2.07 | 916,768 B (0.87 MiB) | 78 % |
 | `bedroom_remote` v2.05 | 1,467,200 B (1.40 MiB) | 65 % |
 | `gateway` v2.05 | 1,152,688 B (1.10 MiB) | 73 % |
 | valve node | 766,304 B (0.73 MiB) | 76 % of 3 MiB |
 
-`main_cabinet` is small because it has no Wi-Fi code at all. `mid_coach` has carried it since v2.09 (1.45 MB), for remote updates.
+Both CAN panels carry Wi-Fi code for remote updates: `mid_coach` since v2.09 (1.45 MB), `main_cabinet` since v2.08.
 
 ### RAM: free on the hardware
 
@@ -217,7 +234,7 @@ these are the last measured versions; capture them again when v2 goes on.
 |---|---|---|---|
 | `mid_coach` | 102,711 B, lowest 58,348 B (radio on; LVGL 64 KiB internal + 128 KiB PSRAM, peak use 42 KB) | 2,962,052 B | v2.09, 2026-12-28 |
 | `bedroom_remote` | 142,455 B | 3,126,440 B | v2.05, 2026-12-19 |
-| `main_cabinet` | 157,003 B | 4,841,524 B | v2.06, 2026-12-24 |
+| `main_cabinet` | 76,583 B, lowest 40,972 B (radio on; LVGL 64 KiB internal + 192 KiB PSRAM, peak use 117 KB; 24 KiB LVGL stack internal) | 4,255,864 B | v2.08, 2027-01-01 |
 | `gateway` | 109,255 B, lowest 76,316 B | 8,288,272 B | v2.05, 90 s after start with 6 links, 2026-12-20 |
 
 On the gateway, Wi-Fi costs about 120 KB of internal RAM. Anything large added there
@@ -234,7 +251,7 @@ instead of failing cleanly**, which looks like a frozen panel with blank readout
 
 | Panel | Pool | Peak in the simulator | Spare |
 |---|---|---|---|
-| `main_cabinet` | 128 KiB internal + 192 KiB PSRAM | 207,312 B | about 120 KB |
+| `main_cabinet` | 64 KiB internal + 192 KiB PSRAM | 207,312 B (117 KB measured on the panel) | about 50 KB |
 | `mid_coach` | 128 KiB | 68,320 B | about 62 KB |
 | `bedroom_remote` | 128 KiB | 76,704 B | about 54 KB |
 

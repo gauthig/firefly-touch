@@ -69,11 +69,11 @@ machine setup* below.
 |---|---|---|---|---|
 | `mid_coach` ("MID COACH") | 4.3B | **v2.11** (2026-12-28, over the air) | **v2.11** (not on `main` yet) | ✅ v2.09 USB-flashed (#140 step 5: radio on for remote updates only, rollback bootloader, LVGL 64 KiB internal + 128 KiB PSRAM, radio buffers in PSRAM): internal RAM 103 KB free steady, lowest 58 KB (25 KB before the memory move); LVGL peak 42 KB after every tab. v2.10 over the air in **81 s, 2 % resent**; a deliberately broken v2.11, then v2.12, **rolled back** to the running version by itself; v2.11 (rollback reported at once) in 96 s. Owner checked the screen on the wall |
 | `bedroom_remote` ("BEDROOM") | 4.3B | **v2.21** (2026-12-28, over the air) | **v2.21** (not on `main` yet) | ✅ v2.21 (radio buffers and LVGL memory to PSRAM, like `mid_coach`; rollback reported at once) sent from hub v2.09: 260 s, 42 % resent (76 % at first), received by v2.20 with the old memory settings, so the next update is the first test of the change. Owner checked the version on screen |
-| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.06** (2026-12-24) | **v2.07** (memory log only; flash with #140 step 5) | ✅ Confirmed on the coach: turned light screens (#136) match the room, clean boot, no CAN errors. Flash through the **UART** port |
+| `main_cabinet` ("MAIN CABINET") | 7B `lcd7b` | **v2.11** (2027-01-01, over the air) | **v2.11** (not on `main` yet) | ✅ v2.11 (UPDATES chip and card: turns the hub's update network on and off) sent from hub v2.10; owner confirmed on and off from the panel. v2.08 by USB (two-slot layout, rollback), then v2.09 over the air from the hub; a bad v2.10 rolled back to v2.09 by itself. Screens, lights and thermostat confirmed by the owner. First build with its key from `secrets.local.defaults`. USB flashing through the **UART** port |
 | Stool-room gateway | S3-RS485-CAN | **v2.12** (2026-12-28, USB) | **v2.13** (reports a rollback at once; not urgent) | ✅ v2.12 USB-flashed (review fixes: encrypted update pieces, health-based confirm, at most 3 stuck restarts an hour; image named `gateway-2.12`): clean boot, CAN normal with the G6 heard at 1 s, 6 of 6 Bluetooth links by 60 s, ESP-NOW 0 send failures, 30 signed frames heard in 30 s, valve node restarted and answered. Internal RAM 86 KB free, **minimum 51 KB** (was 62 KB on v2.08: watch it). ✅ v2.11 sent from the hub over the air: 191 s in all, confirmed. v2.11 (#145): after ~16 h every ESP-NOW broadcast failed and the bedroom panel lost lights and thermostat until a restart; now a run of failed sends is logged, ESP-NOW restarts after 30 s and the gateway after 60 s, and the 30 s report shows send health. v2.12 adds the held update answers (only matters for its own updates) and keeps radio power save on, which Bluetooth needs. v2.09 sent from the hub over the air: about 60 s to transfer, restarted, confirmed itself and reported back (178 s in all). v2.10 only adds the separate update-frame queue (no change in behaviour). v2.08, USB-flashed onto the two-slot layout: clean boot, 6 of 6 Bluetooth links by 90 s, CAN 0 errors, ESP-NOW 0 failures, valve node restarted and answered, cargo auto-off armed (instance 43, 240 min), remote updates on (spare slot ota_1). Internal RAM 95 KB free, 62 KB minimum (was ~109/76 KB): the larger radio buffers. Still to test: cargo lights going off (#109) and an update from the hub. Next updates can come through the hub. v2.05: clean boot on the coach, 6 of 6 Bluetooth links, no CAN errors; restarted the valve node 17 s after its own start (#137). Own version in `gateway/main/gw_publish.h` |
 | Dump-valve node | S3-ETH-8DI-8RO | 2026-12-20 | *unversioned* | ✅ Current: the #124 cleanup changes nothing it does, so no reflash is needed. The 2026-12-20 build was confirmed on the coach: both valves open and close from `mid_coach` and `main_cabinet`, and follow the wall switches |
 
-| Services hub (#140, in development) | S3-RS485-CAN | **v2.09** (2026-12-28, over the air) | **v2.09** (not on `main` yet) | ✅ v2.09 (waits 180 s for the restart report, so a rollback is reported) installed itself over the air and came back; then sent `mid_coach` v2.11 and the rollback test |
+| Services hub (#140, in development) | S3-RS485-CAN | **v2.10** (2027-01-01, over the air) | **v2.10** (not on `main` yet) | ✅ v2.10 (answers `main_cabinet`'s on/off request and reports the network's state every 5 s while on, 30 s while off) installed itself over the air. v2.09 (waits 180 s for the restart report, so a rollback is reported) installed itself over the air and came back; then sent `mid_coach` v2.11 and the rollback test |
 ## Local machine setup
 
 ⚠️ **Real MAC addresses, ESP-NOW keys and account passwords are never
@@ -454,25 +454,70 @@ idf.py -p COM5 erase-flash
 
 ## Firmware updates after installation
 
-**Today:** USB, per the steps above. Panels are mounted inside walls, so that
-means taking one down.
+Once a device has had its one USB flash onto the two-slot layout, later updates go **over the
+air through the services hub** (#140). Ready today: the gateway, `mid_coach`, `main_cabinet`,
+`bedroom_remote` and the hub itself. The valve node is still USB-only (#140 step 4).
 
-**Coming (#140):** updates without a cable, through the services hub. Turn on
-its `fireflyupdate` Wi-Fi network, join it from the laptop, and run
-`python tools/remote_flash.py <device>`. The network turns on in four ways
-(owner's decision 2026-12-27):
+Each image carries a manifest signed with the network key. The device checks the signature and
+the image's SHA-256 before it switches, then keeps the new version only if it proves itself
+within 30 to 90 s (hears a signed frame, and on a wired panel the G6). Otherwise it goes back
+to the old version by itself and tells the hub.
 
-1. **Power-cycle the hub:** on for 30 minutes after it starts, then off.
-2. **USB cable** at the hub: `python tools/remote_flash.py --usb COM9 "net on"`
-   (also `"net off"` and `"reboot"`).
-3. **`main_cabinet`:** hold UPDATE NETWORK (#140 step 5, not built yet).
+### Turn on the update network
+
+The hub's Wi-Fi network `fireflyupdate` (WPA2, password in `secrets.local.defaults`) is **off
+by default**. Turn it on in any of these ways:
+
+1. **From `main_cabinet` (easiest).** On the home screen, press and hold the grey **UPDATES
+   OFF** chip beside the version number (or the version itself) for 2 seconds. The UPDATES card
+   opens. Press and hold **HOLD TO TURN ON** for 1 second. The card says "asking the hub..."
+   and then **ON - 60 min left**, and a blue **UPDATES ON · nn min** chip stays in the status
+   bar on every screen. If the chip reads **UPDATES --**, the panel has not heard the hub for a
+   minute: check it has power.
+2. **Power-cycle the hub.** The network is on for 30 minutes after it starts.
+3. **USB cable at the hub** (it is COM9 on the owner's laptop):
+
+   ```powershell
+   python tools/remote_flash.py --usb COM9 "net on"
+   ```
+
+   `"net off"` and `"reboot"` work the same way.
 4. **The Android app** (#142, later).
 
-It goes off 15 minutes after the last upload or an hour after it was turned
-on (30 minutes after a power-up). The laptop has no internet while it is on
-that network. Each device needs one last USB flash to
-the two-slot layout first. See [CLAUDE.md](../CLAUDE.md) → *Remote updates* and
-issue #140 for the stages; until they land, use USB.
+It turns itself off 15 minutes after the last upload, or 60 minutes after it was turned on
+(30 after a power-up). To turn it off early, tap the blue chip on `main_cabinet`, then
+**TURN OFF**, or send `"net off"` over USB.
+
+### Send an update
+
+1. **Build the image** on the laptop as usual (`idf.py ... build`), while you still have
+   internet. Check the version was bumped: the hub refuses the same or an older version unless
+   you add `--allow-downgrade`.
+2. **Turn on the update network** (above).
+3. **Join `fireflyupdate` from the laptop.** It has no internet: Windows will say "No internet",
+   and Claude and GitHub are unreachable until you switch back. Keep the commands you need at
+   hand before you switch.
+4. **Send the image** from the repository folder:
+
+   ```powershell
+   python tools/remote_flash.py <device>
+   ```
+
+   `<device>` is `gateway`, `mid_coach`, `main_cabinet`, `bedroom_remote` or `hub`. It takes
+   the device's build output; `--image PATH` sends another file, and `--dry-run` only checks and
+   signs it. Progress prints as a percentage with how many pieces were resent; a few percent
+   resent is normal. It ends with **SUCCESS -- now running vX.YY**, or **FAILED** with the reason (for a
+   rollback: "the new image failed its own checks: back on vX.YY").
+   A wired panel takes about 1.5 minutes, `bedroom_remote` about 3.
+5. **Updating the hub itself** restarts it, so Windows may drop the network for a moment. The hub
+   turns the network back on after it restarts; rejoin `fireflyupdate` if needed.
+6. **Switch the laptop back** to your normal network. A panel shows its new version in the status
+   bar; for the gateway and the hub, the SUCCESS line is the confirmation. Update the version
+   table above.
+
+If a device cannot be reached at all, USB still works: see the steps at the top of this guide.
+A panel on the wall needs taking down for that, so `main_cabinet` is flashed through its **UART**
+port.
 
 ## Bench / sniffer builds
 

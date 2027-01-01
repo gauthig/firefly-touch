@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>main_cabinet: UPDATE NETWORK (#140 step 5) -- mockup</title>
+<style>
+  :root{
+    --bg:#0a0f1e; --bar:#111830; --card:#18213d; --card2:#1f2a4d; --text:#eef2ff; --dim:#8b95b8;
+    --amber:#ffb020; --lights:#f59e0b; --ext:#6366f1; --climate:#a855f7; --power:#22c55e;
+    --solar:#facc15; --tanks:#06b6d4; --settings:#64748b; --ok:#22c55e; --warn:#f97316; --err:#ef4444;
+    --upd:#38bdf8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#202536;font-family:Segoe UI,Roboto,Arial,sans-serif;color:var(--text);padding:24px}
+  h1{font-size:22px;margin:0 0 4px} h2{font-size:17px;margin:34px 0 10px;color:#c7cee8}
+  p.note{color:#a8b1d0;max-width:1024px;line-height:1.45;margin:6px 0}
+  .screen{width:1024px;height:600px;background:var(--bg);position:relative;overflow:hidden;border-radius:6px;box-shadow:0 0 0 10px #050608,0 12px 40px #000}
+  .bar44{height:44px;background:var(--bar);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 12px}
+  .bar44 .l{display:flex;gap:12px;align-items:center}.bar44 .r{display:flex;gap:8px;align-items:center;justify-content:flex-end;font-size:16px}
+  .sec{font-weight:800;font-size:18px;letter-spacing:.5px}
+  .ver{color:var(--dim);font-size:20px;padding:4px 14px;border-radius:10px}
+  .ver.hint{outline:2px dashed #38bdf8aa}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .chipon{display:flex;gap:6px;align-items:center;background:#0c4a6e;color:#bae6fd;border-radius:999px;padding:4px 12px;font-weight:700;font-size:15px}
+  .body{padding:16px;display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:14px;height:420px}
+  .c{background:var(--card);border-radius:16px;padding:14px}
+  .tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;padding:0 16px}
+  .tile{height:96px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-weight:800;color:#111}
+  .dim{position:absolute;inset:0;background:#000a}
+  .pop{position:absolute;left:212px;top:70px;width:600px;height:460px;background:var(--card);border-radius:22px;box-shadow:0 20px 60px #000;padding:26px 30px;display:flex;flex-direction:column;gap:16px}
+  .pop .hd{display:flex;justify-content:space-between;align-items:center}
+  .pop .t{font-size:26px;font-weight:800;color:var(--upd)}
+  .x{width:56px;height:56px;border-radius:14px;background:var(--card2);display:flex;align-items:center;justify-content:center;font-size:28px;color:#c7cee8}
+  .state{background:var(--card2);border-radius:16px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center}
+  .big{font-size:40px;font-weight:800}.cap{color:var(--dim);font-size:16px}
+  .act{height:92px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;position:relative;overflow:hidden}
+  .act .fill{position:absolute;left:0;top:0;bottom:0;background:#ffffff33}
+  .info{font-size:17px;color:#c7cee8;line-height:1.5}
+  .info b{color:#fff}
+  .grid{display:grid;grid-template-columns:1024px;gap:40px}
+  .lbl{font-size:15px;color:#c7cee8;margin:0 0 8px}
+</style>
+</head>
+<body>
+<h1>main_cabinet &mdash; UPDATE NETWORK (#140 step 5)</h1>
+<p class="note">Turns on the services hub's <b>fireflyupdate</b> network from the panel, so an update doesn't need the
+hub's USB cable or a power-cycle. The network is WPA2, goes off by itself (15 min after the last upload, 60 min at most),
+and only takes images signed with the coach's key, so an accidental tap costs nothing. It is still kept out of the way,
+because nobody but the owner needs it.</p>
+
+<h2>1. Where it lives: hold the version number for 2 s</h2>
+<p class="note">No new tile on the home screen. The version in the status bar (<b>v2.09</b>, dashed outline here only to point at it)
+opens the UPDATES card after a 2-second press. A short tap does nothing. The same press works from every screen, since the
+version is shown on all of them.</p>
+<div class="grid">
+<div>
+<div class="lbl">Home, network off (as today)</div>
+<div class="screen">
+  <div class="bar44"><div class="l"><div class="sec">MAIN CABINET</div></div><div class="ver hint">v2.09</div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%</div></div>
+  <div class="body"><div class="c" style="color:var(--tanks);font-weight:800">TANKS</div><div class="c" style="color:var(--power);font-weight:800">POWER</div><div class="c" style="color:var(--climate);font-weight:800">CLIMATE</div></div>
+  <div class="tiles">
+    <div class="tile" style="background:var(--lights)">LIGHTS</div><div class="tile" style="background:var(--ext);color:#fff">OUTSIDE</div>
+    <div class="tile" style="background:var(--climate);color:#fff">CLIMATE</div><div class="tile" style="background:var(--power)">POWER</div>
+    <div class="tile" style="background:var(--solar)">SOLAR</div><div class="tile" style="background:var(--tanks)">TANKS</div>
+  </div>
+</div>
+</div>
+<div>
+<div class="lbl">Home, network ON: a blue chip replaces the version until it goes off</div>
+<div class="screen">
+  <div class="bar44"><div class="l"><div class="sec">MAIN CABINET</div></div><div class="chipon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/></svg>UPDATES ON &middot; 42 min</div><div class="r"><span class="dot" style="background:var(--warn)"></span>Grey 82%</div></div>
+  <div class="body"><div class="c" style="color:var(--tanks);font-weight:800">TANKS</div><div class="c" style="color:var(--power);font-weight:800">POWER</div><div class="c" style="color:var(--climate);font-weight:800">CLIMATE</div></div>
+  <div class="tiles">
+    <div class="tile" style="background:var(--lights)">LIGHTS</div><div class="tile" style="background:var(--ext);color:#fff">OUTSIDE</div>
+    <div class="tile" style="background:var(--climate);color:#fff">CLIMATE</div><div class="tile" style="background:var(--power)">POWER</div>
+    <div class="tile" style="background:var(--solar)">SOLAR</div><div class="tile" style="background:var(--tanks)">TANKS</div>
+  </div>
+</div>
+</div>
+</div>
+
+<h2>2. The UPDATES card, in each state</h2>
+<p class="note">A card over the dimmed screen, like the other popups. Turning ON is a 1-second hold (the bar fills while you hold);
+turning OFF is one tap. The state shown is what the <b>hub reports</b>, never what the panel asked for, as with the lights: after a
+tap it reads "asking the hub..." until the hub answers. The card closes with X or after 60 s untouched.</p>
+<div class="grid">
+
+<div><div class="lbl">A. Off</div>
+<div class="screen"><div class="bar44"><div class="l"><div class="sec">MAIN CABINET</div></div><div class="ver">v2.09</div><div class="r"></div></div><div class="dim"></div>
+<div class="pop">
+  <div class="hd"><div class="t">UPDATES</div><div class="x">&times;</div></div>
+  <div class="state"><div><div class="cap">UPDATE NETWORK</div><div class="big" style="color:#c7cee8">OFF</div></div><div class="cap" style="text-align:right">services hub<br><span style="color:var(--ok)">&#9679; heard</span></div></div>
+  <div class="act" style="background:var(--upd);color:#04263a">HOLD TO TURN ON</div>
+  <div class="info">Then join <b>fireflyupdate</b> on the laptop and run <b>remote_flash.py</b>.<br>It turns itself off after 60 min, or 15 min after the last upload.</div>
+</div></div></div>
+
+<div><div class="lbl">B. Holding: the bar fills over 1 s, then "asking the hub..."</div>
+<div class="screen"><div class="bar44"><div class="l"><div class="sec">MAIN CABINET</div></div><div class="ver">v2.09</div><div class="r"></div></div><div class="dim"></div>
+<div class="pop">
+  <div class="hd"><div class="t">UPDATES</div><div class="x">&times;</div></div>
+  <div class="state"><div><div class="cap">UPDATE NETWORK</div><div class="big" style="color:var(--amber)">asking the hub&hellip;</div></div><div class="cap" style="text-align:right">services hub<br><span style="color:var(--ok)">&#9679; heard</span></div></div>
+  <div class="act" style="background:#0e5a80;color:#e0f2fe"><div class="fill" style="width:65%"></div><span style="position:relative">HOLD TO TURN ON</span></div>
+  <div class="info">Then join <b>fireflyupdate</b> on the laptop and run <b>remote_flash.py</b>.<br>It turns itself off after 60 min, or 15 min after the last upload.</div>
+</div></div></div>
+
+<div><div class="lbl">C. On (confirmed by the hub), with time left</div>
+<div class="screen"><div class="bar44"><div class="l"><div class="sec">MAIN CABINET</div></div><div class="chipon">UPDATES ON &middot; 58 min</div><div class="r"></div></div><div class="dim"></div>
+<div class="pop">
+  <div class="hd"><div class="t">UPDATES</div><div class="x">&times;</div></div>
+  <div class="state" style="outline:3px solid var(--upd)"><div><div class="cap">UPDATE NETWORK</div><div class="big" style="color:var(--upd)">ON &middot; 58 min left</div></div><div class="cap" style="text-align:right">name<br><b style="color:#fff;font-size:20px">fireflyupdate</b></div></div>
+  <div class="act" style="background:var(--card2);color:#fecaca;border:2px solid #7f1d1d">TURN OFF</div>
+  <div class="info">On the laptop: join <b>fireflyupdate</b>, then<br><b>python tools\remote_flash.py &lt;device&gt;</b></div>
+</div></div></div>
+
+<div><div class="lbl">D. Hub not heard (unplugged, or out of range): the button is greyed out</div>
+<div class="screen"><div class="bar44"><div class="l"><div class="sec">MAIN CABINET</div></div><div class="ver">v2.09</div><div class="r"></div></div><div class="dim"></div>
+<div class="pop">
+  <div class="hd"><div class="t">UPDATES</div><div class="x">&times;</div></div>
+  <div class="state"><div><div class="cap">UPDATE NETWORK</div><div class="big" style="color:#5b6485">--</div></div><div class="cap" style="text-align:right">services hub<br><span style="color:var(--warn)">&#9679; NOT HEARD</span></div></div>
+  <div class="act" style="background:var(--card2);color:#5b6485">HOLD TO TURN ON</div>
+  <div class="info">The hub hasn't been heard for 30 s. Check it has power;<br>power-cycling it also turns the network on for 30 min.</div>
+</div></div></div>
+
+</div>
+<h2>Behind it (no screen)</h2>
+<p class="note">Two new signed radio messages: the panel asks (<b>on</b> / <b>off</b>); the hub answers with its state and minutes left,
+every 5 s while on and every 30 s while off, so any panel can show it. The hub already ignores commands from a sender it
+hasn't heard in 30 s, and the network keeps its automatic limits. Only <b>main_cabinet</b> gets the card; <b>mid_coach</b>
+and <b>bedroom_remote</b> could later show the ON chip.</p>
+</body>
+</html>

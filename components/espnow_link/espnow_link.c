@@ -52,7 +52,7 @@ typedef enum {
     /* 7 is ESPNOW_AUTH_TYPE_HELLO. */
     ESPNOW_FRAME_VALVE_RESTART = 8,
     ESPNOW_FRAME_VALVE_RESTART_ANSWER = 9,
-    /* 10..13: firmware-update frames, ESPNOW_FW_FRAME_* in espnow_link.h */
+    /* 10..15: firmware-update frames, ESPNOW_FW_FRAME_* in espnow_link.h */
 } espnow_frame_type_t;
 
 _Static_assert(ESPNOW_FW_FRAME_OFFER == ESPNOW_FRAME_VALVE_RESTART_ANSWER + 1u,
@@ -174,10 +174,17 @@ static espnow_valve_restart_rx_cb_t s_valve_restart_answer_cb;
 static void *s_valve_restart_answer_cb_ctx;
 static espnow_fw_rx_cb_t s_fw_cb;
 static void *s_fw_cb_ctx;
+static espnow_fw_rx_cb_t s_net_cb;
+static void *s_net_cb_ctx;
 
 static bool is_fw_type(uint8_t type)
 {
-    return type >= ESPNOW_FW_FRAME_OFFER && type <= ESPNOW_FW_FRAME_REPORT;
+    return type >= ESPNOW_FW_FRAME_OFFER && type <= ESPNOW_FW_FRAME_NET_STATE;
+}
+
+static bool is_net_type(uint8_t type)
+{
+    return type == ESPNOW_FW_FRAME_NET_CMD || type == ESPNOW_FW_FRAME_NET_STATE;
 }
 
 /* Payload size for a frame type, 0 if unknown. */
@@ -299,7 +306,8 @@ static bool is_actuating(uint8_t type)
 {
     return type == ESPNOW_FRAME_CMD || type == ESPNOW_FRAME_HVAC_CMD ||
            type == ESPNOW_FRAME_VALVE_CMD || type == ESPNOW_FRAME_VALVE_RESTART ||
-           type == ESPNOW_FW_FRAME_OFFER || type == ESPNOW_FW_FRAME_CHUNK;
+           type == ESPNOW_FW_FRAME_OFFER || type == ESPNOW_FW_FRAME_CHUNK ||
+           type == ESPNOW_FW_FRAME_NET_CMD;
 }
 
 static void handle_signed(const rx_item_t *item, espnow_auth_replay_t *replay)
@@ -337,6 +345,12 @@ static void handle_signed(const rx_item_t *item, espnow_auth_replay_t *replay)
         return;
     }
     STAT_INC(rx_signed_ok);
+    if (fw && is_net_type(m.type)) {
+        if (s_net_cb != NULL) {
+            s_net_cb(m.type, m.payload, m.payload_len, s_net_cb_ctx);
+        }
+        return;
+    }
     if (fw) {
         if (s_fw_cb != NULL) {
             s_fw_cb(m.type, m.payload, m.payload_len, s_fw_cb_ctx);
@@ -711,6 +725,12 @@ void espnow_link_set_fw_rx_cb(espnow_fw_rx_cb_t cb, void *ctx)
 {
     s_fw_cb = cb;
     s_fw_cb_ctx = ctx;
+}
+
+void espnow_link_set_net_rx_cb(espnow_fw_rx_cb_t cb, void *ctx)
+{
+    s_net_cb = cb;
+    s_net_cb_ctx = ctx;
 }
 
 /* Radio power saving (#140). While stuck, bedroom_remote got only ~10 sends

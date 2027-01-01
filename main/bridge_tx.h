@@ -30,6 +30,12 @@ bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action);
 #define BRIDGE_VALVE_ACTION_CLOSE 0u
 #define BRIDGE_VALVE_ACTION_OPEN  1u
 
+#if PANEL_HAS_UPDATE_NET
+/* Ask the services hub to turn its update network on or off (#140 step 5): a
+ * signed NET_CMD. One frame, no retry; ui_update_net repeats it. */
+bool bridge_enqueue_update_net(bool on);
+#endif
+
 #if PANEL_HAS_THERMOSTAT
 /*
  * A thermostat change for the gateway: DGN 0FFCA, or a signed HVAC_CMD. Only

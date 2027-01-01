@@ -142,6 +142,20 @@
 #define PANEL_HAS_VALVE_CONTROL 0
 #endif
 
+/*
+ * PANEL_HAS_UPDATE_NET 1 (#140 step 5, main_cabinet) = holding the status
+ * bar's version number opens the UPDATES card, which turns the services hub's
+ * update network on or off (main/ui/ui_update_net.c). Needs the dashboard's
+ * status bar, and the radio (CONFIG_FIREFLY_ESPNOW_FW_FRAMES) on hardware.
+ */
+#ifndef PANEL_HAS_UPDATE_NET
+#define PANEL_HAS_UPDATE_NET 0
+#endif
+
+#if PANEL_HAS_UPDATE_NET && !PANEL_HAS_HOME_DASHBOARD
+#error "PANEL_HAS_UPDATE_NET needs PANEL_HAS_HOME_DASHBOARD (its version label)"
+#endif
+
 #if PANEL_HAS_VALVE_CONTROL && !PANEL_DGN_RX
 #error "PANEL_HAS_VALVE_CONTROL needs PANEL_DGN_RX (the gateway's valve DGNs)"
 #endif

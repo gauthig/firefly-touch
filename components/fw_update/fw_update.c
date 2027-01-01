@@ -338,6 +338,46 @@ bool fw_wire_read_report(const uint8_t *p, uint32_t len, fw_report_t *r)
     return true;
 }
 
+uint32_t fw_wire_net_cmd(const fw_net_cmd_t *c, uint8_t out[FW_NET_CMD_LEN])
+{
+    out[0] = c->role;
+    out[1] = c->action;
+    return FW_NET_CMD_LEN;
+}
+
+uint32_t fw_wire_net_state(const fw_net_state_t *s, uint8_t out[FW_NET_STATE_LEN])
+{
+    out[0] = s->on ? 1u : 0u;
+    out[1] = s->busy ? 1u : 0u;
+    out[2] = (uint8_t)(s->minutes_left & 0xFFu);
+    out[3] = (uint8_t)(s->minutes_left >> 8);
+    return FW_NET_STATE_LEN;
+}
+
+bool fw_wire_read_net_cmd(const uint8_t *p, uint32_t len, fw_net_cmd_t *c)
+{
+    if (p == NULL || len != FW_NET_CMD_LEN || (p[1] != FW_NET_ON && p[1] != FW_NET_OFF)) {
+        return false;
+    }
+    c->role = p[0];
+    c->action = p[1];
+    return true;
+}
+
+bool fw_wire_read_net_state(const uint8_t *p, uint32_t len, fw_net_state_t *s)
+{
+    if (p == NULL || len != FW_NET_STATE_LEN || p[0] > 1u || p[1] > 1u) {
+        return false;
+    }
+    s->on = p[0] != 0u;
+    s->busy = p[1] != 0u;
+    s->minutes_left = (uint16_t)(p[2] | (p[3] << 8));
+    if (!s->on && s->minutes_left != 0u) {
+        return false;
+    }
+    return true;
+}
+
 /* --------------------------------------------------------------- window -- */
 
 void fw_window_toggle(fw_window_t *w, uint32_t now_ms)

@@ -357,6 +357,12 @@ jobs:
           gcc -Wall -Wextra -Werror -I../ui ../ui/valve_tap.c test_valve_tap.c -o test_valve_tap
           ./test_valve_tap
 
+      - name: Compile and run update-network card tests
+        working-directory: main/host_test
+        run: |
+          gcc -Wall -Wextra -Werror -I../ui ../ui/update_net.c test_update_net.c -o test_update_net
+          ./test_update_net
+
       - name: Compile and run coach light count tests
         working-directory: main/host_test
         run: |
