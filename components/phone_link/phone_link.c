@@ -56,9 +56,13 @@ static pl_step_t on_hello(pl_session_t *s, const uint8_t *m, uint32_t now_ms, ui
 {
     const uint8_t version = m[1];
     const uint8_t role = m[2];
-    if (s->helloed) {
-        return drop(result, PL_RES_REFUSED);
-    }
+    /* A HELLO on a link already in use starts the handshake over: the
+     * operating system keeps a bonded link open when the app closes, so the
+     * next app start arrives on the same connection. Signed-in is cleared, so
+     * it must answer a fresh challenge. (#154, seen on Windows.) */
+    s->helloed = false;
+    s->authed = false;
+    s->challenge_live = false;
     if (version < PL_PROTOCOL_VERSION) {
         return drop(result, PL_RES_OLD_PROTOCOL);
     }

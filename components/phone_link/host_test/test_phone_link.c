@@ -56,7 +56,8 @@ static void test_returning_phone(void)
     pl_bond_t b = { PL_ROLE_PHONE, true, { 0 } };
     memset(b.secret, 0x77, PL_SECRET_LEN);
     pl_session_t s;
-    uint8_t m[40], r, ch[17], rnd[16];
+    uint8_t m[40], r, ch[17], rnd[16], rnd2[16];
+    memset(rnd2, 0x5a, sizeof(rnd2));
     pl_session_begin(&s, &b, false, 0);
     hello(m, 1, PL_ROLE_PHONE);
     assert(pl_session_write(&s, m, 3, 50000000u, &r) == PL_STEP_CHALLENGE);
@@ -90,8 +91,13 @@ static void test_returning_phone(void)
     pl_answer(b.secret, rnd, &good[1]);
     assert(pl_session_write(&s, good, 33, 1, &r) == PL_STEP_RESULT && r == PL_RES_OK);
     assert(pl_session_may_command(&s));
-    /* A second HELLO on one connection is refused. */
-    assert(pl_session_write(&s, m, 3, 1, &r) == PL_STEP_RESULT_THEN_DROP);
+    /* A second HELLO on one connection (the app restarted, the link stayed up)
+     * starts over: signed out, a fresh challenge, the old answer no longer works. */
+    assert(pl_session_write(&s, m, 3, 1, &r) == PL_STEP_CHALLENGE);
+    assert(!pl_session_may_command(&s));
+    pl_session_challenge(&s, rnd2, ch);
+    assert(pl_session_write(&s, good, 33, 1, &r) == PL_STEP_RESULT_THEN_DROP && r == PL_RES_WRONG);
+    assert(!pl_session_may_command(&s));
 }
 
 /* The 10-minute window for setting a secret. */

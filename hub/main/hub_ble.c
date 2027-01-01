@@ -61,7 +61,7 @@ void ble_store_config_init(void);
 #define MAX_BONDS        CONFIG_BT_NIMBLE_MAX_BONDS
 #define PAIR_WINDOW_MS   (120u * 1000u)
 #define RESULT_HOLD_MS   (30u * 1000u)    /* PAIRED / FAILED / ... shown this long */
-#define UNENC_LIMIT_MS   (30u * 1000u)    /* a connection that never secures is dropped */
+#define UNENC_LIMIT_MS   (30u * 1000u)    /* a connection that never secures is dropped (not one pairing) */
 #define DROP_DELAY_MS    300u             /* lets a last RESULT reach the app */
 #define LINK_EVERY_MS    5000u
 #define TICK_MS          20u
@@ -953,7 +953,8 @@ static void ble_task(void *arg)
             if (c->drop_at_ms != 0u && (int32_t)(now - c->drop_at_ms) >= 0) {
                 c->drop_at_ms = 0;
                 ble_gap_terminate(c->handle, BLE_ERR_REM_USER_CONN_TERM);
-            } else if (!c->secure && now - c->since_ms > UNENC_LIMIT_MS) {
+            } else if (!c->secure && c->handle != s_pair_conn && now - c->since_ms > UNENC_LIMIT_MS) {
+                /* Not the connection typing the code: that one has the window's 2 minutes. */
                 ESP_LOGW(TAG, "connection %u never secured: dropped", c->handle);
                 ble_gap_terminate(c->handle, BLE_ERR_REM_USER_CONN_TERM);
                 c->since_ms = now;   /* once */

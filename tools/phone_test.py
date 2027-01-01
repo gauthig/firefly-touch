@@ -22,6 +22,7 @@ the repo. It is never printed. Delete that file and pair again to start over.
   python tools/phone_test.py run --light 24 on|off|up|down|stop|50
   python tools/phone_test.py run --sweep on|off
   python tools/phone_test.py run --power 9|20
+  python tools/phone_test.py run --climate 0 cool=72   (or: off, fan, cool, aqua, heat)
   python tools/phone_test.py laptop        # the updates-only role: no secret
 """
 import argparse
@@ -36,6 +37,7 @@ from pathlib import Path
 
 try:
     from bleak import BleakClient, BleakScanner
+    from bleak.exc import BleakError
 except ImportError:
     sys.exit("phone_test needs bleak: pip install bleak")
 
@@ -54,7 +56,12 @@ SES_HELLO, SES_SET_SECRET, SES_ANSWER, SES_CHALLENGE, SES_RESULT = 0x01, 0x02, 0
 RESULTS = {0: "OK", 1: "WRONG", 2: "NEED_SECRET", 3: "PAIR_AGAIN", 4: "REFUSED", 5: "LAPTOP_OK",
            6: "OLD_PROTOCOL"}
 MSG_CATALOG, MSG_LIGHT, MSG_TANK, MSG_DGN, MSG_LINK = 0x41, 0x42, 0x43, 0x44, 0x45
-CMD_DIMMER, CMD_SWEEP, CMD_POWER = 0x21, 0x22, 0x25
+CMD_DIMMER, CMD_SWEEP, CMD_HVAC, CMD_POWER = 0x21, 0x22, 0x23, 0x25
+# Climate (docs/RVC-CUSTOM-DGNS.md, 0FFC0 status / 0FFCA command), EasyTouch mode numbers.
+MODES = {"off": 0, "fan": 1, "cool": 2, "aqua": 4, "heat": 7}
+MODE_NAMES = {0: "off", 1: "fan", 2: "cool", 4: "aqua-hot", 7: "electric heat", 11: "auto"}
+RUNNING = {0: "idle", 2: "cooling", 4: "heating"}
+OP_MODE, OP_COOL_SP, OP_HEAT_SP = 0, 1, 2
 DIM = {"set": 0, "on": 1, "off": 2, "up": 3, "down": 4, "stop": 5}
 TANKS = {0: "fresh", 1: "black", 2: "grey"}
 
@@ -113,6 +120,13 @@ def show_status(m: bytes, names: dict) -> None:
         inst, rel, res = m[1], m[2], m[3]
         pct = rel * 100 // res if res else None
         print(f"  tank {TANKS.get(inst, inst)}: {pct if pct is not None else '--'}%")
+    elif t == MSG_DGN and len(m) == 10 and m[1] == 0xC0:
+        z, flags, mode, cur, _fan, temp, cool, heat = m[2:10]
+        if not flags & 1:
+            return
+        inside = "--" if temp == 0x7F else f"{struct.unpack('b', bytes([temp]))[0]}°F"
+        print(f"  climate zone {z}: {MODE_NAMES.get(mode, mode)}, {RUNNING.get(cur, cur)}, inside {inside}, "
+              f"cool {cool}°F / heat {heat}°F{'' if flags & 2 else ' (stale)'}")
     elif t == MSG_DGN and len(m) == 10:
         print(f"  DGN 0FF{m[1]:02X}: {m[2:].hex(' ')}")
     elif t == MSG_LINK and len(m) == 5:
@@ -124,10 +138,22 @@ def show_status(m: bytes, names: dict) -> None:
         print(f"  ? {m.hex(' ')}")
 
 
+async def subscribe(client: BleakClient, uuid: str, cb) -> None:
+    """Windows sometimes refuses the first subscribe just after a reconnect: try twice more."""
+    for attempt in range(3):
+        try:
+            await client.start_notify(uuid, cb)
+            return
+        except BleakError:
+            if attempt == 2:
+                raise
+            await asyncio.sleep(1.0)
+
+
 async def session(client: BleakClient, role: int) -> bool:
     """The handshake. True once the hub says OK (or LAPTOP_OK)."""
     q: asyncio.Queue = asyncio.Queue()
-    await client.start_notify(SESSION, lambda _c, d: q.put_nowait(bytes(d)))
+    await subscribe(client, SESSION, lambda _c, d: q.put_nowait(bytes(d)))
     await client.write_gatt_char(SESSION, bytes([SES_HELLO, PROTOCOL, role]), response=True)
     while True:
         try:
@@ -167,7 +193,7 @@ async def run(args, role: int) -> None:
         if role == ROLE_LAPTOP:
             return
         names: dict = {}
-        await client.start_notify(STATUS, lambda _c, d: show_status(bytes(d), names))
+        await subscribe(client, STATUS, lambda _c, d: show_status(bytes(d), names))
         await asyncio.sleep(3.0)   # the catalog and snapshot first
         if args.light:
             inst, what = int(args.light[0]), args.light[1].lower()
@@ -181,6 +207,18 @@ async def run(args, role: int) -> None:
             print(f"> inside lights {args.sweep}")
             await client.write_gatt_char(COMMAND, bytes([CMD_SWEEP, 1 if args.sweep == "on" else 0]),
                                          response=True)
+        if args.climate:
+            zone, what = int(args.climate[0]), args.climate[1].lower()
+            if what in MODES:
+                op, arg = OP_MODE, MODES[what]
+            else:
+                kind, _, deg = what.partition("=")
+                if kind not in ("cool", "heat") or not deg.isdigit() or not 50 <= int(deg) <= 90:
+                    sys.exit("--climate ZONE off|fan|cool|aqua|heat, or cool=72 / heat=68 (50-90 °F)")
+                op, arg = (OP_COOL_SP if kind == "cool" else OP_HEAT_SP), int(deg)
+            print(f"> climate zone {zone}: {what}")
+            frame = bytes([zone, op, arg]) + b"\xff" * 5
+            await client.write_gatt_char(COMMAND, bytes([CMD_HVAC]) + frame, response=True)
         if args.power is not None:
             print(f"> Bluetooth power +{args.power} dBm")
             await client.write_gatt_char(COMMAND, bytes([CMD_POWER, args.power]), response=True)
@@ -193,6 +231,8 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=30.0, help="how long to listen (run)")
     ap.add_argument("--light", nargs=2, metavar=("INSTANCE", "ON|OFF|UP|DOWN|STOP|PCT"))
     ap.add_argument("--sweep", choices=["on", "off"])
+    ap.add_argument("--climate", nargs=2, metavar=("ZONE", "MODE|cool=F|heat=F"),
+                    help="zone 0-3: off, fan, cool, aqua, heat, or a setpoint such as cool=72")
     ap.add_argument("--power", type=int, choices=[3, 6, 9, 12, 15, 18, 20])
     args = ap.parse_args()
     if args.what == "scan":
