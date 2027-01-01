@@ -101,3 +101,10 @@ void ui_on_hvac_status(const easytouch_status_t *st, bool valid);
 /* The services hub's update network, as the hub reports it (#140 step 5). Any
  * task; does nothing on a panel without PANEL_HAS_UPDATE_NET. */
 void ui_on_update_net_state(bool on, bool busy, uint16_t minutes);
+
+/* The hub's pairing window (#154), as the hub reports it, code decrypted. */
+void ui_on_pair_state(uint8_t state, uint8_t secs, uint8_t count, uint8_t max, uint16_t req,
+                      uint32_t code);
+
+/* Set before ui_init(): differs between boots, so pairing request ids do too. */
+void ui_set_seed(uint32_t seed);

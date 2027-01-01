@@ -34,5 +34,10 @@ CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
 # CONFIG_BT_NIMBLE_ROLE_CENTRAL is not set
 # CONFIG_BT_NIMBLE_ROLE_OBSERVER is not set
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=3
+# Phones and laptops paired with the hub (#154); when full, ADD says so.
+CONFIG_BT_NIMBLE_MAX_BONDS=6
+CONFIG_BT_NIMBLE_SM_SC=y
 CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
+# Buffers for the phone link: the snapshot burst must leave room for the phone's writes (#154).
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=24

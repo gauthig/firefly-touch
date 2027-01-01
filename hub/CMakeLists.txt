@@ -24,6 +24,7 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/rvc_protocol"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/can_recovery"
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/firefly_dgn"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../components/phone_link"
 )
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/../tools/firefly_version.cmake)

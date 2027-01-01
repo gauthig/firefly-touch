@@ -301,11 +301,15 @@ uint32_t espnow_link_tx_failing_ms(void);
 /* The hub's update network (#140 step 5): a panel asks, the hub says. */
 #define ESPNOW_FW_FRAME_NET_CMD   14u
 #define ESPNOW_FW_FRAME_NET_STATE 15u
+/* Pairing a phone with the hub (#154): main_cabinet asks, the hub says (the
+ * 6-digit code travels encrypted, components/fw_update). */
+#define ESPNOW_FW_FRAME_PAIR_CMD   16u
+#define ESPNOW_FW_FRAME_PAIR_STATE 17u
 
 typedef void (*espnow_fw_rx_cb_t)(uint8_t type, const uint8_t *payload, size_t len, void *ctx);
 bool espnow_link_send_fw(uint8_t type, const void *payload, size_t len);
 void espnow_link_set_fw_rx_cb(espnow_fw_rx_cb_t cb, void *ctx);
-/* NET_CMD / NET_STATE go here instead of to the update callback, so the hub's
+/* NET_CMD / NET_STATE / PAIR_CMD / PAIR_STATE go here instead of to the update callback, so the hub's
  * sender and a device's receiver keep theirs. Sent with espnow_link_send_fw(). */
 void espnow_link_set_net_rx_cb(espnow_fw_rx_cb_t cb, void *ctx);
 

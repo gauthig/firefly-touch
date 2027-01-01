@@ -202,6 +202,10 @@ void fw_chunk_crypt(const uint8_t ckey[FW_CRYPT_KEY_LEN], uint8_t role, uint32_t
  *   REPORT  device -> hub   role, ver_major, ver_minor, state (after a restart)
  *   NET_CMD   panel -> hub  role, action: turn the update network on or off (#140 step 5)
  *   NET_STATE hub -> all    on, busy, minutes left u16: every 5 s while on, 30 s while off
+ *   PAIR_CMD   panel -> hub  role, action, request id u16 (#154): open the pairing window,
+ *                            cancel it, or forget every phone and laptop
+ *   PAIR_STATE hub -> all    state, seconds left, paired count, max, request id u16 (the
+ *                            last one handled), nonce u32, code u32 encrypted (below)
  */
 #define FW_CHUNK_HDR_LEN   9u
 #define FW_CHUNK_MAX_LEN   (FW_CHUNK_HDR_LEN + FW_CHUNK_LEN)
@@ -209,6 +213,8 @@ void fw_chunk_crypt(const uint8_t ckey[FW_CRYPT_KEY_LEN], uint8_t role, uint32_t
 #define FW_REPORT_LEN      4u
 #define FW_NET_CMD_LEN     2u
 #define FW_NET_STATE_LEN   4u
+#define FW_PAIR_CMD_LEN    4u
+#define FW_PAIR_STATE_LEN  14u
 
 typedef enum {
     FW_REPLY_RECEIVING  = 0,   /* send from offset `next` */
@@ -262,6 +268,47 @@ typedef struct {
     uint16_t minutes_left;     /* 0 when off */
 } fw_net_state_t;
 
+typedef enum {
+    FW_PAIR_OPEN   = 1,        /* let one phone or laptop pair in the next 2 minutes */
+    FW_PAIR_CANCEL = 2,
+    FW_PAIR_FORGET = 3,        /* erase every bond (main_cabinet's FORGET ALL) */
+} fw_pair_action_t;
+
+typedef struct {
+    uint8_t  role;             /* who asks, for the hub's log */
+    uint8_t  action;           /* fw_pair_action_t */
+    uint16_t req;              /* a request is resent until PAIR_STATE echoes its id */
+} fw_pair_cmd_t;
+
+typedef enum {
+    FW_PAIR_IDLE      = 0,
+    FW_PAIR_WAITING   = 1,     /* window open, no device has asked yet */
+    FW_PAIR_CODE      = 2,     /* a device asked: show the code */
+    FW_PAIR_PAIRED    = 3,
+    FW_PAIR_FAILED    = 4,     /* wrong code, or the device gave up */
+    FW_PAIR_TIMED_OUT = 5,
+    FW_PAIR_FULL      = 6,     /* every bond slot is taken: FORGET ALL first */
+} fw_pair_state_code_t;
+#define FW_PAIR_STATE_LAST FW_PAIR_FULL
+
+typedef struct {
+    uint8_t  state;            /* fw_pair_state_code_t */
+    uint8_t  secs_left;        /* of the window, 0 outside it */
+    uint8_t  count;            /* bonded devices */
+    uint8_t  max;              /* bond slots */
+    uint16_t req;              /* last PAIR_CMD id handled */
+    uint32_t nonce;            /* new for each pairing; keys the code's encryption */
+    uint32_t code_enc;         /* the 6-digit code, encrypted; 0 unless state is CODE */
+} fw_pair_state_t;
+
+/*
+ * The pairing code crosses the ESP-NOW radio, which is signed but not
+ * encrypted, so it is XORed with a keystream in the same way as image pieces:
+ *   ks = HMAC-SHA256(ckey, "firefly-pair-code" || nonce LE), first 4 bytes LE.
+ * The same call encrypts and decrypts. ckey is fw_crypt_key()'s.
+ */
+uint32_t fw_pair_code_crypt(const uint8_t ckey[FW_CRYPT_KEY_LEN], uint32_t nonce, uint32_t code);
+
 /* Encoders return the payload length written (out must hold the maximum). */
 uint32_t fw_wire_chunk(uint8_t role, uint32_t xfer, uint32_t offset, const uint8_t *data,
                        uint32_t len, uint8_t out[FW_CHUNK_MAX_LEN]);
@@ -269,12 +316,16 @@ uint32_t fw_wire_reply(const fw_reply_t *r, uint8_t out[FW_REPLY_LEN]);
 uint32_t fw_wire_report(const fw_report_t *r, uint8_t out[FW_REPORT_LEN]);
 uint32_t fw_wire_net_cmd(const fw_net_cmd_t *c, uint8_t out[FW_NET_CMD_LEN]);
 uint32_t fw_wire_net_state(const fw_net_state_t *s, uint8_t out[FW_NET_STATE_LEN]);
+uint32_t fw_wire_pair_cmd(const fw_pair_cmd_t *c, uint8_t out[FW_PAIR_CMD_LEN]);
+uint32_t fw_wire_pair_state(const fw_pair_state_t *s, uint8_t out[FW_PAIR_STATE_LEN]);
 /* Decoders: false unless the length is exactly right for the content. */
 bool fw_wire_read_chunk(const uint8_t *p, uint32_t len, fw_chunk_t *c);
 bool fw_wire_read_reply(const uint8_t *p, uint32_t len, fw_reply_t *r);
 bool fw_wire_read_report(const uint8_t *p, uint32_t len, fw_report_t *r);
 bool fw_wire_read_net_cmd(const uint8_t *p, uint32_t len, fw_net_cmd_t *c);
 bool fw_wire_read_net_state(const uint8_t *p, uint32_t len, fw_net_state_t *s);
+bool fw_wire_read_pair_cmd(const uint8_t *p, uint32_t len, fw_pair_cmd_t *c);
+bool fw_wire_read_pair_state(const uint8_t *p, uint32_t len, fw_pair_state_t *s);
 
 /* -------------------------------------------------------------- window -- */
 

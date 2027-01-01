@@ -34,6 +34,9 @@ bool bridge_enqueue_valve_cmd(uint8_t valve, uint8_t action);
 /* Ask the services hub to turn its update network on or off (#140 step 5): a
  * signed NET_CMD. One frame, no retry; ui_update_net repeats it. */
 bool bridge_enqueue_update_net(bool on);
+/* Pairing (#154): a signed PAIR_CMD, action 1 open / 2 cancel / 3 forget. One
+ * frame; ui_update_net repeats it until the hub echoes req. */
+bool bridge_enqueue_pair(uint8_t action, uint16_t req);
 #endif
 
 #if PANEL_HAS_THERMOSTAT
