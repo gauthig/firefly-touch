@@ -76,10 +76,17 @@ idf.py -C gateway -B gateway/build build
 idf.py -C valves  -B valves/build  build
 ```
 
-⚠️ **Always pass `-DSDKCONFIG=` for a panel and never regenerate an sdkconfig.** Only
-`PANEL` is cached per build directory. Without the argument all panels share one root
-`sdkconfig`; a regenerated file silently loses the network key, MACs and passwords, and
-the link just goes dead with no error. Edit in place.
+⚠️ **Always pass `-DSDKCONFIG=` for a panel.** Only `PANEL` is cached per build directory;
+without the argument all panels share one root `sdkconfig`.
+
+**Secrets come from `secrets.local.defaults`** (#148, gitignored, repo root). Every project
+includes `tools/firefly_secrets.cmake` before `project()`: a new sdkconfig takes the file's
+values, an existing one has those settings overwritten from it (`tools/apply_secrets.py`,
+names only in the log), and a local build without the file stops. CI passes
+`-DFIREFLY_ALLOW_TEST_KEY=ON`. So build folders are disposable, but a **non-secret** hand
+edit in an sdkconfig is still lost on regeneration: put those in the committed
+`sdkconfig.defaults` / `panels/sdkconfig.<panel>.defaults`. Never set a secret through
+menuconfig; the next configure puts the file's value back.
 
 Use one build dir per panel (PANEL is cached; switching values in a shared
 build dir requires `fullclean`). Valid PANEL values = basenames of headers in
@@ -108,11 +115,12 @@ update the version table. A flash nobody watched boot is not a flash that
 worked.
 
 ⚠️ **Credentials never enter a committed file.** Device MACs, the ESP-NOW
-network key, BLE peer addresses and the EasyTouch account password live only in
-the gitignored `DEVICES.local.md` and each project's own `sdkconfig` — see
-*Local machine setup* in the flashing guide. The hub's Wi-Fi password
-(`CONFIG_FIREFLY_HUB_AP_PASSWORD`) too. A fresh clone has none of them, so the
-owner keeps a copy in a password manager; recovery steps are in the flashing
+network key, BLE peer addresses, the EasyTouch account password and the hub's
+Wi-Fi name and password live only in the gitignored `secrets.local.defaults`
+(the build input) and `DEVICES.local.md` (the registry) — see *Local machine
+setup* in the flashing guide. `secrets.example.defaults` is the committed
+template with public placeholders. A fresh clone has neither local file, so the
+owner keeps **both in a password manager**; recovery steps are in the flashing
 guide's *Back up your secrets*. Never print the key or a password. Committed docs name devices by
 role. Run `git grep -nEi "([0-9a-f]{2}:){5}[0-9a-f]{2}"` before a docs commit;
 it should return only `AA:BB:CC:DD:EE:FF` placeholders.
@@ -508,7 +516,7 @@ Micro-Air EasyTouch RV (a **355**, 3 zones). **The gateway holds its one BLE lin
   `components/board/CMakeLists.txt` gives 24 KiB to `bedroom_remote` (PSRAM) and
   `main_cabinet` (internal, which renders faster). A new panel with a thermostat must be added
   there (#75 was this omission).
-- `CONFIG_FIREFLY_EASYTOUCH_PASSWORD` lives in `gateway/sdkconfig` only.
+- `CONFIG_FIREFLY_EASYTOUCH_PASSWORD` lives in `secrets.local.defaults` only.
 
 ## Shore power and solar
 
@@ -1023,14 +1031,14 @@ rules: `gateway/` and `valves/`.
 Committed: C/H sources, `CMakeLists.txt`, `idf_component.yml`,
 `dependencies.lock` (pins component versions — do **not** delete it),
 `sdkconfig.defaults`, `panels/sdkconfig.<panel>.defaults` (per-panel overlay,
-layered on by the root `CMakeLists.txt`; hold no secrets — password/MAC edits
-still go in each `build_<panel>/sdkconfig` in place),
+layered on by the root `CMakeLists.txt`; hold no secrets — those go in
+`secrets.local.defaults`), `secrets.example.defaults` (the template),
 `partitions.csv`, `Kconfig.projbuild`, `panels/*.h`,
 `panels/REGISTRY.md`, `tools/`, `.github/workflows/`, `.gitattributes`,
 `LICENSE`, `sim/` **source**, docs and `docs/images/*.png`. The only permitted
 IDE file is `.vscode/extensions.json` (recommends the ESP-IDF extension).
 
-Never committed: `build*/`, `managed_components/`, `sdkconfig` (generated from
+Never committed: `secrets.local.defaults` (any `*.local.defaults`), `build*/`, `managed_components/`, `sdkconfig` (generated from
 defaults), `sim/third_party/` (SDL2), `sim/build*/`, any compiled artifact
 (`*.exe/.o/.a/.bin/.elf`), IDE folders, toolchains. The `.gitignore` covers
 these; verify a change with `git add -A --dry-run` before committing.
@@ -1085,7 +1093,8 @@ Hard-won during setup — check here before re-debugging:
   `sdkconfig.defaults` now sets `CONFIG_LV_MEM_SIZE_KILOBYTES=128`.
   ⚠️ **IDF applies `sdkconfig.defaults` only when an `sdkconfig` does not yet
   exist**, so every existing `build_<panel>/sdkconfig` must be edited **in
-  place** — regenerating one wipes its secrets. Per-device budgets:
+  place** as well as the defaults (or regenerated: secrets come back from
+  `secrets.local.defaults`). Per-device budgets:
   [docs/SYSTEM.md](docs/SYSTEM.md) → *Memory budget*.
 - ⚠️ **The simulator cannot reproduce that class of bug by default**, because
   its allocator is unbounded CLIB. To reproduce one, temporarily set
@@ -1205,8 +1214,9 @@ ESP32-S3-Touch-LCD-4.3, **not** the B):
 Hard-won during battery-status BLE bring-up (2026-08-19/20). These apply to whichever node
 runs the BLE clients, today the gateway:
 
-- **Regenerating `sdkconfig` wipes anything not in `sdkconfig.defaults`,
-  including per-panel secrets like the network key.** Deleting
+- **Regenerating `sdkconfig` wipes anything not in `sdkconfig.defaults`.**
+  Since #148 the secrets come back from `secrets.local.defaults`; this was
+  the history behind that. Deleting
   the root `sdkconfig` (or a per-panel `build_<panel>/sdkconfig`) to pick up
   a `sdkconfig.defaults` change — done here to switch the BLE host stack —
   silently reset a radio setting on `bedroom_remote` and broke its

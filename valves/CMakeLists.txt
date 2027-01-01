@@ -30,5 +30,9 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_SOURCE_DIR}/../components/valve_relay"
 )
 
+# This coach's key, passwords and addresses (#148): secrets.local.defaults.
+include(${CMAKE_CURRENT_SOURCE_DIR}/../tools/firefly_secrets.cmake)
+firefly_secrets()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(firefly_valves)

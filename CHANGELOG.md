@@ -5,6 +5,14 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Changed (#148)
+
+- **One local secrets file for every project.** The network key, passwords and Bluetooth
+  addresses now live only in the gitignored `secrets.local.defaults` (template:
+  `secrets.example.defaults`). Every build applies it, so build folders and `sdkconfig` files are
+  disposable, and a local build without it stops instead of carrying the public test key. Device
+  images are unchanged.
+
 ### Added (in development, #140)
 
 - **Services hub** (`hub/`, v2.03): a new node for remote firmware updates, on the gateway's board.

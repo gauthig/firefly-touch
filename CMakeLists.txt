@@ -51,5 +51,9 @@ firefly_project_ver(${PANEL}
     "${CMAKE_CURRENT_SOURCE_DIR}/main/firefly_version.h" FIREFLY_VERSION_MAJOR
     "${CMAKE_CURRENT_SOURCE_DIR}/panels/${PANEL}.h" PANEL_VERSION_MINOR)
 
+# This coach's key, passwords and addresses (#148): secrets.local.defaults.
+include(${CMAKE_CURRENT_SOURCE_DIR}/tools/firefly_secrets.cmake)
+firefly_secrets()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(firefly_touch)

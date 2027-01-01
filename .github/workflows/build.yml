@@ -139,7 +139,7 @@ jobs:
 
   # The coach's real hardware identity -- device MACs, the ESP-NOW network
   # key, BLE peer addresses, the EasyTouch account password -- lives only in
-  # the gitignored DEVICES.local.md and each local sdkconfig. Committed files
+  # the gitignored DEVICES.local.md and secrets.local.defaults (#148). Committed files
   # name devices by role. A credential reaching a public repo is not undoable
   # by a later commit, so it is checked mechanically.
   secrets:
@@ -171,7 +171,7 @@ jobs:
           # puts real keys, MACs and the EasyTouch password into.
           # sdkconfig.defaults / sdkconfig.<panel>.defaults are the committed
           # templates and are fine; a bare `sdkconfig` is not.
-          if git ls-files | grep -nE '(^|/)sdkconfig$|\.local\.md$' > /tmp/hits; then
+          if git ls-files | grep -nE '(^|/)sdkconfig$|\.local\.md$|\.local\.defaults$' > /tmp/hits; then
             echo "::error::A secret-bearing file is tracked."
             cat /tmp/hits
             exit 1
@@ -385,7 +385,7 @@ jobs:
         with:
           esp_idf_version: v5.5.5
           target: esp32s3
-          command: idf.py -C valves -B valves/build build
+          command: idf.py -C valves -B valves/build -DFIREFLY_ALLOW_TEST_KEY=ON build
 
   # Stool-room RV-C gateway (epic #98) — its own project on an ESP32-S3, and
   # the only build that links all four BLE clients into one image. Built
@@ -403,7 +403,7 @@ jobs:
         with:
           esp_idf_version: v5.5.5
           target: esp32s3
-          command: idf.py -C gateway -B gateway/build build
+          command: idf.py -C gateway -B gateway/build -DFIREFLY_ALLOW_TEST_KEY=ON build
 
   # Services hub (#140): remote firmware updates. Its own project on the
   # gateway's board; the only build with CONFIG_FIREFLY_ESPNOW_FW_FRAMES on.
@@ -419,7 +419,7 @@ jobs:
         with:
           esp_idf_version: v5.5.5
           target: esp32s3
-          command: idf.py -C hub -B hub/build build
+          command: idf.py -C hub -B hub/build -DFIREFLY_ALLOW_TEST_KEY=ON build
 
   firmware:
     name: Build ${{ matrix.panel }}
@@ -437,7 +437,7 @@ jobs:
         with:
           esp_idf_version: v5.5.5
           target: esp32s3
-          command: idf.py -B build_${{ matrix.panel }} -DPANEL=${{ matrix.panel }} build
+          command: idf.py -B build_${{ matrix.panel }} -DPANEL=${{ matrix.panel }} -DFIREFLY_ALLOW_TEST_KEY=ON build
       # Lets you flash a panel from a machine without ESP-IDF installed:
       # download the artifact and use the esptool command in docs/FLASHING.md.
       - name: Upload firmware
