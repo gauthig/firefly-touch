@@ -454,27 +454,70 @@ idf.py -p COM5 erase-flash
 
 ## Firmware updates after installation
 
-**Today:** USB, per the steps above. Panels are mounted inside walls, so that
-means taking one down.
+Once a device has had its one USB flash onto the two-slot layout, later updates go **over the
+air through the services hub** (#140). Ready today: the gateway, `mid_coach`, `main_cabinet`,
+`bedroom_remote` and the hub itself. The valve node is still USB-only (#140 step 4).
 
-**Coming (#140):** updates without a cable, through the services hub. Turn on
-its `fireflyupdate` Wi-Fi network, join it from the laptop, and run
-`python tools/remote_flash.py <device>`. The network turns on in four ways
-(owner's decision 2026-12-27):
+Each image carries a manifest signed with the network key. The device checks the signature and
+the image's SHA-256 before it switches, then keeps the new version only if it proves itself
+within 30 to 90 s (hears a signed frame, and on a wired panel the G6). Otherwise it goes back
+to the old version by itself and tells the hub.
 
-1. **Power-cycle the hub:** on for 30 minutes after it starts, then off.
-2. **USB cable** at the hub: `python tools/remote_flash.py --usb COM9 "net on"`
-   (also `"net off"` and `"reboot"`).
-3. **`main_cabinet`:** on the home screen, hold **UPDATES OFF** (or the version number)
-   for 2 seconds, then hold **HOLD TO TURN ON** for 1 second. While the network is on, a
-   blue **UPDATES ON** chip shows the minutes left on every screen; tap it, then **TURN OFF**.
+### Turn on the update network
+
+The hub's Wi-Fi network `fireflyupdate` (WPA2, password in `secrets.local.defaults`) is **off
+by default**. Turn it on in any of these ways:
+
+1. **From `main_cabinet` (easiest).** On the home screen, press and hold the grey **UPDATES
+   OFF** chip beside the version number (or the version itself) for 2 seconds. The UPDATES card
+   opens. Press and hold **HOLD TO TURN ON** for 1 second. The card says "asking the hub..."
+   and then **ON - 60 min left**, and a blue **UPDATES ON · nn min** chip stays in the status
+   bar on every screen. If the chip reads **UPDATES --**, the panel has not heard the hub for a
+   minute: check it has power.
+2. **Power-cycle the hub.** The network is on for 30 minutes after it starts.
+3. **USB cable at the hub** (it is COM9 on the owner's laptop):
+
+   ```powershell
+   python tools/remote_flash.py --usb COM9 "net on"
+   ```
+
+   `"net off"` and `"reboot"` work the same way.
 4. **The Android app** (#142, later).
 
-It goes off 15 minutes after the last upload or an hour after it was turned
-on (30 minutes after a power-up). The laptop has no internet while it is on
-that network. Each device needs one last USB flash to
-the two-slot layout first. See [CLAUDE.md](../CLAUDE.md) → *Remote updates* and
-issue #140 for the stages; until they land, use USB.
+It turns itself off 15 minutes after the last upload, or 60 minutes after it was turned on
+(30 after a power-up). To turn it off early, tap the blue chip on `main_cabinet`, then
+**TURN OFF**, or send `"net off"` over USB.
+
+### Send an update
+
+1. **Build the image** on the laptop as usual (`idf.py ... build`), while you still have
+   internet. Check the version was bumped: the hub refuses the same or an older version unless
+   you add `--allow-downgrade`.
+2. **Turn on the update network** (above).
+3. **Join `fireflyupdate` from the laptop.** It has no internet: Windows will say "No internet",
+   and Claude and GitHub are unreachable until you switch back. Keep the commands you need at
+   hand before you switch.
+4. **Send the image** from the repository folder:
+
+   ```powershell
+   python tools/remote_flash.py <device>
+   ```
+
+   `<device>` is `gateway`, `mid_coach`, `main_cabinet`, `bedroom_remote` or `hub`. It takes
+   the device's build output; `--image PATH` sends another file, and `--dry-run` only checks and
+   signs it. Progress prints as a percentage with how many pieces were resent; a few percent
+   resent is normal. It ends with **SUCCESS -- now running vX.YY**, or **FAILED** with the reason (for a
+   rollback: "the new image failed its own checks: back on vX.YY").
+   A wired panel takes about 1.5 minutes, `bedroom_remote` about 3.
+5. **Updating the hub itself** restarts it, so Windows may drop the network for a moment. The hub
+   turns the network back on after it restarts; rejoin `fireflyupdate` if needed.
+6. **Switch the laptop back** to your normal network. A panel shows its new version in the status
+   bar; for the gateway and the hub, the SUCCESS line is the confirmation. Update the version
+   table above.
+
+If a device cannot be reached at all, USB still works: see the steps at the top of this guide.
+A panel on the wall needs taking down for that, so `main_cabinet` is flashed through its **UART**
+port.
 
 ## Bench / sniffer builds
 

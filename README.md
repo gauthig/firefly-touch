@@ -42,6 +42,11 @@ code against a pretend coach.
 - **Opening a dump valve takes two taps.** The panel shows where the valve's own
   sensor says it is, so a valve moved with the factory rocker shows correctly too.
 - **Made for the dark.** The screen dims after 2 minutes and goes off after 5.
+- **Updates without a cable.** A second small box beside the gateway, the *services hub*,
+  runs its own Wi-Fi network for updates only. It is off until you turn it on, for example
+  from the main panel's **UPDATES** chip. The laptop joins it and sends a signed image, and the
+  device installs it and goes back to the old version by itself if the new one fails its checks.
+  [How to →](docs/FLASHING.md#firmware-updates-after-installation)
 
 ## Hardware
 
@@ -52,6 +57,7 @@ code against a pretend coach.
 | `bedroom_remote` panel | Waveshare ESP32-S3-Touch-LCD-4.3B | ESP-NOW to the gateway |
 | Gateway | Waveshare ESP32-S3-RS485-CAN, external antenna | RV-C CAN, Bluetooth × 6, ESP-NOW |
 | Dump-valve node | Waveshare ESP32-S3-ETH-8DI-8RO | ESP-NOW |
+| Services hub (remote updates) | Waveshare ESP32-S3-RS485-CAN | its own Wi-Fi network for updates, ESP-NOW |
 
 An earlier version used a fourth panel (`hvac_panel`) and a Bluetooth proxy in the
 basement (`proxy/`). The gateway replaced both; their code is in tag `v2.00`.
@@ -74,6 +80,7 @@ wiring: **[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md)**
 | Floor-plan lights and home dashboard on `main_cabinet` | Confirmed on the coach, 2026-12-18 |
 | New v2 screens on all three panels | ✅ Confirmed on the coach 2026-12-19 ([#126](https://github.com/gauthig/firefly-touch/issues/126)) |
 | Dump valves through the gateway, from both wired panels | ✅ Confirmed on the coach 2026-12-20 ([#124](https://github.com/gauthig/firefly-touch/issues/124)). A failure to open seen once on 2026-12-13 was never explained ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
+| Updates without a cable, through the services hub | ✅ Gateway, all three panels and the hub itself, confirmed 2027-01-01, including rollback of a bad image. Valve node still by USB ([#140](https://github.com/gauthig/firefly-touch/issues/140)) |
 
 All open work is in the [issue list](https://github.com/gauthig/firefly-touch/issues).
 
@@ -121,6 +128,7 @@ firefly-touch/
 │   └── TEMPLATE.h         #   copy this to add a panel
 ├── gateway/               # stool-room gateway: its own ESP-IDF project
 ├── valves/                # dump-valve node: its own ESP-IDF project
+├── hub/                   # services hub (remote updates): its own ESP-IDF project
 ├── components/
 │   ├── rvc_protocol/      # RV-C messages                         ┐
 │   ├── firefly_dgn/       # our own messages, 0FFC0-0FFCF         │
