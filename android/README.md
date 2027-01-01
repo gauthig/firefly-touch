@@ -8,7 +8,7 @@ forwards status and commands. Issue: #155.
 |---|---|
 | Home | tanks, battery, shore, solar and the three zones at a glance; each group opens its screen |
 | Lights | the hub's light catalog; tap = explicit ON/OFF, hold = ramp (STOP on release, after 10 s at most, or when the app leaves the screen), ALL ON / ALL OFF = one SWEEP. `…` while a command waits for its status, *No answer* if none comes |
-| Tanks | fresh / grey / black, and the dump-valve positions only: opening and closing stays on the wall panels until the hub has one-time tokens (spec §5.4). A valve seen open stays *OPEN (no status)* until a closed reading arrives |
+| Tanks | fresh / grey / black, and the dump-valve positions only: opening and closing stays on the wall panels (owner's choice, 2027-01-01). A valve seen open stays *OPEN (no status)* until a closed reading arrives |
 | Climate | three zones: mode, set point (pending in amber until the thermostat confirms) |
 | Power | battery bank and packs, shore lines, solar |
 | SETUP | versions, link flags, Bluetooth power (+9 / +20 dBm), optional fingerprint, forget this coach |

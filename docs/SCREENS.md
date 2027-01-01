@@ -128,8 +128,9 @@ has not been heard for a minute the chip reads **UPDATES --** and the button is 
 ![Main cabinet updates card](images/main-cabinet-updates.png)
 
 The same card pairs phones and laptops with the services hub for the Firefly app. **ADD** opens a
-2-minute window; once the phone picks `firefly-hub` in its Bluetooth list, the card shows the
-6-digit code to type there, then how many are paired. **HOLD: FORGET ALL** (2 s) removes them all.
+2-minute window. Then tap **PAIR** in the app (or pair `firefly-hub` from a laptop): the
+6-digit code appears on the card only once the phone starts pairing, and is typed there. Then the
+card shows how many are paired. **HOLD: FORGET ALL** (2 s) removes them all.
 
 ![Main cabinet pairing a phone](images/main-cabinet-pairing.png)
 
@@ -168,6 +169,32 @@ The same one-button valve controls as `mid_coach`.
 ![Main cabinet tanks](images/main-cabinet-tanks.png)
 
 ---
+
+## Phone app (Android)
+
+The Firefly app (`android/`, #155) follows the panels' colours and rules. On a phone, or the Galaxy
+Z Fold's cover screen, one section at a time with a tab bar; unfolded, a home summary beside the
+chosen section. These come from the emulator's demo coach (hence the amber DEMO strip); every
+capture is in [android/screenshots/](../android/screenshots/).
+
+| Cover screen | | |
+|---|---|---|
+| ![Home](../android/screenshots/cover-home.png) | ![Lights](../android/screenshots/cover-lights.png) | ![Climate](../android/screenshots/cover-climate.png) |
+
+| Phone | | |
+|---|---|---|
+| ![Tanks, valve open](../android/screenshots/phone-tanks-valve-open.png) | ![Power](../android/screenshots/phone-power.png) | ![No connection](../android/screenshots/phone-no-connection.png) |
+
+![Unfolded: lights beside the home summary](../android/screenshots/unfolded-lights.png)
+
+- **Lights:** tap toggles, hold dims (a haptic tick marks a real hold; STOP is always sent, at most 10 s).
+  "…" while the coach has not answered, "No answer" if it never does. ALL ON / ALL OFF.
+- **Tanks:** the panels' warning colours (orange from 80 %, red from 89 %). The dump valves show
+  their position, and an open valve stays red at the top even if the gateway goes quiet; opening
+  and closing are done on a wall panel.
+- **Climate:** three zones, the panels' tap rules, a pending change in amber.
+- **CONNECTING…** while the app first connects; **NO CONNECTION** (orange) only after a loss, with
+  the reason on a line below.
 
 ## Taking these captures again
 

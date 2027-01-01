@@ -24,8 +24,9 @@ A fourth rule came with remote updates (#140): **firmware goes through its own b
 *services hub* sits next to the gateway. A laptop joins the hub's
 own Wi-Fi network, uploads a signed image, and the hub passes it to the device over the same
 signed radio. The busy gateway is not involved, and no device joins the coach's Wi-Fi.
-For the coming phone app (#142) the hub is also on the RV-C bus at `0x86`, a panel without a
-screen (#152), and advertises Bluetooth LE (#151); the app itself is not built yet.
+The hub is also on the RV-C bus at `0x86`, a panel without a screen (#152), and is the phone
+app's way in (#142): an Android app pairs with it over Bluetooth LE, only inside a window opened
+on `main_cabinet`, and reads and controls the coach through it (`android/`, #154, #155).
 
 ## Architecture
 
@@ -44,7 +45,7 @@ graph TB
     VALVE["<b>valve node</b><br/>ESP32-S3 relay board, headless<br/><i>in the basement bay</i>"]
     HUB["<b>services hub</b> · 0x86<br/>ESP32-S3 RS485-CAN, headless<br/><i>stool room; remote updates, phone link</i>"]
     LAP["Laptop<br/><i>tools/remote_flash.py</i>"]
-    PH["Phone<br/><i>app coming, #142</i>"]
+    PH["Phone<br/><i>Firefly app, android/</i>"]
 
     ET["Micro-Air EasyTouch 355<br/>3-zone thermostat"]
 
@@ -77,7 +78,7 @@ graph TB
     GW -->|BLE| WD
     GW -->|BLE| SOL
     GW -->|"BLE, connect-poll-release"| ET
-    PH -->|"BLE, NimBLE"| HUB
+    PH <-->|"BLE, paired + app secret<br/>lights, climate, readings"| HUB
 
     LAP -.->|"Wi-Fi fireflyupdate (WPA2)<br/>off by default; signed image"| HUB
     HUB <-.->|"ESP-NOW, signed<br/>update pieces, on/off request"| MAIN
@@ -116,6 +117,7 @@ way. The factory switches work whatever happens to the gateway or the radio.
 | **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, climate, power. No CAN wiring. | ESP-NOW (signed) |
 | **services hub** | Waveshare ESP32-S3-RS485-CAN | Headless, in the stool room beside the gateway. Remote firmware updates (#140): runs its own WPA2 Wi-Fi network `fireflyupdate`, **off by default**, takes a signed image from a laptop and passes it to the device piece by piece. Can also update itself. Turned on by power-up (30 min), its USB cable, or `main_cabinet`'s UPDATES chip. On the RV-C bus as a panel without a screen (#152) and advertising Bluetooth LE as `firefly-hub` at +9 dBm, changeable and kept (#151), for the phone app (#142): a phone or laptop pairs only inside the 2-minute window opened by ADD on `main_cabinet`, which shows the passkey; up to 6 (#154). Own project: `hub/`. | RV-C CAN `0x86`, BLE (NimBLE), Wi-Fi (its own network), ESP-NOW |
 | **valve node** | Waveshare ESP32-S3-ETH-8DI-8RO | Headless, in the bay. Drives the two dump valves and reports their position from reed sensors, so a valve moved with the wall rocker shows too. Relay interlock and an independent 2 s cut-off. Own project: `valves/`. | ESP-NOW |
+| **phone app** | Any Android 8+ phone (built on a Galaxy Z Fold) | The Firefly app, `android/`: lights, tanks with the valves' positions (view only), climate, power. Pairs with the services hub only inside the window `main_cabinet` opens, then proves its own secret on every connection. | Bluetooth LE to the hub |
 
 **Retired:** `hvac_panel` (a 4.3B that held the thermostat link) and the basement Bluetooth
 proxy (a classic ESP32). The gateway does both jobs; their code is in tag `v2.00`. ⚠️ Keep them

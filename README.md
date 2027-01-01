@@ -80,7 +80,7 @@ wiring: **[docs/DRAINMASTER-VALVES.md](docs/DRAINMASTER-VALVES.md)**
 | Floor-plan lights and home dashboard on `main_cabinet` | Confirmed on the coach, 2026-12-18 |
 | New v2 screens on all three panels | ✅ Confirmed on the coach 2026-12-19 ([#126](https://github.com/gauthig/firefly-touch/issues/126)) |
 | Dump valves through the gateway, from both wired panels | ✅ Confirmed on the coach 2026-12-20 ([#124](https://github.com/gauthig/firefly-touch/issues/124)). A failure to open seen once on 2026-12-13 was never explained ([#123](https://github.com/gauthig/firefly-touch/issues/123)) |
-| Phone app over Bluetooth ([#142](https://github.com/gauthig/firefly-touch/issues/142)) | 🚧 Hub on the bus and Bluetooth range confirmed 2027-01-01; the app is not built yet |
+| Phone app over Bluetooth ([#142](https://github.com/gauthig/firefly-touch/issues/142)) | ✅ Android app v1 ([android/](android/README.md)) on a Galaxy Z Fold, confirmed 2027-01-01: paired from `main_cabinet`, lights, tanks, climate and power. Dump valves are shown, not controlled, from the phone (owner's choice). Updates over Bluetooth are still to come |
 | Updates without a cable, through the services hub | ✅ Gateway, all three panels and the hub itself, confirmed 2027-01-01, including rollback of a bad image. Valve node still by USB ([#140](https://github.com/gauthig/firefly-touch/issues/140)) |
 
 All open work is in the [issue list](https://github.com/gauthig/firefly-touch/issues).

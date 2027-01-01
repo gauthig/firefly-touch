@@ -5,6 +5,17 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Added (#155: phone app stage 3)
+
+- **The Firefly app for Android** (`android/`, version 1.0). Pair once from `main_cabinet` (ADD, then
+  PAIR in the app, then the code), then lights (tap, hold to dim, ALL ON / ALL OFF), tanks with the
+  dump valves' positions, climate (three zones, pending change in amber) and power (bank, packs,
+  shore, solar). A phone layout with tabs, and a two-pane layout for an unfolded Fold or a tablet.
+  "--" for anything not heard, NO CONNECTION after a loss, reconnects by itself and lets go of the
+  hub 60 s after it goes to the background. A demo coach, marked with an amber strip, for trying it
+  without the hub. Dump valves cannot be opened or closed from the phone.
+- Reviewed by both specialist agents before the first install; every agreed fix is in.
+
 ### Added (#154: phone app stage 2)
 
 - **Pair phones and laptops with the services hub** (hub v2.17, `main_cabinet` v2.13). The update

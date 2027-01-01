@@ -230,7 +230,19 @@ through the gateway as signed ESP-NOW frames.
   session handshake (app secret, challenge and answer), the status and command messages, and the light
   catalog (checked against `coach_lights.c` by its host test). Used by `hub/main/hub_ble.c`, which pairs
   only inside the window `main_cabinet` opens (LE Secure Connections, passkey shown on `main_cabinet`,
-  at most 6 bonds). `tools/phone_test.py` (bleak) is the laptop stand-in for the app.
+  at most 6 bonds). `tools/phone_test.py` (bleak) is the laptop stand-in for the app. The hub streams
+  nothing to a signed-in app until it sends **SYNC** (`0x26`): Windows and Android keep a link and its
+  subscription across app runs, so a subscribe is no "ready" signal. Status is paced (2 per 20 ms tick,
+  never below 6 free NimBLE buffers, 24 buffers) so the phone's own writes always find one.
+- `android/` — the Firefly app (#155), Kotlin + Jetpack Compose, API 26+, sideloaded. `logic/` and
+  `proto/` are plain Kotlin and unit-tested (`gradlew testDebugUnitTest`, CI job *Android app*):
+  `PhoneLink.kt` and `FireflyDgn.kt` are ports checked against the C headers and host-test vectors,
+  `ClimateLogic.kt` / `ValveTap.kt` / `TankWarn.kt` port the panels' rules, `CoachControl.kt` holds the
+  gestures, pending taps and the valve latch. `ble/BleHub.kt` is the only Android-Bluetooth code.
+  ⚠️ On Android 17 a `RECEIVER_NOT_EXPORTED` receiver never hears `ACTION_BOND_STATE_CHANGED`; the bond
+  wait uses an exported receiver **and** polls `bondState`. ⚠️ **Dump valves are view-only on the phone**
+  (owner, 2027-01-01): no valve command path exists in the app or the hub. Build with the JDK at
+  `C:\Program Files\Android\openjdk\jdk-21.0.8` (`JAVA_HOME`).
 - `components/fw_receiver` — the device side (#140 step 3): takes an offer from the hub, writes the
   pieces to the spare slot on its own task, checks the SHA-256, switches slots and restarts. The new
   image keeps itself (`fw_receiver_watch()`) after 30 s once it has verified a signed frame from another node and passed
@@ -934,7 +946,7 @@ matrix from it, so a new panel gets build coverage automatically.
 node, the services hub (`hub/`), so the busy gateway is not involved. The laptop joins the
 hub's own WPA2 network (`fireflyupdate`), which is **off by default**. It turns on in four
 ways (2026-12-27): for 30 min after the hub powers up, `net on` over its USB cable, holding
-the UPDATES chip beside the version on `main_cabinet`'s home screen (built 2027-01-01), and later the Android app (#142). The cased board's buttons
+the UPDATES chip beside the version on `main_cabinet`'s home screen (built 2027-01-01), and later the Android app (#142, stage 4). The cased board's buttons
 cannot be reached. It goes off 15 min after the last upload or 60 min after it was turned on. Every image carries a manifest signed with the
 network key, and each device checks it and the image's SHA-256 before switching; a new
 image that does not confirm itself is rolled back. The coach's own Wi-Fi is never joined,

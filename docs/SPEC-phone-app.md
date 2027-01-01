@@ -1,6 +1,9 @@
 # Spec: Android phone app over Bluetooth, through the services hub
 
 Issue #142 (epic). Status: **approved by the owner 2027-01-01**; questions in §13 answered.
+**Built:** stages 0–3 (#151, #152, #154, #155), confirmed on the coach 2027-01-01. **Changed
+while building:** the hub streams only after the app's SYNC (§5.3); **dump valves are view-only on
+the phone** for now (owner, 2027-01-01), so §5.4's command path is not built. Stages 4–5 remain.
 
 ## 1. Goals
 
@@ -240,7 +243,7 @@ Each stage is its own issue, branch and PR; the coach works after every one.
 | **0** | Range test: a hub build that only advertises, and a BLE scanner app on your phone walked round the coach | the stool room reaches the bedroom, the cab and outside |
 | **1** | Hub on CAN at `0x86`, listening only; then transmitting a test command | no address clash, G6 traffic unchanged, the hub's tables match `mid_coach` |
 | **2** | `phone_link` + hub Bluetooth service: pairing window, passkey on `main_cabinet`, app secret, lights and readings. Tested with a generic BLE app (nRF Connect) before any Android code | security and messages, without the app |
-| **3** | Android app v1: lights, tanks, valves, climate, power | the whole loop on your phone |
+| **3** | Android app v1: lights, tanks, valves, climate, power (valves view-only, owner's choice) | the whole loop on your phone |
 | **4** | Updates over Bluetooth beside Wi-Fi; `remote_flash.py --ble` | speed, resume, same trust |
 | **5** | Remove the Wi-Fi access point and `hub_web.c`; docs sweep | one radio protocol for updates |
 
