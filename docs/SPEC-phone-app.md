@@ -8,7 +8,7 @@ Issue #142 (epic). Status: **approved by the owner 2027-01-01**; questions in §
    climate, battery / shore / solar.
 2. The phone talks **Bluetooth Low Energy** to the **services hub**, so it stays on its own
    Wi-Fi and internet.
-3. **Only phones you approve can connect**, and the app asks for a PIN each time it opens.
+3. **Only phones you approve can connect**, and only the Firefly app on them. No PIN to type (owner, 2027-01-01).
 4. **Firmware updates move to Bluetooth as well**, so the laptop keeps its internet during an
    update. The `fireflyupdate` Wi-Fi network is removed once Bluetooth updates are proven.
 5. Nothing coach-specific is compiled into the app: the hub tells it what lights exist. That keeps
@@ -30,7 +30,7 @@ Issue #142 (epic). Status: **approved by the owner 2027-01-01**; questions in §
 | D1 | Bluetooth LE between phone and coach, not Wi-Fi |
 | D2 | The services hub is the Bluetooth end, and it joins the RV-C bus at `0x86` (index 6, already in `panels/REGISTRY.md`). One CAN cable in the stool room |
 | D3 | A phone can pair only while a window is open on `main_cabinet` (**ADD PHONE**), not "first to connect" |
-| D4 | The app asks for a PIN every time it opens |
+| D4 | ~~The app asks for a PIN every time it opens~~ **Dropped 2027-01-01**: pairing already limits the hub to approved phones. An app secret, never typed, keeps other apps on a paired phone out; a fingerprint/face check on opening is an optional app setting, off by default (§5.1) |
 | D5 | The app has everything the panels have, **including opening the dump valves** |
 | D6 | Updates go over Bluetooth, alongside Wi-Fi first; Wi-Fi is removed after 2-3 good updates |
 | D7 | NimBLE on the hub (§6.1) |
@@ -41,7 +41,7 @@ Issue #142 (epic). Status: **approved by the owner 2027-01-01**; questions in §
 
 ```mermaid
 graph LR
-    PHONE["Android app"] <-.->|"BLE, bonded + PIN"| HUB
+    PHONE["Android app"] <-.->|"BLE, bonded + app secret"| HUB
     LAP["Laptop<br/>remote_flash.py"] <-.->|"BLE, bonded<br/>signed images"| HUB
     HUB["<b>services hub</b> · 0x86<br/>CAN + BLE + ESP-NOW"] ===|"RV-C: lights, tanks,<br/>0FFC0-0FFCF, 0FFCA, 0FFCE"| BUS["RV-C bus<br/>(G6, gateway, panels)"]
     HUB <-.->|"ESP-NOW signed:<br/>update pieces, window state,<br/>pairing passkey"| MAIN["main_cabinet"]
@@ -75,19 +75,24 @@ Three layers, each with one job:
    with no dialog.
 2. **Pairing only inside the ADD PHONE window.** Outside it the hub refuses new pairings
    outright; only bonded devices can connect. The window is 2 minutes and pairs one device.
-3. **The app PIN** (4-8 digits, chosen in the app right after pairing, one per phone). Each time
-   the app opens, the hub sends a random challenge and the app answers with
-   `HMAC-SHA256(SHA-256(PIN ‖ phone id), challenge)`, so the PIN never crosses the radio, even
-   encrypted. Commands are refused until the answer is right. 5 wrong answers lock that phone out
-   for 5 minutes, doubling each time after that.
+3. **The app secret, never typed** (replaces the PIN, owner 2027-01-01). On Android a pairing
+   belongs to the whole phone, so any app with Bluetooth permission could use it. In the first
+   10 minutes after pairing, the Firefly app sends the hub a random 32-byte secret, kept in the
+   Android Keystore. On every connect the hub sends a random challenge and the app answers with
+   `HMAC-SHA256(secret, challenge)`; commands are refused until the answer is right. A bond with
+   no secret after 10 minutes is useless until paired again. No lockout is needed: the secret is
+   256 random bits, and a wrong answer ends the connection.
+4. **Optional, on the phone only:** a Settings switch (off by default) that asks for the phone's
+   fingerprint, face or screen lock when the app opens, for a phone left unlocked in someone's
+   hand. The hub is not involved.
 
 Roles, stored with each bond:
-- **phone**: control and status, needs the PIN.
-- **laptop**: updates only, **no PIN**. Every image is already signed with the network key,
+- **phone**: control and status, needs the app secret.
+- **laptop**: updates only, **no secret**. Every image is already signed with the network key,
   which is the real check, so `remote_flash.py` can run unattended.
 
 Up to **6 bonds** (for example 4 phones, 2 laptops). **FORGET PHONES** on `main_cabinet` erases
-every bond and PIN; each device has to pair again.
+every bond and secret; each device has to pair again.
 
 What this does not protect against: someone with the hub in their hands can read its flash
 (flash encryption is off on every device today; SECURITY.md already says so). A phone that is
@@ -99,7 +104,7 @@ One custom 128-bit service. Four characteristics, all needing an encrypted, bond
 
 | Characteristic | Properties | Carries |
 |---|---|---|
-| `session` | write, indicate | PIN challenge and answer, lockout state |
+| `session` | write, indicate | setting the app secret, the challenge and answer |
 | `command` | write (with response) | commands from the app (§5.3) |
 | `status` | notify | state stream from the hub (§5.3) |
 | `update` | write without response, indicate | image upload: offer, pieces, result (§7) |
@@ -127,7 +132,7 @@ From the hub (`status`):
 | `LINK` | G6 heard, gateway heard, hub version, update window state |
 | `VALVE_ARMED` | valve, token, valid-from / valid-until (§5.4) |
 
-On connect, after the PIN, the hub sends `CATALOG` and then a snapshot of everything it holds,
+On connect, after the app's answer, the hub sends `CATALOG` and then a snapshot of everything it holds,
 then changes as they happen (at most 20 messages a second; the bus pace is well below that).
 
 From the app (`command`):
@@ -170,8 +175,8 @@ solar and thermostat links). The hub shares none of that code, so the two don't 
 | Where | What |
 |---|---|
 | `hub/main/hub_can.c` | CAN tasks at `0x86`, built from `gateway/main/gw_can.c`: quiet start, `can_recovery`, light and tank tables, our DGN block |
-| `hub/main/hub_ble.c` | GATT service, bonding, pairing window, PIN check, roles |
-| `components/phone_link/` | **pure C, host-tested**: message encode/decode, PIN challenge and lockout rule, valve arm-token rule, upload offsets. Emits the test-vector file the Kotlin tests read |
+| `hub/main/hub_ble.c` | GATT service, bonding, pairing window, app-secret check, roles |
+| `components/phone_link/` | **pure C, host-tested**: message encode/decode, the app-secret challenge rule, valve arm-token rule, upload offsets. Emits the test-vector file the Kotlin tests read |
 | `hub/main/hub_send.c` | unchanged: relays an image from the hub's spare slot, whichever way it arrived |
 | `hub/main/hub_web.c` | removed in stage 5, with the Wi-Fi access point |
 | `main/ui/ui_update_net.c` | the UPDATES card gains **ADD PHONE** (shows the passkey while pairing) and **FORGET PHONES** (hold 2 s) |
@@ -218,8 +223,8 @@ stage and recorded in `docs/SYSTEM.md`. No figure is assumed here.
 - **Screens**, following the 4.3" panels' tabs and colours: Lights (inside / outside, tap and hold
   to dim, ALL LIGHTS), Tanks with the valve buttons, Climate (three zones, same tap rules as
   `climate_logic.c`, pending value in amber), Power (bank, packs, shore, solar), and a small
-  Settings page (hub and gateway versions, link state, Bluetooth power Normal +9 / Strong +20 dBm, forget this
-  coach).
+  Settings page (hub and gateway versions, link state, Bluetooth power Normal +9 / Strong +20 dBm,
+  ask for fingerprint on opening (off by default), forget this coach).
 - **Missing data** reads "--", never a remembered value, and a lost link says NO CONNECTION, as
   on the panels (#133).
 - **Build:** Gradle, with a CI job for unit tests and a debug APK (new lane; the heavy lane
@@ -233,7 +238,7 @@ Each stage is its own issue, branch and PR; the coach works after every one.
 |---|---|---|
 | **0** | Range test: a hub build that only advertises, and a BLE scanner app on your phone walked round the coach | the stool room reaches the bedroom, the cab and outside |
 | **1** | Hub on CAN at `0x86`, listening only; then transmitting a test command | no address clash, G6 traffic unchanged, the hub's tables match `mid_coach` |
-| **2** | `phone_link` + hub Bluetooth service: pairing window, passkey on `main_cabinet`, PIN, lights and readings. Tested with a generic BLE app (nRF Connect) before any Android code | security and messages, without the app |
+| **2** | `phone_link` + hub Bluetooth service: pairing window, passkey on `main_cabinet`, app secret, lights and readings. Tested with a generic BLE app (nRF Connect) before any Android code | security and messages, without the app |
 | **3** | Android app v1: lights, tanks, valves, climate, power | the whole loop on your phone |
 | **4** | Updates over Bluetooth beside Wi-Fi; `remote_flash.py --ble` | speed, resume, same trust |
 | **5** | Remove the Wi-Fi access point and `hub_web.c`; docs sweep | one radio protocol for updates |
@@ -262,8 +267,9 @@ epic.**
 
 ### Host tests (CI, `-Wall -Wextra -Werror`)
 - `phone_link`: every message round-trips; short, long and unknown messages are refused.
-- PIN: the right answer passes; a wrong one counts; the 5th locks for 5 min, then 10, 20; a
-  correct answer after the lockout resets the count; a replayed answer to an old challenge fails.
+- App secret: the right answer passes; a wrong one fails; a replayed answer to an old challenge
+  fails; setting a secret is refused more than 10 minutes after pairing or when one is already set;
+  commands before a right answer are refused.
 - Valve token: confirm at 0.39 s and at 5.01 s fails, at 0.4-5 s passes, a second use fails, a
   token for the other valve fails, OPEN while not sensed closed is refused, CLOSE always passes.
 - Upload: offsets out of order, a gap, a repeat, and resume after a drop.
@@ -286,12 +292,12 @@ epic.**
 - Not bonded, window closed: connecting and pairing are refused.
 - ADD PHONE on `main_cabinet`: the passkey shows; a wrong passkey fails; the right one bonds;
   the window closes after one device or 2 minutes.
-- After bonding: reconnect with no dialog; commands refused before the PIN; wrong PIN lockout
-  as above.
+- After bonding: reconnect with no dialog; commands refused before the right answer; a wrong
+  answer ends the connection.
 - A light command switches the light; status arrives when a wall switch is used.
 - FORGET PHONES: the phone can no longer connect and must pair again.
 - Bluetooth power: switch Normal (+9) and Strong (+20) from the phone; the signal seen by nRF Connect
-  changes by about 11 dB at once, the level survives a hub restart, and a phone without the PIN cannot change it.
+  changes by about 11 dB at once, the level survives a hub restart, and a connection without the right answer cannot change it.
 - With the phone connected and streaming: an update relay to `mid_coach` runs at its normal
   speed, and the gateway's ESP-NOW counters show no new failures.
 - Hub RAM figures recorded.
@@ -306,8 +312,8 @@ epic.**
   (amber, then white) and the thermostat's own display agrees.
 - Valves: OPEN needs two taps in the window; CLOSE one; a valve moved with the wall rocker shows
   on the phone.
-- Walk out of range and back: NO CONNECTION, then reconnect without a dialog, with the PIN asked
-  again only if the app was closed.
+- Walk out of range and back: NO CONNECTION, then reconnect without a dialog.
+- Fingerprint setting on: the app asks when opened; off: it opens straight to the controls.
 - Gateway unplugged: lights and tanks still work; battery, shore, solar and climate read "--".
 
 ### Stage 4 (updates over Bluetooth)

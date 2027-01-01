@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>main_cabinet: services hub card with phones (#142 stage 2) — mockup</title>
+<style>
+  body { background:#111; color:#EDE4D3; font-family: "Montserrat", "Segoe UI", sans-serif; margin:24px; }
+  h1 { font-size:18px; font-weight:600; color:#9aa4b2; }
+  .row { display:flex; gap:28px; flex-wrap:wrap; }
+  .state { display:flex; flex-direction:column; gap:8px; }
+  .state p { margin:0; font-size:13px; color:#9aa4b2; max-width:600px; }
+  /* the 600 x 460 card, same size and colours as today's UPDATES card */
+  .card { width:600px; height:460px; background:#151D33; border-radius:22px; box-sizing:border-box;
+          padding:26px 30px; position:relative; }
+  .title { font-size:28px; color:#38BDF8; letter-spacing:.5px; }
+  .x { position:absolute; right:30px; top:20px; width:56px; height:56px; border-radius:12px;
+       background:#1F2A47; display:flex; align-items:center; justify-content:center; font-size:26px; color:#fff; }
+  .panel { background:#1F2A47; border-radius:14px; padding:14px 20px; margin-top:16px; display:flex;
+           align-items:center; justify-content:space-between; height:96px; box-sizing:border-box; }
+  .lbl { font-size:15px; color:#B9C2D3; letter-spacing:.5px; }
+  .val { font-size:28px; color:#B9C2D3; margin-top:4px; }
+  .val.on { color:#38BDF8; }
+  .btn { border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:18px;
+         letter-spacing:.5px; height:60px; padding:0 18px; box-sizing:border-box; }
+  .blue { background:#38BDF8; color:#0D1B3A; }
+  .dark { background:#2B3760; color:#EDE4D3; }
+  .red  { background:#5B2333; color:#F3B3BE; }
+  .note { font-size:14px; color:#B9C2D3; margin-top:16px; line-height:1.35; }
+  .btns { display:flex; gap:12px; }
+  .pass { font-size:58px; letter-spacing:10px; color:#FACC15; font-variant-numeric: tabular-nums; }
+  .big { height:212px; flex-direction:column; align-items:flex-start; justify-content:center; gap:6px; }
+</style>
+</head>
+<body>
+<h1>main_cabinet · services hub card (opened by holding the UPDATES chip 2 s) · proposal for #142 stage 2</h1>
+<div class="row">
+
+  <div class="state">
+    <div class="card">
+      <div class="title">SERVICES HUB</div><div class="x">✕</div>
+      <div class="panel">
+        <div><div class="lbl">UPDATE NETWORK</div><div class="val">OFF</div></div>
+        <div class="btn blue" style="width:230px">HOLD TO TURN ON</div>
+      </div>
+      <div class="panel">
+        <div><div class="lbl">PHONES AND LAPTOPS</div><div class="val">2 paired</div></div>
+        <div class="btns"><div class="btn blue">ADD</div><div class="btn red">HOLD: FORGET ALL</div></div>
+      </div>
+      <div class="note">Update network: join it on the laptop and run remote_flash.py.
+        Off by itself after 60 min, or 15 min after the last upload.<br>
+        ADD lets one phone or laptop pair in the next 2 minutes.</div>
+    </div>
+    <p><b>A. At rest.</b> Today's card, tightened: the network's button moves into its own row.
+      FORGET ALL needs a 2 s hold, like TURN ON needs 1 s.</p>
+  </div>
+
+  <div class="state">
+    <div class="card">
+      <div class="title">SERVICES HUB</div><div class="x">✕</div>
+      <div class="panel">
+        <div><div class="lbl">UPDATE NETWORK</div><div class="val">OFF</div></div>
+        <div class="btn blue" style="width:230px">HOLD TO TURN ON</div>
+      </div>
+      <div class="panel big">
+        <div class="lbl">PAIRING · 1:47 LEFT</div>
+        <div class="val">Pick <b>firefly-hub</b> in the phone's Bluetooth list</div>
+        <div class="lbl" style="margin-top:6px">WHEN ASKED, TYPE</div>
+        <div class="pass">482 915</div>
+      </div>
+      <div class="btns" style="margin-top:14px"><div class="btn dark" style="width:540px">CANCEL</div></div>
+    </div>
+    <p><b>B. Pairing.</b> The panel shows "waiting for a phone" until one asks; then the 6-digit
+      code, in amber, large enough to read from arm's length. The card does not close itself
+      while pairing.</p>
+  </div>
+
+  <div class="state">
+    <div class="card">
+      <div class="title">SERVICES HUB</div><div class="x">✕</div>
+      <div class="panel">
+        <div><div class="lbl">UPDATE NETWORK</div><div class="val">OFF</div></div>
+        <div class="btn blue" style="width:230px">HOLD TO TURN ON</div>
+      </div>
+      <div class="panel big">
+        <div class="lbl">PAIRED</div>
+        <div class="val on">3 paired</div>
+        <div class="note" style="margin-top:4px">Now open the Firefly app on the phone within 10 minutes; it finishes by itself.</div>
+      </div>
+      <div class="btns" style="margin-top:14px"><div class="btn dark" style="width:540px">DONE</div></div>
+    </div>
+    <p><b>C. Done</b> (or "PAIRING FAILED: wrong code" / "TIMED OUT", with TRY AGAIN).
+      After FORGET ALL the count reads "0 paired".</p>
+  </div>
+
+</div>
+</body>
+</html>
