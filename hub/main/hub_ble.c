@@ -117,6 +117,8 @@ static const struct ble_gatt_svc_def k_services[] = {
 
 /* ------------------------------------------------------------ connection -- */
 
+static void set_conn_power(uint16_t conn);
+
 static int gap_event(struct ble_gap_event *ev, void *arg)
 {
     (void)arg;
@@ -125,6 +127,7 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
         if (ev->connect.status == 0) {
             s_conn = ev->connect.conn_handle;
             s_connects++;
+            set_conn_power(ev->connect.conn_handle);
             ESP_LOGW(TAG, "phone connected (handle %u)", ev->connect.conn_handle);
         } else {
             ESP_LOGW(TAG, "connection attempt failed (%d)", ev->connect.status);
@@ -179,28 +182,48 @@ static void advertise(void)
     }
 }
 
-/* Sets the level for advertising and every connection slot. Setting only the
- * DEFAULT type would not reach a type already set, so each one is named. */
-static bool apply_power(int8_t dbm)
+/* Sets the level for advertising, for connections still to come (DEFAULT), and
+ * for the phone connected now. On the S3 a connection's own level exists only
+ * while it is open, so the connect event applies it too (set_conn_power). */
+static esp_power_level_t level_of(int8_t dbm, bool *found)
 {
     for (size_t i = 0; i < sizeof(k_levels) / sizeof(k_levels[0]); i++) {
-        if (k_levels[i].dbm != dbm) {
-            continue;
+        if (k_levels[i].dbm == dbm) {
+            *found = true;
+            return k_levels[i].level;
         }
-        bool ok = esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, k_levels[i].level) == ESP_OK;
-        for (int c = ESP_BLE_PWR_TYPE_CONN_HDL0; c <= ESP_BLE_PWR_TYPE_CONN_HDL8; c++) {
-            ok = esp_ble_tx_power_set((esp_ble_power_type_t)c, k_levels[i].level) == ESP_OK && ok;
-        }
-        esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, k_levels[i].level);
-        ok = ok && esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV) == k_levels[i].level;
-        if (ok) {
-            s_dbm = dbm;
-        } else {
-            ESP_LOGE(TAG, "the controller did not take +%d dBm", dbm);
-        }
-        return ok;
     }
-    return false;
+    *found = false;
+    return ESP_PWR_LVL_P9;
+}
+
+static void set_conn_power(uint16_t conn)
+{
+    bool found;
+    const esp_power_level_t lvl = level_of(s_dbm, &found);
+    if (conn != BLE_HS_CONN_HANDLE_NONE &&
+        esp_ble_tx_power_set_enhanced(ESP_BLE_ENHANCED_PWR_TYPE_CONN, conn, lvl) != ESP_OK) {
+        ESP_LOGE(TAG, "connection %u did not take +%d dBm", conn, s_dbm);
+    }
+}
+
+static bool apply_power(int8_t dbm)
+{
+    bool found;
+    const esp_power_level_t lvl = level_of(dbm, &found);
+    if (!found) {
+        return false;
+    }
+    const bool ok = esp_ble_tx_power_set_enhanced(ESP_BLE_ENHANCED_PWR_TYPE_DEFAULT, 0, lvl) == ESP_OK &&
+                    esp_ble_tx_power_set_enhanced(ESP_BLE_ENHANCED_PWR_TYPE_ADV, 0, lvl) == ESP_OK &&
+                    esp_ble_tx_power_get_enhanced(ESP_BLE_ENHANCED_PWR_TYPE_ADV, 0) == lvl;
+    if (!ok) {
+        ESP_LOGE(TAG, "the controller did not take +%d dBm", dbm);
+        return false;
+    }
+    s_dbm = dbm;
+    set_conn_power(s_conn);
+    return true;
 }
 
 static void on_sync(void)
