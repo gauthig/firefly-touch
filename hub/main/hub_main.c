@@ -401,14 +401,14 @@ static void confirm_task(void *arg)
         espnow_link_get_auth_stats(&a);
         const bool ap = CONFIG_FIREFLY_HUB_BOOT_WINDOW_MIN == 0 || s_ap_on;
         const bool heard = a.rx_signed_ok > 0u;
-        if (s_parts_ok && ap && heard) {
+        if (s_parts_ok && ap && heard && hub_ble_up()) {
             esp_ota_mark_app_valid_cancel_rollback();
             ESP_LOGW(TAG, "new image confirmed (%s)", running->label);
             break;
         }
         if (now_ms() >= CONFIRM_LIMIT_MS) {
             ESP_LOGE(TAG, "new image not healthy after %u s (%s%s%s): rolling back",
-                     (unsigned)(CONFIRM_LIMIT_MS / 1000u), s_parts_ok ? "" : "radio/sender/web down ",
+                     (unsigned)(CONFIRM_LIMIT_MS / 1000u), s_parts_ok && hub_ble_up() ? "" : "radio/sender/web/Bluetooth down ",
                      ap ? "" : "update network down ", heard ? "" : "no signed frame heard");
             esp_ota_mark_app_invalid_rollback_and_reboot();   /* does not return */
         }
@@ -435,6 +435,10 @@ void app_main(void)
     }
 
     espnow_link_set_net_rx_cb(net_rx, NULL);
+    /* espnow_link turns radio power saving off; Wi-Fi and Bluetooth together
+     * need it on (coexistence), as on the gateway. */
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    const bool ble = hub_ble_start() == ESP_OK;
     ap_prepare();
     const bool sender = hub_send_start() == ESP_OK;
     const bool web = hub_web_start() == ESP_OK;
@@ -443,7 +447,7 @@ void app_main(void)
     }
     xTaskCreate(tick_task, "hub_tick", 3072, NULL, 5, NULL);
     xTaskCreate(usb_task, "hub_usb", 3072, NULL, 3, NULL);
-    s_parts_ok = link == ESP_OK && sender && web;
+    s_parts_ok = link == ESP_OK && sender && web && ble;
     xTaskCreate(confirm_task, "hub_confirm", 3072, NULL, 3, NULL);
 
     for (;;) {
@@ -456,5 +460,6 @@ void app_main(void)
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), s_ap_on ? "ON" : "off",
                  hub_window_minutes_left(), st.tx_signed, st.tx_failed, st.rx_signed_ok);
+        hub_ble_report();
     }
 }

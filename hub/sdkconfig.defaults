@@ -23,3 +23,16 @@ CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 # The HELLO timer signs a frame on the timer task's stack; update-sized
 # frames need more than the default.
 CONFIG_FREERTOS_TIMER_TASK_STACK_DEPTH=3072
+
+# Bluetooth LE for the phone app (#142): NimBLE, peripheral only (owner's
+# decision 2027-01-01; the gateway keeps Bluedroid for its clients). Its
+# memory comes from PSRAM, like the update buffers.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
+# CONFIG_BT_NIMBLE_ROLE_CENTRAL is not set
+# CONFIG_BT_NIMBLE_ROLE_OBSERVER is not set
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=3
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+CONFIG_BT_NIMBLE_NVS_PERSIST=y

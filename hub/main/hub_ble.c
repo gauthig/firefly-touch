@@ -1,0 +1,228 @@
+/*
+ * hub_ble -- the services hub's Bluetooth LE side (#142, NimBLE).
+ *
+ * Stage 0 (#151): the range test. The hub advertises as "firefly-hub-test" at
+ * +20 dBm, the most the S3 can send, and offers one readable characteristic
+ * (version and uptime), so a scanner app on a phone can both see it and
+ * connect. No pairing yet and nothing can be written: the link gives away the
+ * hub's version and nothing else. While a phone is connected, the hub logs
+ * the signal it hears from the phone every 2 s.
+ *
+ * Later stages (docs/SPEC-phone-app.md): bonding inside the ADD PHONE window,
+ * the PIN, lights and readings, updates.
+ */
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "esp_bt.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+
+#include "host/ble_hs.h"
+#include "host/util/util.h"
+#include "nimble/nimble_port.h"
+#include "nimble/nimble_port_freertos.h"
+#include "services/gap/ble_svc_gap.h"
+#include "services/gatt/ble_svc_gatt.h"
+
+#include "hub.h"
+
+static const char *TAG = "hub_ble";
+
+#define BLE_NAME      "firefly-hub-test"
+#define RSSI_EVERY_MS 2000u
+
+/* a6fda8e7-82bf-4256-a7e8-2ed806b9aa66, and ...aa67 for the characteristic. */
+static const ble_uuid128_t k_svc_uuid = BLE_UUID128_INIT(
+    0x66, 0xaa, 0xb9, 0x06, 0xd8, 0x2e, 0xe8, 0xa7, 0x56, 0x42, 0xbf, 0x82, 0xe7, 0xa8, 0xfd, 0xa6);
+static const ble_uuid128_t k_info_uuid = BLE_UUID128_INIT(
+    0x67, 0xaa, 0xb9, 0x06, 0xd8, 0x2e, 0xe8, 0xa7, 0x56, 0x42, 0xbf, 0x82, 0xe7, 0xa8, 0xfd, 0xa6);
+
+static uint8_t           s_addr_type;
+static volatile uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
+static volatile int8_t   s_last_rssi;
+static volatile uint32_t s_connects;
+static volatile bool     s_up;
+
+static void advertise(void);
+
+/* ------------------------------------------------------------ the service -- */
+
+static int info_access(uint16_t conn, uint16_t attr, struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)conn;
+    (void)attr;
+    (void)arg;
+    if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) {
+        return BLE_ATT_ERR_UNLIKELY;
+    }
+    char buf[64];
+    const int n = snprintf(buf, sizeof(buf), "firefly hub v%u.%02u, up %" PRIu32 " s",
+                           HUB_FW_MAJOR, HUB_FW_MINOR,
+                           (uint32_t)(esp_timer_get_time() / 1000000));
+    return os_mbuf_append(ctxt->om, buf, (uint16_t)n) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+}
+
+static const struct ble_gatt_svc_def k_services[] = {
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &k_svc_uuid.u,
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            { .uuid = &k_info_uuid.u, .access_cb = info_access, .flags = BLE_GATT_CHR_F_READ },
+            { 0 },
+        },
+    },
+    { 0 },
+};
+
+/* ------------------------------------------------------------ connection -- */
+
+static int gap_event(struct ble_gap_event *ev, void *arg)
+{
+    (void)arg;
+    switch (ev->type) {
+    case BLE_GAP_EVENT_CONNECT:
+        if (ev->connect.status == 0) {
+            s_conn = ev->connect.conn_handle;
+            s_connects++;
+            ESP_LOGW(TAG, "phone connected (handle %u)", ev->connect.conn_handle);
+        } else {
+            ESP_LOGW(TAG, "connection attempt failed (%d)", ev->connect.status);
+            advertise();
+        }
+        break;
+    case BLE_GAP_EVENT_DISCONNECT:
+        ESP_LOGW(TAG, "phone disconnected (reason 0x%03x), last signal %d dBm",
+                 ev->disconnect.reason, s_last_rssi);
+        s_conn = BLE_HS_CONN_HANDLE_NONE;
+        advertise();
+        break;
+    case BLE_GAP_EVENT_ADV_COMPLETE:
+        advertise();
+        break;
+    case BLE_GAP_EVENT_MTU:
+        ESP_LOGI(TAG, "MTU %u", ev->mtu.value);
+        break;
+    default:
+        break;
+    }
+    return 0;
+}
+
+static void advertise(void)
+{
+    struct ble_hs_adv_fields f = { 0 };
+    f.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
+    f.name = (const uint8_t *)BLE_NAME;
+    f.name_len = sizeof(BLE_NAME) - 1u;
+    f.name_is_complete = 1;
+    f.tx_pwr_lvl_is_present = 1;
+    f.tx_pwr_lvl = BLE_HS_ADV_TX_PWR_LVL_AUTO;
+    int rc = ble_gap_adv_set_fields(&f);
+    if (rc == 0) {
+        /* The 128-bit UUID does not fit beside the name: it goes in the scan response. */
+        struct ble_hs_adv_fields r = { 0 };
+        r.uuids128 = (ble_uuid128_t *)&k_svc_uuid;
+        r.num_uuids128 = 1;
+        r.uuids128_is_complete = 1;
+        rc = ble_gap_adv_rsp_set_fields(&r);
+    }
+    if (rc == 0) {
+        const struct ble_gap_adv_params p = {
+            .conn_mode = BLE_GAP_CONN_MODE_UND,
+            .disc_mode = BLE_GAP_DISC_MODE_GEN,
+        };
+        rc = ble_gap_adv_start(s_addr_type, NULL, BLE_HS_FOREVER, &p, gap_event, NULL);
+    }
+    if (rc != 0 && rc != BLE_HS_EALREADY) {
+        ESP_LOGE(TAG, "advertising failed (%d)", rc);
+    }
+}
+
+static void on_sync(void)
+{
+    if (ble_hs_util_ensure_addr(0) != 0 || ble_hs_id_infer_auto(0, &s_addr_type) != 0) {
+        ESP_LOGE(TAG, "no Bluetooth address");
+        return;
+    }
+    /* The range test asks what the hub can do at its best (#151). */
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P20);
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P20);
+    const int dbm = esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV) == ESP_PWR_LVL_P20 ? 20 : -1;
+    advertise();
+    s_up = true;
+    ESP_LOGW(TAG, "advertising as \"%s\" at %s dBm", BLE_NAME, dbm == 20 ? "+20" : "(unknown)");
+}
+
+static void on_reset(int reason)
+{
+    ESP_LOGE(TAG, "Bluetooth host reset (%d)", reason);
+}
+
+static void host_task(void *arg)
+{
+    (void)arg;
+    nimble_port_run();   /* returns only on nimble_port_stop() */
+    nimble_port_freertos_deinit();
+}
+
+/* The signal the hub hears from the phone, every 2 s while connected. */
+static void rssi_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(RSSI_EVERY_MS));
+        const uint16_t c = s_conn;
+        int8_t rssi;
+        if (c != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_rssi(c, &rssi) == 0) {
+            s_last_rssi = rssi;
+            ESP_LOGI(TAG, "phone signal %d dBm", rssi);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------- API -- */
+
+esp_err_t hub_ble_start(void)
+{
+    esp_err_t err = nimble_port_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NimBLE init failed (%s)", esp_err_to_name(err));
+        return err;
+    }
+    ble_hs_cfg.sync_cb = on_sync;
+    ble_hs_cfg.reset_cb = on_reset;
+
+    ble_svc_gap_init();
+    ble_svc_gatt_init();
+    int rc = ble_gatts_count_cfg(k_services);
+    if (rc == 0) {
+        rc = ble_gatts_add_svcs(k_services);
+    }
+    if (rc == 0) {
+        rc = ble_svc_gap_device_name_set(BLE_NAME);
+    }
+    if (rc != 0) {
+        ESP_LOGE(TAG, "service setup failed (%d)", rc);
+        return ESP_FAIL;
+    }
+    nimble_port_freertos_init(host_task);
+    xTaskCreate(rssi_task, "hub_rssi", 2560, NULL, 2, NULL);
+    return ESP_OK;
+}
+
+bool hub_ble_up(void)
+{
+    return s_up;
+}
+
+void hub_ble_report(void)
+{
+    ESP_LOGI(TAG, "Bluetooth: %s | connections so far %" PRIu32 "%s",
+             s_up ? "advertising" : "NOT UP", s_connects,
+             s_conn != BLE_HS_CONN_HANDLE_NONE ? " | a phone is connected" : "");
+}
