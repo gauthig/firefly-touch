@@ -24,6 +24,7 @@ dependencies.lock text eol=lf
 *.bin binary
 *.elf binary
 *.zip binary
+*.jar binary
 
 # GitHub language detection: .h here is C, not C++.
 *.h linguist-language=C
