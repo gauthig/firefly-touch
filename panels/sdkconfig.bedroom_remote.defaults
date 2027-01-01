@@ -23,3 +23,10 @@ CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
 CONFIG_LV_MEM_SIZE_KILOBYTES=64
 CONFIG_LV_MEM_POOL_EXPAND_SIZE_KILOBYTES=128
+
+# Wi-Fi receive buffers as tested on the coach (#148). With the buffers in PSRAM,
+# IDF's defaults would be 16 / 16 / 0, which a freshly generated sdkconfig would
+# take: about 10 KB more internal RAM than what has been measured and tested.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
+CONFIG_ESP_WIFI_RX_BA_WIN=6
+CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=4

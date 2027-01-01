@@ -40,5 +40,9 @@ firefly_project_ver(gateway
     "${CMAKE_CURRENT_SOURCE_DIR}/main/gw_publish.h" GW_FW_MAJOR
     "${CMAKE_CURRENT_SOURCE_DIR}/main/gw_publish.h" GW_FW_MINOR)
 
+# This coach's key, passwords and addresses (#148): secrets.local.defaults.
+include(${CMAKE_CURRENT_SOURCE_DIR}/../tools/firefly_secrets.cmake)
+firefly_secrets()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(firefly_gateway)

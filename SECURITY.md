@@ -97,9 +97,10 @@ controller belong with their manufacturers. Only test on equipment you own.
 
 ## If you build this for your own coach
 
-- Generate your own network key and put it only in each device's local `sdkconfig`.
-- Keep the key and every password in a password manager too. GitHub never has them, so a
-  fresh clone starts without them ([docs/FLASHING.md](docs/FLASHING.md#back-up-your-secrets-and-how-to-get-them-back)).
-- Never commit an `sdkconfig`, key, password or device address.
+- Generate your own network key and put it, with your passwords and device addresses, only
+  in `secrets.local.defaults` (README.md → *Your coach's secrets*).
+- **Back up `secrets.local.defaults` and `DEVICES.local.md` to a password manager.** GitHub
+  never has them, so a fresh clone starts without them ([docs/FLASHING.md](docs/FLASHING.md#back-up-your-secrets-and-how-to-get-them-back)).
+- Never commit an `sdkconfig`, a `*.local.defaults` file, a key, a password or a device address.
 - Build from source instead of using the release images.
 - Use a thermostat password you don't use anywhere else.

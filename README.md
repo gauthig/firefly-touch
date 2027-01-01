@@ -79,17 +79,37 @@ All open work is in the [issue list](https://github.com/gauthig/firefly-touch/is
 
 ## Before you build this for your own coach
 
-- **Set your own network key.** The one in this repository is public and protects
-  nothing. See
-  [docs/FLASHING.md](docs/FLASHING.md#the-esp-now-network-key-set-your-own-never-commit-it).
-- **Keep your key and passwords in a password manager.** They are never in GitHub, so
-  deleting your local copy and cloning again leaves you without them;
-  [how to back them up and recover them](docs/FLASHING.md#back-up-your-secrets-and-how-to-get-them-back).
+- **Make your secrets file** (below). The network key in this repository is public and
+  protects nothing.
 - **Read the known weaknesses** in [SECURITY.md](SECURITY.md).
 - **Check the light numbers.** They come from one 2019 Aspire 44W. Yours may differ;
   [docs/instance_map.yaml](docs/instance_map.yaml) says which were confirmed on the bus.
 - **This firmware sends commands on a live vehicle bus.** You are responsible for
   checking it against your coach before connecting it.
+
+## Your coach's secrets
+
+Your network key, passwords and device addresses live in **one file that never goes to
+GitHub**: `secrets.local.defaults`, at the top of the repository. Every device's build
+reads it. To make yours:
+
+1. Copy `secrets.example.defaults` to `secrets.local.defaults`.
+2. Replace each value with your own. The comments say what each one is. Make the network
+   key with `python -c "import secrets; print(secrets.token_hex(32))"`.
+3. Build as usual. A value you change later reaches a device the next time you build and
+   flash it.
+
+Without the file a build stops with a message, rather than put the public test key on a
+device. Build folders and `sdkconfig` files hold nothing you can't get back: delete one
+and the next build restores your values.
+
+> **Back up these two files to your password manager: `secrets.local.defaults` and
+> `DEVICES.local.md`.** GitHub never has them, so a fresh clone, a deleted folder or a
+> lost laptop starts without them. Keep them in a secure note or as attachments, and
+> update the copy whenever you change one.
+
+If they are lost anyway:
+[docs/FLASHING.md → Back up your secrets](docs/FLASHING.md#back-up-your-secrets-and-how-to-get-them-back).
 
 ## Repository layout
 

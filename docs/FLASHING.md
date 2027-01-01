@@ -77,62 +77,68 @@ machine setup* below.
 ## Local machine setup
 
 ⚠️ **Real MAC addresses, ESP-NOW keys and account passwords are never
-committed.** They live in two gitignored places:
+committed.** They live in two gitignored files at the repo root (#148):
 
-1. **`build_<panel>/sdkconfig`, `gateway/sdkconfig` and `valves/sdkconfig`** hold the
-   values the firmware is built with: the network key, device addresses and the
-   thermostat password. Edit them **in place**. Regenerating one resets every
-   secret to its placeholder, and the link breaks with no error on either side.
-2. **`DEVICES.local.md`** at the repo root — the human-readable registry of
-   which physical board is which.
+1. **`secrets.local.defaults`** holds every value the firmware is built with:
+   the network key, the hub's Wi-Fi name and password, the thermostat account
+   password and the Bluetooth addresses. Every project (the panels, `gateway/`,
+   `hub/`, `valves/`) reads it when it is configured, through
+   `tools/firefly_secrets.cmake`:
+   - a new or regenerated `sdkconfig` takes the values from it;
+   - in an existing `sdkconfig`, those settings are overwritten from it, so the
+     file always wins. The build log names what it changed, never a value.
+   - a local build **stops** if the file is missing. CI builds, and a deliberate
+     bench build, pass `-DFIREFLY_ALLOW_TEST_KEY=ON` and get the public test key.
 
-A fresh clone has neither. Recreate `DEVICES.local.md` with a section per
-device holding:
+   Start it from the committed template:
+   `Copy-Item secrets.example.defaults secrets.local.defaults`, then fill it in.
+   Build folders and `sdkconfig` files are disposable now: delete one and the
+   next build puts your values back.
+2. **`DEVICES.local.md`**: the human-readable registry of which physical board
+   is which.
+
+Create `DEVICES.local.md` with a section per device holding:
 
 - **name / on-screen name**, board type, serial port
-- **MAC** — read it off the hardware: `esptool.py --port COMx read_mac`
+- **MAC**: read it off the hardware with `esptool.py --port COMx read_mac`
 - **RV-C source address** (`0x80 + PANEL_INDEX`) and role
-- **radio settings** in that device's `sdkconfig`: channel and network key
-- **secrets** it needs (the gateway: the Micro-Air account password)
 - **version flashed** and the date it was validated
 - **memory footprint** from the boot log (see the checklist below)
-- **feature/menu inventory** — which screens and buttons that unit carries
+- **feature/menu inventory**: which screens and buttons that unit carries
 - BLE peripheral addresses the node talks to
 
-Then set each panel's `sdkconfig` values with
-`idf.py -B build_<panel> "-DPANEL=<panel>" "-DSDKCONFIG=build_<panel>/sdkconfig" menuconfig`.
-
-Peer addresses left at the `AA:BB:CC:DD:EE:FF` placeholder are refused, so that
-link stays down instead of talking to a stranger.
+Other settings you want to change (not secrets) go in the committed
+`sdkconfig.defaults` or `panels/sdkconfig.<panel>.defaults`, or are edited in
+place in that build's `sdkconfig`. Don't use menuconfig for a setting that is in
+`secrets.local.defaults`: the next build puts the file's value back.
 
 ### The ESP-NOW network key: set your own, never commit it
 
 Signed ESP-NOW frames (epic #98, `components/espnow_auth`) are authorised by
-**one network key shared by the coach's wireless devices**: the gateway,
-`bedroom_remote` and the valve node. A node acts on any frame whose signature checks
-out under that key, from any sender. That is what lets a new panel join
-without the others being told about it, and it is also what keeps a
-neighbouring rig running this same code from switching your lights.
+**one network key shared by the coach's radio devices**: the gateway, the hub,
+`bedroom_remote`, `mid_coach` and the valve node. A node acts on any frame whose
+signature checks out under that key, from any sender. That is what lets a new
+panel join without the others being told about it, and it is also what keeps a
+neighbouring rig running this same code from switching your lights. Remote
+updates are signed with it too.
 
 ⚠️ **The committed default (`TEST-ONLY-…`) is public and protects nothing.**
-It exists so a fresh clone builds. A node running on it logs a red
+It exists so a fresh clone and CI can build. A node running on it logs a red
 `PUBLIC TEST key` warning every minute. **Anyone who uses this code must
-generate their own key and set it locally**:
+generate their own key**:
 
 1. Generate 32 random bytes as 64 hex characters, once per coach:
    `python -c "import secrets; print(secrets.token_hex(32))"`
-2. Record it in `DEVICES.local.md`.
-3. Set it **in place** in each device's local sdkconfig
-   (`gateway/sdkconfig`, `build_<panel>/sdkconfig`, `valves/sdkconfig`),
-   either through menuconfig (*ESP-NOW → Network key*) or by editing the line
-   `CONFIG_FIREFLY_ESPNOW_NET_KEY="..."`.
-4. Rebuild and reflash. Every node must carry the **same** key; a node on a
-   different one is silently ignored by the rest (its frames fail the check,
-   and the gateway report's `bad-tag` counter rises).
+2. Put it in `secrets.local.defaults` as
+   `CONFIG_FIREFLY_ESPNOW_NET_KEY="..."`, and save a copy in your password manager.
+3. Rebuild and reflash every radio device. Every node must carry the **same**
+   key; a node on a different one is silently ignored by the rest (its frames
+   fail the check, and the gateway report's `bad-tag` counter rises).
 
 Never put the key in `sdkconfig.defaults`, a `panels/sdkconfig.<panel>.defaults`
-overlay, a doc or a commit message. CI's *No credentials in tracked files*
-job fails on any tracked `NET_KEY` value other than the test default.
+overlay, a doc or a commit message. CI's *No credentials in tracked files* job
+fails on any tracked `NET_KEY` value other than the test default, and on a
+tracked `*.local.defaults` file.
 
 A string that is not exactly 64 hex characters is hashed into a key, so a
 passphrase also works, but a generated key is stronger.
@@ -140,33 +146,32 @@ passphrase also works, but a generated key is stronger.
 ### Back up your secrets, and how to get them back
 
 ⚠️ **GitHub has never had your secrets, by design.** If you delete your local copy and
-clone again, delete a `build_<panel>/` folder (each holds that panel's `sdkconfig`), or
-run anything that clears untracked files (`git clean -x`), the secrets are **gone**. A
-build from that copy silently uses the public TEST key and cannot talk to the coach,
-and every remote update is refused. Nothing warns you at build time.
+clone again, or run anything that clears untracked files (`git clean -x`), they are
+**gone**, and the build stops until `secrets.local.defaults` is back.
 
-**So keep a copy of each secret in a password manager**, outside this folder and this
-laptop:
+> **Back up these two files to your password manager: `secrets.local.defaults` and
+> `DEVICES.local.md`.** Keep them as secure notes or attachments, outside this folder
+> and this laptop, and update the copy whenever you change one.
 
-| Secret | Where it lives locally | Password-manager entry |
+| Secret | In `secrets.local.defaults` as | Used by |
 |---|---|---|
-| ESP-NOW network key | `hub/sdkconfig`, `gateway/sdkconfig`, `valves/sdkconfig`, `build_bedroom_remote/sdkconfig`, `DEVICES.local.md` | "firefly-touch network key" (64 hex characters) |
-| Hub update-network (Wi-Fi) password | `hub/sdkconfig`, `DEVICES.local.md` | "fireflyupdate Wi-Fi" (name `fireflyupdate`) |
-| EasyTouch (Micro-Air) account password | `gateway/sdkconfig` | your Micro-Air account entry |
+| ESP-NOW network key | `CONFIG_FIREFLY_ESPNOW_NET_KEY` | every radio device |
+| Hub update-network name and password | `CONFIG_FIREFLY_HUB_AP_SSID`, `_PASSWORD` | hub |
+| EasyTouch (Micro-Air) account password | `CONFIG_FIREFLY_EASYTOUCH_PASSWORD` | gateway |
+| Battery, Watchdog and solar Bluetooth addresses | `CONFIG_FIREFLY_BATTERY_1_MAC` … `_SOLAR_MAC` | gateway; panels count packs |
 
-Device and Bluetooth addresses are not secret and can always be read again (`read_mac`,
-the gateway's boot log), but a copy of `DEVICES.local.md` as a secure note saves time.
+The addresses are not secret and can be read again (a BLE scanner, the gateway's log),
+but keeping them in the same file saves an afternoon.
 
-**After a fresh clone,** restore before building: put the key and passwords back into
-each `sdkconfig` **in place** (menuconfig or by editing the `CONFIG_...` line), and
-rebuild `DEVICES.local.md`. `tools/remote_flash.py` stops with a message if it finds only
-the TEST key.
+**After a fresh clone,** restore `secrets.local.defaults` and `DEVICES.local.md` from the
+password manager to the repo root, then build. `tools/remote_flash.py` also stops if it
+finds only the TEST key.
 
 **If the network key is lost,** try these in order:
 
 1. **The password manager.**
 2. **OneDrive's history**, if the repo folder is under OneDrive: the deleted files are in
-   the OneDrive recycle bin, and *Version history* on `DEVICES.local.md` has older copies.
+   the OneDrive recycle bin, and *Version history* has older copies.
 3. **Read it back from a device over USB.** The boards don't encrypt their flash
    (SECURITY.md, weakness 3), so the key can be read out of any radio device's firmware.
    Plug in the gateway (or the hub, or `bedroom_remote`), then:
@@ -176,19 +181,19 @@ the TEST key.
    python tools/find_key.py dump.bin
    ```
 
-   It prints the key (about 3 minutes for the read). Put it in the password manager,
-   then **delete `dump.bin`**: it holds every secret that device knows.
+   It prints the key (about 3 minutes for the read). Put it in `secrets.local.defaults`
+   and the password manager, then **delete `dump.bin`**: it holds every secret that
+   device knows.
 4. **Last resort: a new key.** Generate one (above) and USB-flash **every** radio
-   device with it: gateway, hub, `bedroom_remote` and the valve node, which means
-   opening the bay. Until each one has it, the ones on the old key ignore the others.
+   device with it: gateway, hub, `mid_coach`, `bedroom_remote` and the valve node, which
+   means opening the bay. Until each one has it, the ones on the old key ignore the others.
 
-**If the hub's Wi-Fi password is lost:** the password manager or `DEVICES.local.md`
-first. Otherwise set a new one in `hub/sdkconfig` (*Firefly services hub → Update
-network password*, 8–63 characters) and USB-flash the hub. Only the hub needs it,
-and it can't be changed remotely, because you can't join the network without it.
+**If the hub's Wi-Fi password is lost:** the password manager first. Otherwise set a new
+one in `secrets.local.defaults` (8–63 characters) and USB-flash the hub. Only the hub
+needs it, and it can't be changed remotely, because you can't join the network without it.
 
 **If the EasyTouch password is lost:** reset it in the Micro-Air app, then set it in
-`gateway/sdkconfig` and reflash the gateway.
+`secrets.local.defaults` and reflash the gateway.
 
 ## Every time a device is connected — checklist
 
@@ -338,19 +343,20 @@ six Bluetooth links, publishes their readings on the bus at address `0x85`, and 
 idf.py -C gateway -B gateway/build -p COM4 flash monitor
 ```
 
-⚠️ **Never regenerate `gateway/sdkconfig`.** It holds every secret below. On a fresh clone, run
-`idf.py -C gateway -B gateway/build menuconfig` and set:
+Its secrets come from `secrets.local.defaults` (*Local machine setup* above). The settings
+that matter, and where each is set:
 
 | Setting | Value |
 |---|---|
-| `FIREFLY_ESPNOW_NET_KEY` | the coach's network key, same as on `bedroom_remote` |
+| `FIREFLY_ESPNOW_NET_KEY` | secrets file: the coach's network key, the same on every radio device |
 | `FIREFLY_ESPNOW_CHANNEL` | the same on every wireless device (default 1) |
-| `FIREFLY_BATTERY_1_MAC` … `_3_MAC` | each battery's Bluetooth address. A slot left at zeros is skipped and not counted in "N of M" |
+| `FIREFLY_BATTERY_1_MAC` … `_3_MAC` | secrets file: each battery's Bluetooth address. A slot left at zeros is skipped and not counted in "N of M" |
 | `FIREFLY_BATTERY_POLL_INTERVAL_MS` | 30000. At least 20000: these batteries misbehave when asked more often |
-| `FIREFLY_WD_MAC` | the shore-power monitor's address. Set it: a neighbour's monitor has a matching name and can be the stronger signal |
+| `FIREFLY_WD_MAC` | secrets file: the shore-power monitor's address. Set it: a neighbour's monitor has a matching name and can be the stronger signal |
 | `FIREFLY_SOLAR_NAME` | the solar module's **exact** name. Left empty, it can connect to a neighbour's and show their solar |
 | `FIREFLY_SOLAR_DEVICE_ID` | 255 for a stand-alone controller. A wrong value gives silence, not an error; the log says which id answered |
-| `FIREFLY_EASYTOUCH_PASSWORD` | the Micro-Air account password |
+| `FIREFLY_EASYTOUCH_PASSWORD` | secrets file: the Micro-Air account password |
+| `FIREFLY_SOLAR_MAC` | secrets file: the solar module's address |
 
 Find Bluetooth addresses with a phone scanner such as nRF Connect.
 
@@ -399,7 +405,7 @@ idf.py -C valves -B valves/build -p COM5 flash monitor
   one of them at a time, and the ESP-NOW link between them keeps working.
 - `FIREFLY_ESPNOW_CHANNEL` **must** match the gateway's (default 1).
 - It speaks **signed messages only** and takes commands from the gateway. It needs the coach's
-  network key in `valves/sdkconfig` (`FIREFLY_ESPNOW_NET_KEY`). Never regenerate that file.
+  network key, which its build takes from `secrets.local.defaults`.
 - The gateway's log says `first report from a valve node` when the link works.
 - Sense settings (`valves/sdkconfig`, in place): `FIREFLY_VALVE_SENSE_ENABLED=y`,
   `FIREFLY_VALVE_DI_ACTIVE_LOW=y` (the board's DI reads 0 when a valve is fully
