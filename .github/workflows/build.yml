@@ -370,6 +370,8 @@ jobs:
         run: |
           gcc -Wall -Wextra -Werror -I../ui ../ui/update_net.c test_update_net.c -o test_update_net
           ./test_update_net
+          gcc -Wall -Wextra -Werror -I../ui ../ui/phone_pair.c test_phone_pair.c -o test_phone_pair
+          ./test_phone_pair
 
       - name: Compile and run coach light count tests
         working-directory: main/host_test

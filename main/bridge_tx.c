@@ -24,6 +24,19 @@ bool bridge_enqueue_update_net(bool on)
     return false;   /* no radio on this build */
 #endif
 }
+
+bool bridge_enqueue_pair(uint8_t action, uint16_t req)
+{
+#if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
+    const fw_pair_cmd_t c = { .role = PANEL_FW_ROLE, .action = action, .req = req };
+    uint8_t buf[FW_PAIR_CMD_LEN];
+    return espnow_link_send_fw(ESPNOW_FW_FRAME_PAIR_CMD, buf, fw_wire_pair_cmd(&c, buf));
+#else
+    (void)action;
+    (void)req;
+    return false;
+#endif
+}
 #endif
 
 #if PANEL_HAS_THERMOSTAT

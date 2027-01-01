@@ -5,6 +5,16 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Added (#154: phone app stage 2, in development)
+
+- **Pair phones and laptops with the services hub** (hub v2.14, `main_cabinet` v2.12). The update
+  card becomes SERVICES HUB: ADD opens a 2-minute pairing window and shows the 6-digit code to type
+  on the phone; HOLD: FORGET ALL removes every paired device. Up to 6. A paired phone proves itself
+  with the app's own secret on every connection, then gets the coach's lights, tanks and readings
+  and can switch lights, set the thermostat and change the Bluetooth power.
+- **`tools/phone_test.py`**: a laptop stand-in for the app, for testing the hub before the app
+  exists.
+
 ### Added (#151, #152: phone app stages 0 and 1)
 
 - **Services hub on the RV-C bus** at source address `0x86` (hub v2.12): it reads lights, tanks and

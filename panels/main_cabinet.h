@@ -36,7 +36,7 @@
  * Bump this ONLY for a fix that touches just this panel, and update
  * docs/FLASHING.md's status table in the same commit. Panels are
  * expected to sit on different minors — that is the design, not drift. */
-#define PANEL_VERSION_MINOR 11  /* 1.03: live dump-valve buttons on CAN (#121)
+#define PANEL_VERSION_MINOR 12  /* 1.03: live dump-valve buttons on CAN (#121)
                                  * 2.04: inside-only all lights, NO CONNECTION, CAN recovery (#132-#134)
                                  * 2.05: a silent valve controller reads offline at once (#124)
                                  * 2.06: retired code removed (#124); light screens
@@ -45,7 +45,8 @@
                                  * 2.08: takes remote updates through the services hub; LVGL and radio
                                  *       memory to PSRAM (#140 step 5)
                                  * 2.09: first wireless update; 2.10 was a rollback test image
-                                 * 2.11: UPDATE NETWORK -- hold the version number (#140 step 5) */
+                                 * 2.11: UPDATE NETWORK -- hold the version number (#140 step 5)
+                                 * 2.12: SERVICES HUB card -- pair phones and laptops (#154) */
 
 #define PANEL_FW_ROLE FW_ROLE_MAIN_CABINET   /* remote updates through the services hub (#140) */
 #define PANEL_HAS_UPDATE_NET 1   /* hold the version number: the hub's update network (#140 step 5) */

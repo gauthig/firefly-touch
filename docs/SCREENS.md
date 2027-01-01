@@ -117,7 +117,7 @@ coach's own LIGHT MASTER wall switch still works as before.
 
 ![Main cabinet home](images/main-cabinet-home.png)
 
-### Updates
+### Services hub (updates and phones)
 
 The grey **UPDATES OFF** chip beside the version is where the services hub's update network
 is turned on: hold it (or the version) for 2 seconds and this card opens, then hold **HOLD TO
@@ -126,6 +126,12 @@ left replaces the version on every screen; tap it for the card and **TURN OFF**.
 has not been heard for a minute the chip reads **UPDATES --** and the button is greyed.
 
 ![Main cabinet updates card](images/main-cabinet-updates.png)
+
+The same card pairs phones and laptops with the services hub for the Firefly app. **ADD** opens a
+2-minute window; once the phone picks `firefly-hub` in its Bluetooth list, the card shows the
+6-digit code to type there, then how many are paired. **HOLD: FORGET ALL** (2 s) removes them all.
+
+![Main cabinet pairing a phone](images/main-cabinet-pairing.png)
 
 ### Lights, inside
 
@@ -189,5 +195,8 @@ These environment variables pick the made-up readings:
 | `SIM_VALVE_SILENT=1` | no report from the valve node |
 | `SIM_HVAC_SILENT=1` | the thermostat never confirms a change |
 | `SIM_HUB` | `on` update network on, `none` no services hub (default: heard, off) |
+| `SIM_PAIRED` | how many phones are paired at start (default 2) |
+| `SIM_PAIR_RESULT` | `failed`, `timeout` or `full`: how ADD ends (default: paired after 11 s) |
+| `SIM_PAIR_HOLD=1` | keep the pairing code on screen |
 
 The images here use 150, 115 and 45, then get converted from BMP to PNG.

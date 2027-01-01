@@ -44,6 +44,8 @@
 #include "ui_plan.h"
 #include "ui_update_net.h"
 #endif
+
+static uint32_t s_seed;   /* ui_set_seed(): pairing request ids differ between boots */
 #include "ui_theme.h"
 
 #include "jbd_bms_protocol.h"
@@ -1136,7 +1138,7 @@ static void build_screen(void)
 
 #if PANEL_HAS_UPDATE_NET
     /* Before the idle-dim overlay, which must stay above the card. */
-    ui_update_net_build(bar, s_version_label);
+    ui_update_net_build(bar, s_version_label, s_seed);
 #endif
 
     /* --- idle-dim overlay (top layer, above everything) --- */
@@ -1231,6 +1233,31 @@ void ui_on_shore_power(const ui_shore_power_t *sp)
     note_news();
     s_shore_last_ms = lv_tick_get();
     lvgl_port_unlock();
+}
+
+void ui_set_seed(uint32_t seed)
+{
+    s_seed = seed;
+}
+
+void ui_on_pair_state(uint8_t state, uint8_t secs, uint8_t count, uint8_t max, uint16_t req,
+                      uint32_t code)
+{
+#if PANEL_HAS_UPDATE_NET
+    if (!s_ui_ready) {
+        return;
+    }
+    lvgl_port_lock(0);
+    ui_update_net_pair_note(state, secs, count, max, req, code);
+    lvgl_port_unlock();
+#else
+    (void)state;
+    (void)secs;
+    (void)count;
+    (void)max;
+    (void)req;
+    (void)code;
+#endif
 }
 
 void ui_on_update_net_state(bool on, bool busy, uint16_t minutes)

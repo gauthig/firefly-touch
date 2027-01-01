@@ -223,8 +223,14 @@ through the gateway as signed ESP-NOW frames.
   device's accept check, the in-order piece transfer over a lossy radio, the frame layouts, and the
   hub's update-network window. `tools/remote_flash.py` signs the same manifest; a host test pins the
   two together byte for byte. Update frames are ESP-NOW types 10–13, plus 14/15 for `main_cabinet` turning the hub's network on or off
-  and the hub reporting it (`main/ui/update_net.c`, pure C); all received only where
+  and the hub reporting it (`main/ui/update_net.c`, pure C), and 16/17 for `main_cabinet` opening the hub's
+  Bluetooth pairing window and the hub reporting it with the passkey encrypted (`main/ui/phone_pair.c`, pure C, #154); all received only where
   `CONFIG_FIREFLY_ESPNOW_FW_FRAMES` is on (hub, gateway, `bedroom_remote`, `mid_coach`, `main_cabinet`), so other nodes keep small radio buffers.
+- `components/phone_link` — pure C rules for the phone app's Bluetooth link to the hub (#142, #154): the
+  session handshake (app secret, challenge and answer), the status and command messages, and the light
+  catalog (checked against `coach_lights.c` by its host test). Used by `hub/main/hub_ble.c`, which pairs
+  only inside the window `main_cabinet` opens (LE Secure Connections, passkey shown on `main_cabinet`,
+  at most 6 bonds). `tools/phone_test.py` (bleak) is the laptop stand-in for the app.
 - `components/fw_receiver` — the device side (#140 step 3): takes an offer from the hub, writes the
   pieces to the spare slot on its own task, checks the SHA-256, switches slots and restarts. The new
   image keeps itself (`fw_receiver_watch()`) after 30 s once it has verified a signed frame from another node and passed

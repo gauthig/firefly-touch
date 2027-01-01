@@ -19,6 +19,7 @@
 #include "freertos/task.h"
 
 #include "esp_log.h"
+#include "esp_random.h"
 
 #include "board.h"
 #include "firefly_version.h"
@@ -39,6 +40,7 @@
 #if CONFIG_FIREFLY_ESPNOW_FW_FRAMES
 #include "fw_receiver.h"
 #include "fw_update.h"
+#include "espnow_auth.h"
 #endif
 #if PANEL_HAS_CAN && CONFIG_FIREFLY_ESPNOW_FW_FRAMES
 #include "state_manager.h"
@@ -196,8 +198,25 @@ static void net_state_rx(uint8_t type, const uint8_t *payload, size_t len, void 
 {
     (void)ctx;
     fw_net_state_t s;
+    fw_pair_state_t p;
     if (type == ESPNOW_FW_FRAME_NET_STATE && fw_wire_read_net_state(payload, (uint32_t)len, &s)) {
         ui_on_update_net_state(s.on, s.busy, s.minutes_left);
+    } else if (type == ESPNOW_FW_FRAME_PAIR_STATE && fw_wire_read_pair_state(payload, (uint32_t)len, &p)) {
+        /* The pairing code comes encrypted with the network key (#154). */
+        static uint8_t ckey[FW_CRYPT_KEY_LEN];
+        static bool have_ckey;
+        if (!have_ckey) {
+            uint8_t key[ESPNOW_AUTH_KEY_LEN];
+            bool is_test = true;
+            if (espnow_auth_parse_key(CONFIG_FIREFLY_ESPNOW_NET_KEY, key, &is_test)) {
+                fw_crypt_key(key, ckey);
+                have_ckey = true;
+            }
+            memset(key, 0, sizeof(key));
+        }
+        const uint32_t code = have_ckey && p.state == FW_PAIR_CODE
+                                  ? fw_pair_code_crypt(ckey, p.nonce, p.code_enc) % 1000000u : 0u;
+        ui_on_pair_state(p.state, p.secs_left, p.count, p.max, p.req, code);
     }
 }
 #endif
@@ -247,6 +266,7 @@ void app_main(void)
 
     /* Build the screen before bus/link traffic starts flowing so the first
      * status update lands on live widgets. */
+    ui_set_seed(esp_random());
     ui_init();
 
 #if PANEL_HAS_CAN

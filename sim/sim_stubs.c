@@ -486,6 +486,70 @@ bool bridge_enqueue_update_net(bool on)
     hub_state_timer_cb(NULL);
     return true;
 }
+
+/*
+ * Pretend pairing (#154): ADD opens a 2-minute window; 3 s later a "phone"
+ * asks and the code shows; 8 s after that it is paired. SIM_PAIRED=<n> sets how
+ * many are paired at start (default 2); SIM_PAIR_RESULT=failed|timeout|full
+ * ends the attempt that way instead; SIM_PAIR_HOLD=1 keeps the code on screen.
+ */
+static uint8_t  s_pair_state;
+static uint8_t  s_pair_count = 2;
+static uint16_t s_pair_req;
+static uint32_t s_pair_ms;
+
+static void pair_report(void)
+{
+    const uint32_t d = lv_tick_get() - s_pair_ms;
+    const uint8_t secs = (s_pair_state == 1u || s_pair_state == 2u) && d < 120000u
+                             ? (uint8_t)((120000u - d + 999u) / 1000u) : 0u;
+    ui_on_pair_state(s_pair_state, secs, s_pair_count, 6, s_pair_req,
+                     s_pair_state == 2u ? 482915u : 0u);
+}
+
+static void pair_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    const uint32_t d = lv_tick_get() - s_pair_ms;
+    const char *res = getenv("SIM_PAIR_RESULT");
+    if (s_pair_state == 1u && d >= 3000u) {
+        s_pair_state = 2u;
+    } else if (s_pair_state == 2u && d >= 11000u && getenv("SIM_PAIR_HOLD") == NULL) {
+        if (res != NULL && strcmp(res, "failed") == 0) {
+            s_pair_state = 4u;
+        } else if (res != NULL && strcmp(res, "timeout") == 0) {
+            s_pair_state = 5u;
+        } else {
+            s_pair_state = 3u;
+            s_pair_count++;
+        }
+    }
+    pair_report();
+}
+
+bool bridge_enqueue_pair(uint8_t action, uint16_t req)
+{
+    const char *hub = getenv("SIM_HUB");
+    printf("[hub] pairing action %u req %u\n", action, req);
+    if (hub != NULL && strcmp(hub, "none") == 0) {
+        return true;
+    }
+    if (req != s_pair_req) {
+        s_pair_req = req;
+        s_pair_ms = lv_tick_get();
+        const char *res = getenv("SIM_PAIR_RESULT");
+        if (action == 1u) {
+            s_pair_state = (s_pair_count >= 6u || (res != NULL && strcmp(res, "full") == 0)) ? 6u : 1u;
+        } else if (action == 2u) {
+            s_pair_state = 0u;
+        } else if (action == 3u) {
+            s_pair_state = 0u;
+            s_pair_count = 0u;
+        }
+    }
+    pair_report();
+    return true;
+}
 #endif
 
 /* Called from main_sim to make the screen look alive at startup. */
@@ -532,6 +596,12 @@ void sim_seed_demo_state(void)
             s_hub_on_ms = lv_tick_get() - 2u * 60000u;   /* as if turned on 2 min ago */
             lv_timer_create(hub_state_timer_cb, 5000, NULL);
             hub_state_timer_cb(NULL);
+            const char *paired = getenv("SIM_PAIRED");
+            if (paired != NULL) {
+                s_pair_count = (uint8_t)atoi(paired);
+            }
+            lv_timer_create(pair_timer_cb, 1000, NULL);
+            pair_report();
         }
     }
 #endif

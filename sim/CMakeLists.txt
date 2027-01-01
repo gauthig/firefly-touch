@@ -49,6 +49,7 @@ add_executable(sim
     ${REPO}/main/ui/ui_valve_card.c
     ${REPO}/main/ui/valve_tap.c
     ${REPO}/main/ui/update_net.c
+    ${REPO}/main/ui/phone_pair.c
     ${REPO}/main/ui/ui_update_net.c
     ${REPO}/components/ui_common/ui_theme.c
     ${REPO}/components/ui_common/ui_dimmer_button.c
