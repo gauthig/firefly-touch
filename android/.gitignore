@@ -1,0 +1,10 @@
+# Android build output and machine-specific files
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+.idea/
+*.iml
+captures/
+.kotlin/
