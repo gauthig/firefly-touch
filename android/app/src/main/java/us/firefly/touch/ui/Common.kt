@@ -74,7 +74,8 @@ fun Btn(text: String, modifier: Modifier = Modifier, bg: Color = Fx.Btn, fg: Col
             .background(if (enabled) bg else Fx.Card2)
             .let { if (border != null) it.border(2.dp, border, RoundedCornerShape(12.dp)) else it }
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            // Narrow: five mode buttons share a half-width pane on an unfolded phone.
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Txt(text, if (enabled) fg else Fx.Na, 16.sp, FontWeight.Medium, align = TextAlign.Center)

@@ -266,7 +266,7 @@ fun ZoneCard(z: ZoneView, vm: CoachViewModel) {
                     val sel = z.valid && z.mode == mode
                     Btn(
                         name, Modifier.weight(1f), enabled = z.valid,
-                        bg = if (sel) (if (z.pending) Fx.Pend else modeColor(mode)) else Fx.Btn,
+                        bg = if (sel) (if (z.modePending) Fx.Pend else modeColor(mode)) else Fx.Btn,
                         fg = if (sel) Fx.Ink else Fx.White,
                     ) { vm.pickMode(z.zone, mode) }
                 }

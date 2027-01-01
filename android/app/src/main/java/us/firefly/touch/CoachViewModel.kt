@@ -30,7 +30,7 @@ enum class Section(val title: String) { HOME("HOME"), LIGHTS("LIGHTS"), TANKS("T
 /** One climate zone as drawn. setpoint null = the mode has none (fan, off, auto). */
 data class ZoneView(
     val zone: Int, val valid: Boolean, val mode: Int, val setpoint: Int?, val pending: Boolean,
-    val insideF: Int?, val running: Int,
+    val insideF: Int?, val running: Int, val modePending: Boolean = false,
 )
 
 data class ValveView(val valve: Int, val view: ValveTap.View, val offersOpen: Boolean, val notClosed: Boolean)
@@ -67,19 +67,6 @@ class CoachViewModel(app: Application) : AndroidViewModel(app), HubListener {
     private val valveStamp = LongArray(2) { -1 }
 
     private var stateJob: Job? = null
-
-    init {
-        viewModelScope.launch {
-            while (isActive) {
-                val now = SystemClock.elapsedRealtime()
-                feedClimate(now)   // also notices a zone going quiet
-                climate.tick(now)
-                confirmTick(now)
-                rebuild()
-                delay(250)
-            }
-        }
-    }
 
     /** The first start of this ViewModel; later calls (fold, rotation) change nothing. */
     fun ensureStarted(demo: Boolean) {
@@ -290,12 +277,27 @@ class CoachViewModel(app: Application) : AndroidViewModel(app), HubListener {
             link = h?.state?.value ?: LinkState.Idle,
             hubInfo = h?.hubInfo?.value,
             zones = climate.zones.mapIndexed { i, z ->
-                ZoneView(i, z.valid, z.shownMode, z.shownSetpoint, z.pending, if (z.valid) z.last.insideF else null, z.last.currentMode)
+                ZoneView(i, z.valid, z.shownMode, z.shownSetpoint, z.pending, if (z.valid) z.last.insideF else null, z.last.currentMode, z.modePending)
             },
             valves = (0..1).map { i ->
                 ValveView(i, valveBtn[i].view, valveBtn[i].offersOpen, gw && valveSeen[i].notClosed)
             },
         )
+    }
+
+    // Last in the class: the ticker runs at once (Main.immediate), so every field
+    // above must already be initialised.
+    init {
+        viewModelScope.launch {
+            while (isActive) {
+                val now = SystemClock.elapsedRealtime()
+                feedClimate(now)   // also notices a zone going quiet
+                climate.tick(now)
+                confirmTick(now)
+                rebuild()
+                delay(250)
+            }
+        }
     }
 
     override fun onCleared() {

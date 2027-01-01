@@ -3,6 +3,7 @@ package us.firefly.touch
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,7 +58,8 @@ class MainActivity : FragmentActivity() {
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Dark bars with light icons, whatever the phone's own theme.
+        enableEdgeToEdge(SystemBarStyle.dark(0xFF111729.toInt()), SystemBarStyle.dark(0xFF111729.toInt()))
         vm.ensureStarted(intent.getBooleanExtra("demo", false))   // no-op after a fold or rotation
         if (savedInstanceState == null) {
             intent.getStringExtra("section")?.let { s -> Section.entries.firstOrNull { it.name == s }?.let(vm::select) }
