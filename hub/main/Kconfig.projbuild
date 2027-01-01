@@ -9,9 +9,11 @@ menu "Firefly services hub"
             the bus for the phone app (#142 stage 1, #152).
 
     choice FIREFLY_HUB_BLE_TX_POWER
-        prompt "Bluetooth transmit power"
+        prompt "Bluetooth transmit power at first start"
         default FIREFLY_HUB_BLE_TX_9DBM
         help
+            Only the starting value: the level is changed at will from the
+            phone app (or "ble power <dBm>" over USB) and kept in NVS.
             How strongly the hub sends to the phone (#142). +9 dBm is the
             owner's choice (2027-01-01): the range walk at +20 dBm read -43
             (bedroom), -55 (cab) and -64 dBm (outside), so +9 leaves about

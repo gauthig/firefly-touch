@@ -1,9 +1,13 @@
 /*
  * hub_ble -- the services hub's Bluetooth LE side (#142, NimBLE).
  *
- * Stage 0 (#151): the range test. The hub advertises as "firefly-hub-test" at
- * the power set in Kconfig (FIREFLY_HUB_BLE_TX_POWER, +9 dBm by default; the
- * range walk was done at +20), and offers one readable characteristic
+ * Transmit power is the owner's to change at will (2027-01-01): stored in NVS,
+ * set from the phone app (stage 2; for now the USB command "ble power <dBm>"),
+ * applied at once. Kconfig FIREFLY_HUB_BLE_TX_POWER is only the starting value,
+ * +9 dBm. The range walk was done at +20.
+ *
+ * Stage 0 (#151): the range test. The hub advertises as "firefly-hub-test"
+ * and offers one readable characteristic
  * (version and uptime), so a scanner app on a phone can both see it and
  * connect. No pairing yet and nothing can be written: the link gives away the
  * hub's version and nothing else. While a phone is connected, the hub logs
@@ -22,6 +26,7 @@
 #include "esp_bt.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nvs.h"
 
 #include "host/ble_hs.h"
 #include "host/util/util.h"
@@ -37,28 +42,34 @@ static const char *TAG = "hub_ble";
 #define BLE_NAME      "firefly-hub-test"
 #define RSSI_EVERY_MS 2000u
 
+/* The level the hub starts at when none is stored (Kconfig FIREFLY_HUB_BLE_TX_POWER). */
 #if CONFIG_FIREFLY_HUB_BLE_TX_3DBM
-#define TX_LEVEL ESP_PWR_LVL_P3
-#define TX_DBM   3
+#define TX_DBM_DEFAULT 3
 #elif CONFIG_FIREFLY_HUB_BLE_TX_6DBM
-#define TX_LEVEL ESP_PWR_LVL_P6
-#define TX_DBM   6
+#define TX_DBM_DEFAULT 6
 #elif CONFIG_FIREFLY_HUB_BLE_TX_12DBM
-#define TX_LEVEL ESP_PWR_LVL_P12
-#define TX_DBM   12
+#define TX_DBM_DEFAULT 12
 #elif CONFIG_FIREFLY_HUB_BLE_TX_15DBM
-#define TX_LEVEL ESP_PWR_LVL_P15
-#define TX_DBM   15
+#define TX_DBM_DEFAULT 15
 #elif CONFIG_FIREFLY_HUB_BLE_TX_18DBM
-#define TX_LEVEL ESP_PWR_LVL_P18
-#define TX_DBM   18
+#define TX_DBM_DEFAULT 18
 #elif CONFIG_FIREFLY_HUB_BLE_TX_20DBM
-#define TX_LEVEL ESP_PWR_LVL_P20
-#define TX_DBM   20
+#define TX_DBM_DEFAULT 20
 #else
-#define TX_LEVEL ESP_PWR_LVL_P9
-#define TX_DBM   9
+#define TX_DBM_DEFAULT 9
 #endif
+
+#define NVS_NS     "hub"
+#define NVS_BLE_DBM "ble_dbm"
+
+/* The levels the S3 sends at, in dBm. */
+static const struct {
+    int8_t            dbm;
+    esp_power_level_t level;
+} k_levels[] = {
+    { 3, ESP_PWR_LVL_P3 },   { 6, ESP_PWR_LVL_P6 },   { 9, ESP_PWR_LVL_P9 },  { 12, ESP_PWR_LVL_P12 },
+    { 15, ESP_PWR_LVL_P15 }, { 18, ESP_PWR_LVL_P18 }, { 20, ESP_PWR_LVL_P20 },
+};
 
 /* a6fda8e7-82bf-4256-a7e8-2ed806b9aa66, and ...aa67 for the characteristic. */
 static const ble_uuid128_t k_svc_uuid = BLE_UUID128_INIT(
@@ -71,6 +82,7 @@ static volatile uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static volatile int8_t   s_last_rssi;
 static volatile uint32_t s_connects;
 static volatile bool     s_up;
+static volatile int8_t   s_dbm = TX_DBM_DEFAULT;
 
 static void advertise(void);
 
@@ -167,20 +179,48 @@ static void advertise(void)
     }
 }
 
+/* Sets the level for advertising and every connection slot. Setting only the
+ * DEFAULT type would not reach a type already set, so each one is named. */
+static bool apply_power(int8_t dbm)
+{
+    for (size_t i = 0; i < sizeof(k_levels) / sizeof(k_levels[0]); i++) {
+        if (k_levels[i].dbm != dbm) {
+            continue;
+        }
+        bool ok = esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, k_levels[i].level) == ESP_OK;
+        for (int c = ESP_BLE_PWR_TYPE_CONN_HDL0; c <= ESP_BLE_PWR_TYPE_CONN_HDL8; c++) {
+            ok = esp_ble_tx_power_set((esp_ble_power_type_t)c, k_levels[i].level) == ESP_OK && ok;
+        }
+        esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, k_levels[i].level);
+        ok = ok && esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV) == k_levels[i].level;
+        if (ok) {
+            s_dbm = dbm;
+        } else {
+            ESP_LOGE(TAG, "the controller did not take +%d dBm", dbm);
+        }
+        return ok;
+    }
+    return false;
+}
+
 static void on_sync(void)
 {
     if (ble_hs_util_ensure_addr(0) != 0 || ble_hs_id_infer_auto(0, &s_addr_type) != 0) {
         ESP_LOGE(TAG, "no Bluetooth address");
         return;
     }
-    /* Advertising and connections alike (Kconfig FIREFLY_HUB_BLE_TX_POWER). */
-    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, TX_LEVEL);
-    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, TX_LEVEL);
-    const bool set = esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV) == TX_LEVEL;
+    int8_t dbm = TX_DBM_DEFAULT;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        nvs_get_i8(h, NVS_BLE_DBM, &dbm);   /* left at the default if never stored */
+        nvs_close(h);
+    }
+    if (!apply_power(dbm)) {
+        apply_power(TX_DBM_DEFAULT);        /* a stored value this build doesn't know */
+    }
     advertise();
     s_up = true;
-    ESP_LOGW(TAG, "advertising as \"%s\" at +%d dBm%s", BLE_NAME, TX_DBM,
-             set ? "" : " (NOT confirmed by the controller)");
+    ESP_LOGW(TAG, "advertising as \"%s\" at +%d dBm", BLE_NAME, s_dbm);
 }
 
 static void on_reset(int reason)
@@ -240,6 +280,27 @@ esp_err_t hub_ble_start(void)
     return ESP_OK;
 }
 
+bool hub_ble_set_power(int dbm)
+{
+    if (!s_up || dbm < 0 || dbm > 127 || !apply_power((int8_t)dbm)) {
+        ESP_LOGW(TAG, "Bluetooth power +%d dBm refused (choices: 3 6 9 12 15 18 20)", dbm);
+        return false;
+    }
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i8(h, NVS_BLE_DBM, (int8_t)dbm);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGW(TAG, "Bluetooth power now +%d dBm (kept across restarts)", dbm);
+    return true;
+}
+
+int hub_ble_power_dbm(void)
+{
+    return s_dbm;
+}
+
 bool hub_ble_up(void)
 {
     return s_up;
@@ -247,7 +308,7 @@ bool hub_ble_up(void)
 
 void hub_ble_report(void)
 {
-    ESP_LOGI(TAG, "Bluetooth: %s | connections so far %" PRIu32 "%s",
-             s_up ? "advertising" : "NOT UP", s_connects,
+    ESP_LOGI(TAG, "Bluetooth: %s at +%d dBm | connections so far %" PRIu32 "%s",
+             s_up ? "advertising" : "NOT UP", s_dbm, s_connects,
              s_conn != BLE_HS_CONN_HANDLE_NONE ? " | a phone is connected" : "");
 }

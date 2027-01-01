@@ -262,6 +262,8 @@ static void usb_command(const char *line)
         ESP_LOGW(TAG, "restarting (USB)");
         vTaskDelay(pdMS_TO_TICKS(200));
         esp_restart();
+    } else if (strncmp(line, "ble power ", 10) == 0) {
+        hub_ble_set_power(atoi(line + 10));
     } else if (strcmp(line, "can") == 0) {
         hub_can_report();
     } else if (strncmp(line, "light ", 6) == 0) {
@@ -280,7 +282,7 @@ static void usb_command(const char *line)
                      ok ? "sent" : "NOT sent (G6 not heard yet, or CAN down)");
         }
     } else if (line[0] != '\0') {
-        ESP_LOGW(TAG, "USB commands: net on | net off | reboot | can | light <n> on|off");
+        ESP_LOGW(TAG, "USB commands: net on | net off | reboot | can | light <n> on|off | ble power <dBm>");
     }
 }
 

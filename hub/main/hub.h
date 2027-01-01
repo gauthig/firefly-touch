@@ -39,4 +39,7 @@ esp_err_t hub_web_start(void);
 /* hub_ble.c: the phone link (#142). */
 esp_err_t hub_ble_start(void);
 bool hub_ble_up(void);
+/* Bluetooth transmit power, +3 to +20 dBm; stored, applied at once. */
+bool hub_ble_set_power(int dbm);
+int hub_ble_power_dbm(void);
 void hub_ble_report(void);
