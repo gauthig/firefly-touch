@@ -105,6 +105,9 @@ One custom 128-bit service. Four characteristics, all needing an encrypted, bond
 | `update` | write without response, indicate | image upload: offer, pieces, result (§7) |
 
 MTU requested: 247. LE 2M PHY and data length extension on, when the phone supports them.
+Transmit power: **+9 dBm**, a Kconfig setting (`FIREFLY_HUB_BLE_TX_POWER`, +3 to +20). Owner's choice
+2027-01-01 after the range walk (#151): at +20 dBm the phone read -43 dBm in the bedroom, -55 in the cab and
+-64 outside, so +9 still leaves a solid link and carries about a third as far beyond the coach.
 
 ### 5.3 Messages
 

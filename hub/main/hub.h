@@ -13,7 +13,7 @@
 
 /* The hub's own firmware version. MAJOR follows main/firefly_version.h. */
 #define HUB_FW_MAJOR 2u
-#define HUB_FW_MINOR 12u  /* 2.07: resend back-off; 2.08: encrypted pieces, refused piece resent at once, waits for the report after a lost last answer, health-based self-confirm, image name check (#140 review); 2.09: waits 180 s for the restart report, so a rollback is reported (#140); 2.10: main_cabinet's UPDATE NETWORK -- NET_CMD turns the network on/off, NET_STATE says so (#140 step 5); 2.11: Bluetooth LE range test, NimBLE (#151); 2.12: on the RV-C bus at 0x86 (#152) */
+#define HUB_FW_MINOR 12u  /* 2.07: resend back-off; 2.08: encrypted pieces, refused piece resent at once, waits for the report after a lost last answer, health-based self-confirm, image name check (#140 review); 2.09: waits 180 s for the restart report, so a rollback is reported (#140); 2.10: main_cabinet's UPDATE NETWORK -- NET_CMD turns the network on/off, NET_STATE says so (#140 step 5); 2.11: Bluetooth LE range test, NimBLE (#151); 2.12: on the RV-C bus at 0x86 (#152), Bluetooth power a setting, +9 dBm */
 
 /* hub_main.c */
 const uint8_t *hub_key(void);            /* NULL when only the test key is set */

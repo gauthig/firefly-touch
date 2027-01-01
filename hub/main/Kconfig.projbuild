@@ -8,6 +8,33 @@ menu "Firefly services hub"
             Index 6 in panels/REGISTRY.md (Headless CAN nodes). The hub joins
             the bus for the phone app (#142 stage 1, #152).
 
+    choice FIREFLY_HUB_BLE_TX_POWER
+        prompt "Bluetooth transmit power"
+        default FIREFLY_HUB_BLE_TX_9DBM
+        help
+            How strongly the hub sends to the phone (#142). +9 dBm is the
+            owner's choice (2027-01-01): the range walk at +20 dBm read -43
+            (bedroom), -55 (cab) and -64 dBm (outside), so +9 leaves about
+            -54 / -66 / -75 dBm, still solid, and the hub carries about a
+            third as far beyond the coach. Raise it if a phone struggles
+            somewhere. The difference in supply current is about 1 mA.
+
+        config FIREFLY_HUB_BLE_TX_3DBM
+            bool "+3 dBm"
+        config FIREFLY_HUB_BLE_TX_6DBM
+            bool "+6 dBm"
+        config FIREFLY_HUB_BLE_TX_9DBM
+            bool "+9 dBm"
+        config FIREFLY_HUB_BLE_TX_12DBM
+            bool "+12 dBm"
+        config FIREFLY_HUB_BLE_TX_15DBM
+            bool "+15 dBm"
+        config FIREFLY_HUB_BLE_TX_18DBM
+            bool "+18 dBm"
+        config FIREFLY_HUB_BLE_TX_20DBM
+            bool "+20 dBm (the most the S3 can send)"
+    endchoice
+
     config FIREFLY_HUB_CAN_TX_GPIO
         int "CAN TX GPIO"
         default 15

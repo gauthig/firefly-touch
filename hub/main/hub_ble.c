@@ -2,7 +2,8 @@
  * hub_ble -- the services hub's Bluetooth LE side (#142, NimBLE).
  *
  * Stage 0 (#151): the range test. The hub advertises as "firefly-hub-test" at
- * +20 dBm, the most the S3 can send, and offers one readable characteristic
+ * the power set in Kconfig (FIREFLY_HUB_BLE_TX_POWER, +9 dBm by default; the
+ * range walk was done at +20), and offers one readable characteristic
  * (version and uptime), so a scanner app on a phone can both see it and
  * connect. No pairing yet and nothing can be written: the link gives away the
  * hub's version and nothing else. While a phone is connected, the hub logs
@@ -35,6 +36,29 @@ static const char *TAG = "hub_ble";
 
 #define BLE_NAME      "firefly-hub-test"
 #define RSSI_EVERY_MS 2000u
+
+#if CONFIG_FIREFLY_HUB_BLE_TX_3DBM
+#define TX_LEVEL ESP_PWR_LVL_P3
+#define TX_DBM   3
+#elif CONFIG_FIREFLY_HUB_BLE_TX_6DBM
+#define TX_LEVEL ESP_PWR_LVL_P6
+#define TX_DBM   6
+#elif CONFIG_FIREFLY_HUB_BLE_TX_12DBM
+#define TX_LEVEL ESP_PWR_LVL_P12
+#define TX_DBM   12
+#elif CONFIG_FIREFLY_HUB_BLE_TX_15DBM
+#define TX_LEVEL ESP_PWR_LVL_P15
+#define TX_DBM   15
+#elif CONFIG_FIREFLY_HUB_BLE_TX_18DBM
+#define TX_LEVEL ESP_PWR_LVL_P18
+#define TX_DBM   18
+#elif CONFIG_FIREFLY_HUB_BLE_TX_20DBM
+#define TX_LEVEL ESP_PWR_LVL_P20
+#define TX_DBM   20
+#else
+#define TX_LEVEL ESP_PWR_LVL_P9
+#define TX_DBM   9
+#endif
 
 /* a6fda8e7-82bf-4256-a7e8-2ed806b9aa66, and ...aa67 for the characteristic. */
 static const ble_uuid128_t k_svc_uuid = BLE_UUID128_INIT(
@@ -149,13 +173,14 @@ static void on_sync(void)
         ESP_LOGE(TAG, "no Bluetooth address");
         return;
     }
-    /* The range test asks what the hub can do at its best (#151). */
-    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P20);
-    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, ESP_PWR_LVL_P20);
-    const int dbm = esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV) == ESP_PWR_LVL_P20 ? 20 : -1;
+    /* Advertising and connections alike (Kconfig FIREFLY_HUB_BLE_TX_POWER). */
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, TX_LEVEL);
+    esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, TX_LEVEL);
+    const bool set = esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV) == TX_LEVEL;
     advertise();
     s_up = true;
-    ESP_LOGW(TAG, "advertising as \"%s\" at %s dBm", BLE_NAME, dbm == 20 ? "+20" : "(unknown)");
+    ESP_LOGW(TAG, "advertising as \"%s\" at +%d dBm%s", BLE_NAME, TX_DBM,
+             set ? "" : " (NOT confirmed by the controller)");
 }
 
 static void on_reset(int reason)
