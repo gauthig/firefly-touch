@@ -20,7 +20,12 @@ import us.firefly.touch.protocol.PhoneLink
  * a change two seconds later). The light list here is sample data for the demo only;
  * a real connection takes its list from the hub's catalog.
  */
-class DemoHub(private val scope: CoroutineScope, private val listener: HubListener) : HubTransport {
+class DemoHub(
+    private val scope: CoroutineScope,
+    private val listener: HubListener,
+    /** For screenshots: "valve" (grey valve open), "full" (black 92 %), "lost", "connecting". */
+    private val scenario: String? = null,
+) : HubTransport {
     private val _state = MutableStateFlow<LinkState>(LinkState.Idle)
     override val state: StateFlow<LinkState> = _state
     override val hubInfo: StateFlow<String?> = MutableStateFlow("DEMO coach (no hub)")
@@ -55,8 +60,29 @@ class DemoHub(private val scope: CoroutineScope, private val listener: HubListen
 
     override fun start() {
         if (job != null) return
+        if (scenario == "connecting") {
+            _state.value = LinkState.Connecting(1)
+            job = scope.launch { }
+            return
+        }
         _state.value = LinkState.Ready
         listener.onSignedIn()
+        if (scenario == "lost") {
+            job = scope.launch {
+                catalog.forEachIndexed { i, l -> emit(PhoneLink.encodeCatalog(i, catalog.size, l.i0, l.i1, l.inside, l.name)) }
+                emit(PhoneLink.encodeLink(PhoneLink.LINK_G6 or PhoneLink.LINK_GATEWAY, 2, 17, dbm))
+                readings()
+                delay(1000)
+                listener.onLinkDown()
+                while (isActive) {
+                    for (s in 5 downTo 1) {
+                        _state.value = LinkState.Waiting(s)
+                        delay(1000)
+                    }
+                }
+            }
+            return
+        }
         job = scope.launch {
             catalog.forEachIndexed { i, l ->
                 emit(PhoneLink.encodeCatalog(i, catalog.size, l.i0, l.i1, l.inside, l.name))
@@ -78,7 +104,11 @@ class DemoHub(private val scope: CoroutineScope, private val listener: HubListen
 
     override fun pair() = start()
 
-    override fun forget() = stop()
+    override fun cancelPairing() = Unit
+
+    override fun resync() = Unit
+
+    override fun forget(thenPair: Boolean) = stop()
 
     override fun send(command: ByteArray): Boolean {
         val c = PhoneLink.decodeCommand(command) ?: return false
@@ -142,7 +172,7 @@ class DemoHub(private val scope: CoroutineScope, private val listener: HubListen
     private fun readings() {
         // Tanks: instance, relative level, resolution (SeeLevel segments).
         emit(PhoneLink.encodeTank(byteArrayOf(0, 25, 32, -1, -1, -1, -1, -1)))
-        emit(PhoneLink.encodeTank(byteArrayOf(1, 11, 28, -1, -1, -1, -1, -1)))
+        emit(PhoneLink.encodeTank(byteArrayOf(1, if (scenario == "full") 26 else 11, 28, -1, -1, -1, -1, -1)))
         emit(PhoneLink.encodeTank(byteArrayOf(2, 11, 28, -1, -1, -1, -1, -1)))
         zones.forEachIndexed { i, z ->
             dgn(FireflyDgn.HVAC_STATUS, i, 3, z.mode, z.cur, 0x80, z.inside, z.cool, z.heat)
@@ -157,7 +187,7 @@ class DemoHub(private val scope: CoroutineScope, private val listener: HubListen
         dgn(FireflyDgn.SHORE_LINE, 1, 0xAA, 0x04, 0x2C, 0x01, 0x3C, 0x09, 0xC8)   // 119.4 V 30.0 A
         dgn(FireflyDgn.SOLAR_A, 1, 1, 2, 92, 0x30, 0x05, 0xE5, 0x1F)
         dgn(FireflyDgn.SOLAR_B, 1, 0x6E, 0x00, 0x5A, 0x00, 0x8A, 0x75, 0xFF)   // 1.10 A 90 W
-        dgn(FireflyDgn.VALVE_STATUS, 0, FireflyDgn.VALVE_CLOSED, 3, 1, 0xFF, 0xFF, 0xFF, 0xFF)
+        dgn(FireflyDgn.VALVE_STATUS, 0, if (scenario == "valve") FireflyDgn.VALVE_OPEN else FireflyDgn.VALVE_CLOSED, 3, 1, 0xFF, 0xFF, 0xFF, 0xFF)
         dgn(FireflyDgn.VALVE_STATUS, 1, FireflyDgn.VALVE_CLOSED, 3, 1, 0xFF, 0xFF, 0xFF, 0xFF)
         dgn(FireflyDgn.GW_HEARTBEAT, 1, 2, 12, 0xDC, 0x05, 0x7F, 0, 0xFF)
     }

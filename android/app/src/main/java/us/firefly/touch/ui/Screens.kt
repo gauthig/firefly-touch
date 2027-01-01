@@ -27,6 +27,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import us.firefly.touch.Section
+import us.firefly.touch.logic.CoachControl
+import us.firefly.touch.logic.TankWarn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withTimeoutOrNull
 import us.firefly.touch.CoachViewModel
 import us.firefly.touch.UiModel
-import us.firefly.touch.ValveView
 import us.firefly.touch.ZoneView
 import us.firefly.touch.logic.LightDef
 import us.firefly.touch.logic.ValveTap
@@ -56,60 +73,104 @@ val ZONE_NAMES = listOf("FRONT", "MIDDLE", "REAR")
 
 // ------------------------------------------------------------------ lights --
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LightsScreen(m: UiModel, vm: CoachViewModel, modifier: Modifier = Modifier) {
     val cat = m.coach.catalog
     val on = m.coach.insideOn(m.now)
-    LazyVerticalGrid(
-        GridCells.Adaptive(150.dp), modifier.fillMaxSize().padding(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Txt(on?.let { "$it on" } ?: NA, Fx.White, 22.sp, FontWeight.Medium)
-                    Cap("inside lights", Fx.Lights)
+    PullToRefreshBox(isRefreshing = false, onRefresh = { vm.resync() }, modifier = modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            GridCells.Adaptive(150.dp), Modifier.fillMaxSize().padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Txt(on?.let { "$it on" } ?: NA, Fx.White, 22.sp, FontWeight.Medium)
+                        Cap("inside lights", Fx.Lights)
+                    }
+                    Btn("ALL ON", Modifier.weight(1f), enabled = on != null) { vm.allLights(true) }
+                    Btn("ALL OFF", Modifier.weight(1f), enabled = on != null) { vm.allLights(false) }
                 }
-                Btn("ALL ON", Modifier.weight(1f), enabled = on != null) { vm.allLights(true) }
-                Btn("ALL OFF", Modifier.weight(1f), enabled = on != null) { vm.allLights(false) }
             }
-        }
-        if (cat.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { Txt("Waiting for the light list from the coach...", Fx.Dim) }
-        }
-        listOf(true to "INSIDE", false to "OUTSIDE").forEach { (inside, title) ->
-            val defs = cat.filter { it.inside == inside }
-            if (defs.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) { Cap(title, if (inside) Fx.Lights else Fx.Outside) }
-                items(defs, key = { it.index }) { d -> LightTile(d, m, vm) }
+            if (cat.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Txt(
+                        if (m.catalogStalled) "Couldn't load the light list. Pull down to retry."
+                        else "Waiting for the light list from the coach...",
+                        if (m.catalogStalled) Fx.Warn else Fx.Dim,
+                    )
+                }
+            }
+            listOf(true to "INSIDE", false to "OUTSIDE").forEach { (inside, title) ->
+                val defs = cat.filter { it.inside == inside }
+                if (defs.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) { Cap(title, if (inside) Fx.Lights else Fx.Outside) }
+                    items(defs, key = { it.index }) { d -> LightTile(d, m, vm) }
+                }
             }
         }
     }
 }
 
+/** How a tap or hold came out, after the long-press time or the finger, whichever first. */
+private class Outcome(val up: PointerInputChange?)
+
 @Composable
 fun LightTile(d: LightDef, m: UiModel, vm: CoachViewModel) {
     val v = m.coach.light(d, m.now)
     val lit = v?.on == true
+    val cmd = m.lightCmd[d.index] ?: CoachControl.Cmd.NONE
+    val ramping = m.rampingIndex == d.index
     val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+    val haptic = LocalHapticFeedback.current
+    var pressed by remember { mutableStateOf(false) }
+    val state = when {
+        v == null -> NA
+        v.on -> "${v.percent}%"
+        else -> "Off"
+    }
+    val bg = if (lit) Fx.LitBg else Fx.Card
     Column(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 96.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(if (lit) Fx.LitBg else Fx.Card)
-            .pointerInput(d.index, v == null) {
-                if (v == null) return@pointerInput
-                // Tap toggles; a hold ramps until released (RAMP_UP/DOWN, then STOP).
+            .background(if (pressed) bg.pressed() else bg)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                stateDescription = if (v == null) "not known" else if (v.on) "on, ${v.percent} percent" else "off"
+                onClick(label = if (lit) "Turn off" else "Turn on") { vm.tapLight(d); true }
+                onLongClick(label = if (ramping) "Stop dimming" else "Dim or brighten") { vm.holdToggle(d); true }
+            }
+            .pointerInput(d.index) {
+                // Tap toggles. A hold ramps ONLY once the long-press time has really
+                // passed with the finger still down; a scroll or cancel sends nothing.
+                // Whatever ends the hold (lift, scroll, leaving the screen), STOP goes out.
                 awaitEachGesture {
                     awaitFirstDown()
-                    val up = withTimeoutOrNull(longPress) { waitForUpOrCancellation() }
-                    if (up != null) {
-                        vm.tapLight(d)
-                    } else {
-                        vm.holdStart(d)
-                        waitForUpOrCancellation()
-                        vm.holdEnd(d)
+                    pressed = true
+                    try {
+                        val r = withTimeoutOrNull(longPress) { Outcome(waitForUpOrCancellation()) }
+                        when {
+                            r == null -> {
+                                if (vm.holdStart(d)) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    try {
+                                        waitForUpOrCancellation()
+                                    } finally {
+                                        vm.holdEnd(d)
+                                    }
+                                } else {
+                                    waitForUpOrCancellation()
+                                    vm.notice(CoachViewModel.NOT_CONNECTED)
+                                }
+                            }
+                            r.up != null -> vm.tapLight(d)
+                            else -> Unit   // cancelled (the grid scrolled): nothing
+                        }
+                    } finally {
+                        pressed = false
                     }
                 }
             }
@@ -119,12 +180,12 @@ fun LightTile(d: LightDef, m: UiModel, vm: CoachViewModel) {
         val fg = if (lit) Fx.LitText else Fx.White
         Txt(d.name, fg, 18.sp, FontWeight.Medium)
         Txt(
-            when {
-                v == null -> NA
-                v.on -> "${v.percent}%"
-                else -> "Off"
+            when (cmd) {
+                CoachControl.Cmd.WAITING -> "$state …"
+                CoachControl.Cmd.NO_ANSWER -> "$state · No answer"
+                CoachControl.Cmd.NONE -> if (ramping) "$state · dimming" else state
             },
-            if (lit) Fx.LitText else Fx.Cap, 15.sp,
+            if (cmd == CoachControl.Cmd.NO_ANSWER) Fx.Err else if (lit) Fx.LitText else Fx.Cap, 15.sp,
         )
         if (lit) {
             Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color(0x33B86E00))) {
@@ -147,10 +208,12 @@ fun TankBars(m: UiModel, modifier: Modifier = Modifier, barHeight: Int = 220) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TANKS.forEach { (inst, name, color) ->
             val pct = m.coach.tank(inst, m.now)
-            val warn = inst != FireflyDgn.TANK_FRESH && pct != null && pct >= 80
             Card(Modifier.weight(1f)) {
                 Txt(name, color, 16.sp, FontWeight.Medium, Modifier.align(Alignment.CenterHorizontally))
-                Txt(pct.pct(), if (warn) Fx.Warn else Fx.White, 24.sp, FontWeight.Medium, Modifier.align(Alignment.CenterHorizontally))
+                Txt(
+                    pct.pct(), if (pct == null) Fx.Na else tankColor(TankWarn.level(inst, pct)), 24.sp, FontWeight.Medium,
+                    Modifier.align(Alignment.CenterHorizontally),
+                )
                 Box(
                     Modifier.fillMaxWidth().height(barHeight.dp).clip(RoundedCornerShape(10.dp)).background(Fx.Well)
                         .border(2.dp, Fx.Track, RoundedCornerShape(10.dp)).padding(5.dp),
@@ -166,50 +229,38 @@ fun TankBars(m: UiModel, modifier: Modifier = Modifier, barHeight: Int = 220) {
 }
 
 @Composable
-fun TanksScreen(m: UiModel, vm: CoachViewModel, modifier: Modifier = Modifier) {
+fun TanksScreen(m: UiModel, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         TankBars(m, Modifier.fillMaxWidth())
         Cap("Dump valves", Fx.Cap)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            m.valves.forEach { v -> ValveCard(v, vm, Modifier.weight(1f)) }
+            m.valves.forEach { v -> ValveCard(v, Modifier.weight(1f)) }
         }
-        Txt(
-            "Opening and closing the dump valves from the phone needs a hub update (spec §5.4). " +
-                "The position shown here is live.",
-            Fx.Dim, 13.sp,
-        )
+        // Valve commands wait for the hub's one-time token (spec §5.4); ValveTap.kt keeps
+        // the panels' tap rules for then.
+        Txt("To open or close, use a wall panel (TANKS).", Fx.Cap, 14.sp)
     }
 }
 
+/**
+ * Position only. An open valve is red-outlined; one that was open when the status
+ * stopped stays "OPEN (no status)" until a closed reading arrives.
+ */
 @Composable
-fun ValveCard(v: ValveView, vm: CoachViewModel, modifier: Modifier = Modifier) {
-    val (chip, bg, fg) = when (v.view) {
-        ValveTap.View.CLOSED -> Triple("CLOSED", Fx.OkBg, Fx.OkText)
-        ValveTap.View.OPEN -> Triple("OPEN", Fx.Err, Fx.White)
-        ValveTap.View.ARMED -> Triple("CLOSED", Fx.OkBg, Fx.OkText)
-        ValveTap.View.OPENING -> Triple("OPENING", Fx.Pend, Fx.Ink)
-        ValveTap.View.CLOSING -> Triple("CLOSING", Fx.Pend, Fx.Ink)
-        ValveTap.View.NO_REPLY -> Triple("NOT SENT", Fx.Warn, Fx.Ink)
-        ValveTap.View.FAULT -> Triple("NOT CLOSED", Fx.Err, Fx.White)
-        ValveTap.View.OFFLINE -> Triple("OFFLINE", Fx.Warn, Fx.Ink)
-        ValveTap.View.UNKNOWN -> Triple("NO STATUS", Fx.Card2, Fx.Cap)
+fun ValveCard(v: CoachControl.Valve, modifier: Modifier = Modifier) {
+    data class Look(val text: String, val bg: Color, val fg: Color, val border: Color?)
+    val look = when {
+        v.notClosed && v.stale -> Look("OPEN (no status)", Fx.Card2, Fx.Err, Fx.Err)
+        v.position == ValveTap.POS_CLOSED -> Look("CLOSED", Fx.OkBg, Fx.OkText, null)
+        v.position == ValveTap.POS_OPEN -> Look("OPEN", Fx.Card2, Fx.Err, Fx.Err)
+        v.position == ValveTap.POS_FAULT -> Look("NOT CLOSED", Fx.Card2, Fx.Err, Fx.Err)
+        v.position == ValveTap.POS_OFFLINE -> Look("OFFLINE", Fx.Warn, Fx.Ink, null)
+        else -> Look("NO STATUS", Fx.Card2, Fx.Cap, null)
     }
-    Card(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Txt(valveName(v.valve), Fx.White, 18.sp, FontWeight.Medium)
-            Spacer(Modifier.weight(1f))
-            Chip(chip, bg, fg)
-        }
-        val armed = v.view == ValveTap.View.ARMED
-        Btn(
-            when {
-                armed -> "TAP AGAIN TO OPEN"
-                v.offersOpen -> "OPEN"
-                else -> "CLOSE"
-            },
-            Modifier.fillMaxWidth().height(64.dp),
-            bg = if (armed) Fx.Pend else Fx.Btn, fg = if (armed) Fx.Ink else Fx.White,
-        ) { vm.pressValve(v.valve) }
+    val open = look.border != null
+    Card(modifier.let { if (open) it.border(2.dp, Fx.Err, RoundedCornerShape(14.dp)) else it }) {
+        Txt(valveName(v.valve), Fx.White, 18.sp, FontWeight.Medium)
+        Chip(look.text, look.bg, look.fg, look.border)
     }
 }
 
@@ -240,7 +291,7 @@ fun modeColor(mode: Int): Color = when (mode) {
 fun ZoneCard(z: ZoneView, vm: CoachViewModel) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Fx.Card)) {
         Box(Modifier.width(6.dp).heightIn(min = 120.dp).background(if (z.valid) modeColor(z.mode) else Fx.Na))
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(ZONE_NAMES.getOrElse(z.zone) { "ZONE ${z.zone + 1}" }, Fx.White, 18.sp, FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
@@ -261,14 +312,16 @@ fun ZoneCard(z: ZoneView, vm: CoachViewModel) {
                 }
                 Btn("+", Modifier.size(56.dp), enabled = z.valid && sp != null) { vm.bump(z.zone, +1) }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CoachViewModel.MODES.forEach { (mode, name) ->
-                    val sel = z.valid && z.mode == mode
-                    Btn(
-                        name, Modifier.weight(1f), enabled = z.valid,
-                        bg = if (sel) (if (z.modePending) Fx.Pend else modeColor(mode)) else Fx.Btn,
-                        fg = if (sel) Fx.Ink else Fx.White,
-                    ) { vm.pickMode(z.zone, mode) }
+            CoachViewModel.MODE_ROWS.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { (mode, name) ->
+                        val sel = z.valid && z.mode == mode
+                        Btn(
+                            name, Modifier.weight(1f), enabled = z.valid,
+                            bg = if (sel) (if (z.modePending) Fx.Pend else modeColor(mode)) else Fx.Btn,
+                            fg = if (sel) Fx.Ink else Fx.White,
+                        ) { vm.pickMode(z.zone, mode) }
+                    }
                 }
             }
             if (z.valid && z.mode == FireflyDgn.MODE_AUTO) Txt("AUTO (set on the thermostat)", Fx.Cap, 13.sp)
@@ -371,7 +424,7 @@ fun SettingsScreen(m: UiModel, vm: CoachViewModel, onForget: () -> Unit, onBiome
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Card(Modifier.fillMaxWidth()) {
             Cap("Coach")
-            Txt(m.link.text, Fx.White, 16.sp)
+            Txt(if (m.demo) "Demo (no coach)" else m.link.text, Fx.White, 16.sp)
             Txt("Hub: " + (link?.let { "v%d.%02d".format(it.major, it.minor) } ?: NA) + (m.hubInfo?.let { "  ($it)" } ?: ""), Fx.Cap, 14.sp)
             Txt("Gateway: " + (hb?.let { "v%d.%02d, up %s".format(it.fwMajor, it.fwMinor, hm(it.uptimeMin)) } ?: NA), Fx.Cap, 14.sp)
             Txt("Firefly G6 heard: " + yn(link?.g6), Fx.Cap, 14.sp)
@@ -399,7 +452,7 @@ fun SettingsScreen(m: UiModel, vm: CoachViewModel, onForget: () -> Unit, onBiome
         }
         Card(Modifier.fillMaxWidth()) {
             Cap("This phone")
-            Txt("Forgetting deletes this app's secret and Android's pairing with the coach. You will need ADD PHONE on main_cabinet to pair again.", Fx.Cap, 13.sp)
+            Txt("Forgetting deletes this phone's key for the coach and Android's pairing with it. To pair again, use ADD on the MAIN CABINET screen.", Fx.Cap, 13.sp)
             Btn(if (m.demo) "LEAVE DEMO" else "FORGET THIS COACH", Modifier.fillMaxWidth(), bg = Fx.Card2, fg = Fx.Err, border = Fx.Err, onClick = onForget)
         }
     }
@@ -409,52 +462,65 @@ private fun yn(b: Boolean?) = when (b) { null -> NA; true -> "yes"; false -> "NO
 
 // -------------------------------------------------------------------- home --
 
-/** The main_cabinet idea: tanks, battery, shore, solar and the three zones at once. */
+/**
+ * The main_cabinet idea: tanks, battery, shore, solar and the three zones at once.
+ * [hide]: the section open beside it (two panes), so it is not shown twice.
+ */
 @Composable
-fun HomeScreen(m: UiModel, vm: CoachViewModel, modifier: Modifier = Modifier) {
+fun HomeScreen(m: UiModel, vm: CoachViewModel, modifier: Modifier = Modifier, hide: Section? = null) {
     val now = m.now
     val c = m.coach
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(Modifier.fillMaxWidth().clickableSection { vm.select(us.firefly.touch.Section.TANKS) }) {
-            Cap("Tanks", Fx.Tanks)
-            TankBars(m, Modifier.fillMaxWidth(), barHeight = 120)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val a = c.bankA(now)
-            Card(Modifier.weight(1f).clickableSection { vm.select(us.firefly.touch.Section.POWER) }) {
-                BatteryRing(a?.socPct, a?.packsOnline, a?.packsConfigured, Modifier.align(Alignment.CenterHorizontally))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Card(Modifier.fillMaxWidth()) {
-                    Cap("Bank")
-                    Txt("${a?.volts?.let(::volts) ?: NA}  ${a?.amps?.let { amps(it, true) } ?: NA}", Fx.White, 16.sp)
-                }
-                Card(Modifier.fillMaxWidth()) {
-                    Cap("Shore")
-                    val l = c.shoreLines(now)
-                    Txt(if (l.isEmpty()) NA else "${volts(l[0].volts)}  ${l.joinToString(" / ") { amps(it.amps) }}", Fx.White, 16.sp)
-                }
-                Card(Modifier.fillMaxWidth()) {
-                    Cap("Solar")
-                    Txt(c.solarB(now)?.pvWatts?.let(::watts) ?: NA, Fx.Solar, 16.sp)
-                }
+        if (hide != Section.TANKS) {
+            Card(Modifier.fillMaxWidth().clickableSection { vm.select(Section.TANKS) }) {
+                Cap("Tanks", Fx.Tanks)
+                TankBars(m, Modifier.fillMaxWidth(), barHeight = 70)
             }
         }
-        Card(Modifier.fillMaxWidth().clickableSection { vm.select(us.firefly.touch.Section.CLIMATE) }) {
-            Cap("Climate", Fx.Climate)
-            m.zones.forEach { z ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Txt(ZONE_NAMES.getOrElse(z.zone) { "ZONE" }, Fx.Cap, 14.sp, modifier = Modifier.weight(1f))
-                    Txt(z.insideF?.let { "$it°" } ?: NA, Fx.White, 22.sp, modifier = Modifier.weight(1f))
-                    Txt(
-                        if (!z.valid) NA else CoachViewModel.modeName(z.mode) + (z.setpoint?.let { " $it°" } ?: ""),
-                        if (z.pending) Fx.Pend else if (z.valid) modeColor(z.mode) else Fx.Na, 16.sp,
-                    )
+        if (hide != Section.POWER) {
+            Row(Modifier.clickableSection { vm.select(Section.POWER) }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val a = c.bankA(now)
+                Card(Modifier.weight(1f)) {
+                    BatteryRing(a?.socPct, a?.packsOnline, a?.packsConfigured, Modifier.align(Alignment.CenterHorizontally))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Cap("Bank")
+                        Txt("${a?.volts?.let(::volts) ?: NA}  ${a?.amps?.let { amps(it, true) } ?: NA}", Fx.White, 16.sp)
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Cap("Shore")
+                        Txt(shoreSummary(c.shoreLines(now)), Fx.White, 16.sp)
+                    }
+                    Card(Modifier.fillMaxWidth()) {
+                        Cap("Solar")
+                        Txt(c.solarB(now)?.pvWatts?.let(::watts) ?: NA, Fx.Solar, 16.sp)
+                    }
+                }
+            }
+        }
+        if (hide != Section.CLIMATE) {
+            Card(Modifier.fillMaxWidth().clickableSection { vm.select(Section.CLIMATE) }) {
+                Cap("Climate", Fx.Climate)
+                m.zones.forEach { z ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Txt(ZONE_NAMES.getOrElse(z.zone) { "ZONE" }, Fx.Cap, 14.sp, modifier = Modifier.weight(1f))
+                        Txt(z.insideF?.let { "$it°" } ?: NA, Fx.White, 22.sp, modifier = Modifier.weight(1f))
+                        Txt(
+                            if (!z.valid) NA else CoachViewModel.modeName(z.mode) + (z.setpoint?.let { " $it°" } ?: ""),
+                            if (z.pending) Fx.Pend else if (z.valid) modeColor(z.mode) else Fx.Na, 16.sp,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+/** "119.0 V" over "L1 32 A · L2 30 A", L1 alone on a 30 A pedestal. */
+fun shoreSummary(lines: List<FireflyDgn.ShoreLine>): String =
+    if (lines.isEmpty()) NA
+    else "${volts(lines[0].volts)}\n" + lines.joinToString(" · ") { "L${it.line + 1} ${amps(it.amps)}" }
 
 private fun Modifier.clickableSection(onClick: () -> Unit) = this.then(
     Modifier.pointerInput(Unit) {

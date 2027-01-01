@@ -17,15 +17,15 @@ import us.firefly.touch.ble.HubListener
 import us.firefly.touch.ble.HubTransport
 import us.firefly.touch.ble.LinkState
 import us.firefly.touch.ble.SecretStore
-import us.firefly.touch.logic.ClimateLogic
+import us.firefly.touch.logic.CoachControl
 import us.firefly.touch.logic.CoachState
-import us.firefly.touch.logic.CoachStore
 import us.firefly.touch.logic.LightDef
-import us.firefly.touch.logic.ValveTap
 import us.firefly.touch.protocol.FireflyDgn
 import us.firefly.touch.protocol.PhoneLink
 
-enum class Section(val title: String) { HOME("HOME"), LIGHTS("LIGHTS"), TANKS("TANKS"), CLIMATE("CLIMATE"), POWER("POWER"), SETTINGS("SETTINGS") }
+enum class Section(val title: String) {
+    HOME("HOME"), LIGHTS("LIGHTS"), TANKS("TANKS"), CLIMATE("CLIMATE"), POWER("POWER"), SETTINGS("SETUP"),
+}
 
 /** One climate zone as drawn. setpoint null = the mode has none (fan, off, auto). */
 data class ZoneView(
@@ -33,16 +33,20 @@ data class ZoneView(
     val insideF: Int?, val running: Int, val modePending: Boolean = false,
 )
 
-data class ValveView(val valve: Int, val view: ValveTap.View, val offersOpen: Boolean, val notClosed: Boolean)
-
 /** Everything a screen needs, rebuilt on every status and every 250 ms tick. */
 data class UiModel(
     val coach: CoachState = CoachState(),
     val now: Long = 0,
     val link: LinkState = LinkState.Idle,
+    val phase: CoachControl.Phase = CoachControl.Phase.CONNECTING,
+    val reason: String? = null,
+    val alert: CoachControl.Alert = CoachControl.Alert("", CoachControl.Level.DIM, false),
     val hubInfo: String? = null,
     val zones: List<ZoneView> = emptyList(),
-    val valves: List<ValveView> = emptyList(),
+    val valves: List<CoachControl.Valve> = emptyList(),
+    val lightCmd: Map<Int, CoachControl.Cmd> = emptyMap(),
+    val rampingIndex: Int? = null,
+    val catalogStalled: Boolean = false,
     val section: Section = Section.LIGHTS,
     val demo: Boolean = false,
     val askBiometric: Boolean = false,
@@ -50,38 +54,41 @@ data class UiModel(
 )
 
 /**
- * The coach model and the one connection. Lives across folding and unfolding (a
- * configuration change), so the screen and the Bluetooth link survive it.
+ * The one connection and the screen state. Lives across folding and unfolding (a
+ * configuration change), so the screen and the Bluetooth link survive it. The rules
+ * live in [CoachControl], which has no Android in it and is unit-tested.
  */
 class CoachViewModel(app: Application) : AndroidViewModel(app), HubListener {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private var store = CoachStore()
     private var hub: HubTransport? = null
+    private val control = CoachControl(false) { hub?.send(it) == true }
 
     private val _ui = MutableStateFlow(UiModel(askBiometric = prefs.getBoolean(K_BIOMETRIC, false)))
     val ui: StateFlow<UiModel> = _ui
 
-    private val climate = ClimateLogic { zone, op, arg -> hub?.send(PhoneLink.hvac(zone, op, arg)) }
-    private val valveSeen = List(2) { ValveTap.Seen() }
-    private val valveBtn = List(2) { ValveTap.Button() }
-    private val valveStamp = LongArray(2) { -1 }
-
     private var stateJob: Job? = null
+    private var graceJob: Job? = null
+
+    private fun now() = SystemClock.elapsedRealtime()
 
     /** The first start of this ViewModel; later calls (fold, rotation) change nothing. */
-    fun ensureStarted(demo: Boolean) {
-        if (hub == null) begin(demo)
+    fun ensureStarted(demo: Boolean, scenario: String? = null) {
+        if (hub == null) begin(demo, scenario)
     }
 
-    /** Switch between the real coach and the demo. */
-    fun begin(demo: Boolean) {
+    /**
+     * Switch between the real coach and the demo. Everything the old coach left behind
+     * goes: a ramp is stopped through the old link first, then climate, pending taps
+     * and the valve latch are rebuilt from nothing.
+     */
+    fun begin(demo: Boolean, scenario: String? = null) {
         if (hub != null && _ui.value.demo == demo) return
+        control.reset(demo)
         hub?.stop()
-        store = CoachStore(demo)
-        val t: HubTransport = if (demo) DemoHub(viewModelScope, this)
+        val t: HubTransport = if (demo) DemoHub(viewModelScope, this, scenario)
         else BleHub(getApplication(), viewModelScope, SecretStore(getApplication()), this)
         hub = t
-        _ui.value = _ui.value.copy(demo = demo)
+        _ui.value = _ui.value.copy(demo = demo, notice = null)
         stateJob?.cancel()
         stateJob = viewModelScope.launch { t.state.collect { rebuild() } }
         t.start()
@@ -89,11 +96,35 @@ class CoachViewModel(app: Application) : AndroidViewModel(app), HubListener {
 
     fun retry() = hub?.start()
     fun pair() = hub?.pair()
+    fun cancelPairing() = hub?.cancelPairing()
+    fun resync() = hub?.resync()
+
+    /** PAIR AGAIN: forget the old bond and secret, then pair. */
+    fun pairAgain() = hub?.forget(thenPair = true)
 
     fun forget() {
+        control.stopRamp()
         hub?.forget()
-        store.disconnected()
         rebuild()
+    }
+
+    /** The app went to the background: stop any ramp, and drop the link after 60 s. */
+    fun background() {
+        control.stopRamp()
+        lock()
+        if (_ui.value.demo) return
+        graceJob?.cancel()
+        graceJob = viewModelScope.launch {
+            delay(GRACE_MS)
+            hub?.stop()
+        }
+    }
+
+    /** Back in front: keep the link if it is still up, else connect again. */
+    fun foreground() {
+        graceJob?.cancel()
+        graceJob = null
+        hub?.start()
     }
 
     fun select(s: Section) {
@@ -128,160 +159,82 @@ class CoachViewModel(app: Application) : AndroidViewModel(app), HubListener {
     // ------------------------------------------------------- HubListener --
 
     override fun onSignedIn() {
-        store.connected()
-        valveStamp.fill(-1)
+        control.signedIn(now())
         rebuild()
     }
 
     override fun onStatus(message: ByteArray) {
-        val now = SystemClock.elapsedRealtime()
-        if (store.apply(message, now)) {
-            if (message[0].toInt() == PhoneLink.MSG_DGN) feedClimate(now)
+        if (control.status(message, now())) rebuild()
+    }
+
+    override fun onLinkDown() {
+        control.linkDown()
+        rebuild()
+    }
+
+    override fun onCommandFailed(command: ByteArray) {
+        viewModelScope.launch {
+            control.commandFailed(command, now())
             rebuild()
         }
     }
 
-    override fun onLinkDown() {
-        store.disconnected()
+    // ------------------------------------------------------------ lights --
+
+    fun tapLight(def: LightDef) {
+        if (!control.tapLight(def, now())) notice(NOT_CONNECTED)
         rebuild()
     }
 
-    // ------------------------------------------------------------ lights --
-
-    private data class Pending(val def: LightDef, val wantOn: Boolean, val sentMs: Long, var retried: Boolean)
-
-    private val pending = mutableMapOf<Int, Pending>()
-    private val rampUpNext = mutableMapOf<Int, Boolean>()
-    private var rampJob: Job? = null
-
-    /**
-     * Tap: an explicit ON or OFF (the hub drives every instance of the fixture). Like
-     * ui_dimmer_button.c: if no status confirms it within 800 ms, send it once more.
-     * The button itself changes only when the status arrives.
-     */
-    fun tapLight(def: LightDef) {
-        val now = SystemClock.elapsedRealtime()
-        val v = store.state.light(def, now) ?: return
-        val wantOn = !v.on
-        send(PhoneLink.dimmer(def.instances[0], if (wantOn) PhoneLink.DimAction.ON else PhoneLink.DimAction.OFF))
-        pending[def.index] = Pending(def, wantOn, now, false)
-    }
-
-    private fun confirmTick(now: Long) {
-        val it = pending.values.iterator()
-        while (it.hasNext()) {
-            val p = it.next()
-            val v = store.state.light(p.def, now)
-            when {
-                v != null && v.on == p.wantOn -> it.remove()
-                now - p.sentMs > CONFIRM_MS && !p.retried -> {
-                    p.retried = true
-                    send(PhoneLink.dimmer(p.def.instances[0], if (p.wantOn) PhoneLink.DimAction.ON else PhoneLink.DimAction.OFF))
-                }
-                now - p.sentMs > 2 * CONFIRM_MS -> it.remove()
-            }
-        }
-    }
-
-    /** Hold: ramp while held, re-sent every 250 ms; directions alternate per hold. */
-    fun holdStart(def: LightDef) {
-        val now = SystemClock.elapsedRealtime()
-        val v = store.state.light(def, now) ?: return
-        var up = rampUpNext[def.index] ?: true
-        if (!v.on) up = true else if (v.percent >= 100) up = false
-        rampUpNext[def.index] = up
-        val action = if (up) PhoneLink.DimAction.UP else PhoneLink.DimAction.DOWN
-        rampJob?.cancel()
-        rampJob = viewModelScope.launch {
-            while (isActive) {
-                send(PhoneLink.dimmer(def.instances[0], action))
-                delay(RAMP_REPEAT_MS)
-            }
-        }
-    }
+    fun holdStart(def: LightDef): Boolean = control.holdStart(def, now()).also { rebuild() }
 
     fun holdEnd(def: LightDef) {
-        if (rampJob == null) return
-        rampJob?.cancel()
-        rampJob = null
-        rampUpNext[def.index] = !(rampUpNext[def.index] ?: true)
-        send(PhoneLink.dimmer(def.instances[0], PhoneLink.DimAction.STOP))
+        control.holdEnd(def)
+        rebuild()
     }
 
-    /** ALL LIGHTS: the hub runs the sweep, one load per 100 ms. */
-    fun allLights(on: Boolean) = send(PhoneLink.sweep(on))
+    /** TalkBack's long-press: start a ramp, or stop the one running on this light. */
+    fun holdToggle(def: LightDef) {
+        if (control.rampingIndex == def.index) holdEnd(def) else if (!holdStart(def)) notice(NOT_CONNECTED)
+    }
+
+    fun allLights(on: Boolean) {
+        if (!control.allLights(on)) notice(NOT_CONNECTED)
+    }
 
     // ----------------------------------------------------------- climate --
 
-    private fun feedClimate(now: Long) {
-        val s = store.state
-        climate.status(
-            (0 until ClimateLogic.ZONES).map { z ->
-                s.hvacZone(z, now)?.let { ClimateLogic.Reading(it.mode, it.coolSpF, it.heatSpF, it.insideF, it.currentMode) }
-            },
-            now,
-        )
-    }
-
-    fun pickMode(zone: Int, mode: Int) = climate.pickMode(zone, mode, SystemClock.elapsedRealtime()).also { rebuild() }
-    fun pickModeAll(mode: Int) = climate.pickModeAll(mode, SystemClock.elapsedRealtime()).also { rebuild() }
-    fun bump(zone: Int, delta: Int) = climate.bump(zone, delta, SystemClock.elapsedRealtime()).also { rebuild() }
-
-    // ------------------------------------------------------------ valves --
-
-    /**
-     * The valve button runs the panels' rules for what it shows. Sending is not
-     * possible yet: the hub does not accept a valve command from the phone.
-     * TODO(#142 spec §5.4): VALVE_OPEN_ARM / VALVE_OPEN_CONFIRM / VALVE_CLOSE with the
-     * hub's one-time token, once phone_link defines the frames. Do not invent them here.
-     */
-    fun pressValve(valve: Int) {
-        val now = SystemClock.elapsedRealtime()
-        val b = valveBtn[valve]
-        val what = b.press(now)
-        if (what != ValveTap.Send.NONE) {
-            b.sent(what, queued = false, now = now)
-            _ui.value = _ui.value.copy(notice = "Dump valves can't be worked from the phone yet: the hub needs an update (spec §5.4). Use a wall panel.")
-        }
-        rebuild()
-    }
+    fun pickMode(zone: Int, mode: Int) = control.climate.pickMode(zone, mode, now()).also { rebuild() }
+    fun pickModeAll(mode: Int) = control.climate.pickModeAll(mode, now()).also { rebuild() }
+    fun bump(zone: Int, delta: Int) = control.climate.bump(zone, delta, now()).also { rebuild() }
 
     // ---------------------------------------------------------- settings --
 
-    fun setPower(dbm: Int) = send(PhoneLink.power(dbm))
-
-    private fun send(cmd: ByteArray) {
-        if (hub?.send(cmd) != true) {
-            _ui.value = _ui.value.copy(notice = "Not connected to the coach")
-        }
+    fun setPower(dbm: Int) {
+        if (hub?.send(PhoneLink.power(dbm)) != true) notice(NOT_CONNECTED)
     }
 
     // -------------------------------------------------------------- view --
 
     private fun rebuild() {
-        val now = SystemClock.elapsedRealtime()
-        val s = store.state
-        val gw = s.gatewayOk(now)
-        for (i in 0..1) {
-            val st = s.valves[i]
-            if (st != null && st.ms != valveStamp[i]) {
-                valveStamp[i] = st.ms
-                if (st.value.nodeFresh) valveSeen[i].note(st.value.position, st.ms) else valveSeen[i].lost = true
-            }
-            valveBtn[i].update(if (gw) valveSeen[i].position(now) else ValveTap.POS_UNKNOWN, now)
-        }
-        val h = hub
+        val now = now()
+        val s = control.store.state
+        val link = hub?.state?.value ?: LinkState.Idle
         _ui.value = _ui.value.copy(
             coach = s,
             now = now,
-            link = h?.state?.value ?: LinkState.Idle,
-            hubInfo = h?.hubInfo?.value,
-            zones = climate.zones.mapIndexed { i, z ->
+            link = link,
+            phase = control.phase(link, now),
+            reason = control.reason(link, now),
+            alert = control.alert(link, now),
+            hubInfo = hub?.hubInfo?.value,
+            zones = control.climate.zones.mapIndexed { i, z ->
                 ZoneView(i, z.valid, z.shownMode, z.shownSetpoint, z.pending, if (z.valid) z.last.insideF else null, z.last.currentMode, z.modePending)
             },
-            valves = (0..1).map { i ->
-                ValveView(i, valveBtn[i].view, valveBtn[i].offersOpen, gw && valveSeen[i].notClosed)
-            },
+            valves = control.valves(now),
+            lightCmd = s.catalog.associate { it.index to control.lightCmd(it.index, now) }.filterValues { it != CoachControl.Cmd.NONE },
+            rampingIndex = control.rampingIndex,
+            catalogStalled = control.catalogStalled(link, now),
         )
     }
 
@@ -290,10 +243,7 @@ class CoachViewModel(app: Application) : AndroidViewModel(app), HubListener {
     init {
         viewModelScope.launch {
             while (isActive) {
-                val now = SystemClock.elapsedRealtime()
-                feedClimate(now)   // also notices a zone going quiet
-                climate.tick(now)
-                confirmTick(now)
+                control.tick(now())
                 rebuild()
                 delay(250)
             }
@@ -301,17 +251,19 @@ class CoachViewModel(app: Application) : AndroidViewModel(app), HubListener {
     }
 
     override fun onCleared() {
+        control.stopRamp()
         hub?.stop()
     }
 
     companion object {
         private const val K_BIOMETRIC = "ask_biometric"
-        private const val CONFIRM_MS = 800L
-        private const val RAMP_REPEAT_MS = 250L
+        private const val GRACE_MS = 60_000L
+        const val NOT_CONNECTED = "Not connected to the coach"
 
-        val MODES = listOf(
-            FireflyDgn.MODE_COOL to "COOL", FireflyDgn.MODE_HEAT to "HEAT", FireflyDgn.MODE_AQUA_HOT to "AQUA",
-            FireflyDgn.MODE_FAN to "FAN", FireflyDgn.MODE_OFF to "OFF",
+        /** Two rows on the screen: COOL HEAT AQUA / FAN OFF. */
+        val MODE_ROWS = listOf(
+            listOf(FireflyDgn.MODE_COOL to "COOL", FireflyDgn.MODE_HEAT to "HEAT", FireflyDgn.MODE_AQUA_HOT to "AQUA"),
+            listOf(FireflyDgn.MODE_FAN to "FAN", FireflyDgn.MODE_OFF to "OFF"),
         )
 
         fun modeName(mode: Int): String = when (mode) {

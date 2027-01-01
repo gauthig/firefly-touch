@@ -3,6 +3,8 @@ package us.firefly.touch.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,19 +20,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import us.firefly.touch.UiModel
-import us.firefly.touch.ble.LinkState
-import us.firefly.touch.logic.ValveTap
-import us.firefly.touch.protocol.FireflyDgn
+import us.firefly.touch.logic.CoachControl
+import us.firefly.touch.logic.TankWarn
 import kotlin.math.roundToInt
 
 const val NA = "--"
@@ -38,10 +43,30 @@ const val NA = "--"
 fun Double.orNa(fmt: (Double) -> String): String = if (isNaN()) NA else fmt(this)
 fun Int?.pct(): String = this?.let { "$it%" } ?: NA
 
+/** About 15 % darker: how a control looks while a finger is on it. */
+fun Color.pressed(): Color = Color(red * 0.85f, green * 0.85f, blue * 0.85f, alpha)
+
+fun levelColor(l: CoachControl.Level): Color = when (l) {
+    CoachControl.Level.ERR -> Fx.Err
+    CoachControl.Level.WARN -> Fx.Warn
+    CoachControl.Level.NORMAL -> Fx.White
+    CoachControl.Level.DIM -> Fx.Dim
+}
+
+fun tankColor(l: TankWarn.Level): Color = when (l) {
+    TankWarn.Level.FULL -> Fx.Err
+    TankWarn.Level.WARN -> Fx.Warn
+    TankWarn.Level.NORMAL -> Fx.White
+}
+
 @Composable
 fun Txt(text: String, color: Color = Fx.White, size: TextUnit = 16.sp, weight: FontWeight = FontWeight.Normal,
-        modifier: Modifier = Modifier, align: TextAlign? = null) {
-    Text(text, color = color, fontSize = size, fontWeight = weight, modifier = modifier, textAlign = align)
+        modifier: Modifier = Modifier, align: TextAlign? = null, oneLine: Boolean = false) {
+    Text(
+        text, color = color, fontSize = size, fontWeight = weight, modifier = modifier, textAlign = align,
+        maxLines = if (oneLine) 1 else Int.MAX_VALUE, softWrap = !oneLine,
+        overflow = if (oneLine) TextOverflow.Ellipsis else TextOverflow.Clip,
+    )
 }
 
 @Composable
@@ -57,24 +82,28 @@ fun Card(modifier: Modifier = Modifier, color: Color = Fx.Card, content: @Compos
 }
 
 @Composable
-fun Chip(text: String, bg: Color, fg: Color) {
+fun Chip(text: String, bg: Color, fg: Color, border: Color? = null) {
     Txt(
         text, fg, 13.sp, FontWeight.Medium,
-        Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 3.dp),
+        Modifier.clip(RoundedCornerShape(50)).background(bg)
+            .let { if (border != null) it.border(2.dp, border, RoundedCornerShape(50)) else it }
+            .padding(horizontal = 10.dp, vertical = 3.dp),
     )
 }
 
 @Composable
 fun Btn(text: String, modifier: Modifier = Modifier, bg: Color = Fx.Btn, fg: Color = Fx.White,
         enabled: Boolean = true, border: Color? = null, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val base = if (enabled) bg else Fx.Card2
     Box(
         modifier
             .heightIn(min = 52.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (enabled) bg else Fx.Card2)
+            .background(if (pressed) base.pressed() else base)
             .let { if (border != null) it.border(2.dp, border, RoundedCornerShape(12.dp)) else it }
-            .clickable(enabled = enabled, onClick = onClick)
-            // Narrow: five mode buttons share a half-width pane on an unfolded phone.
+            .clickable(interactionSource = src, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -82,31 +111,11 @@ fun Btn(text: String, modifier: Modifier = Modifier, bg: Color = Fx.Btn, fg: Col
     }
 }
 
-/** Header, top right, in the panels' order (#133): valve not closed, NO CONNECTION,
- *  tank >= 89 %, VALVE CTRL OFFLINE, then the fuller of grey and black. */
-data class HeaderAlert(val text: String, val color: Color, val blink: Boolean)
-
-fun headerAlert(m: UiModel): HeaderAlert {
-    val now = m.now
-    val c = m.coach
-    val open = m.valves.firstOrNull { it.notClosed }
-    if (open != null) return HeaderAlert("${valveName(open.valve)} VALVE OPEN", Fx.Err, true)
-    if (m.link != LinkState.Ready || !c.g6Ok(now)) return HeaderAlert("NO CONNECTION", Fx.Err, false)
-    val grey = c.tank(FireflyDgn.TANK_GREY, now)
-    val black = c.tank(FireflyDgn.TANK_BLACK, now)
-    val fuller = listOfNotNull(grey?.let { "Grey" to it }, black?.let { "Black" to it }).maxByOrNull { it.second }
-    if (fuller != null && fuller.second >= 89) return HeaderAlert("${fuller.first} ${fuller.second}%", Fx.Err, true)
-    if (m.valves.any { it.view == ValveTap.View.OFFLINE }) return HeaderAlert("VALVE CTRL OFFLINE", Fx.Warn, false)
-    if (fuller == null) return HeaderAlert("Tanks $NA", Fx.Dim, false)
-    return HeaderAlert("${fuller.first} ${fuller.second}%", if (fuller.second >= 80) Fx.Warn else Fx.White, false)
-}
-
-fun valveName(v: Int) = if (v == 0) "GREY" else "BLACK"
-
 @Composable
 fun Header(m: UiModel, title: String = "FIREFLY") {
-    val a = headerAlert(m)
+    val a = m.alert
     val version = m.coach.link?.value?.let { "hub v%d.%02d".format(it.major, it.minor) }
+    val color = levelColor(a.level)
     Row(
         Modifier.fillMaxWidth().background(Fx.Bar).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -114,19 +123,36 @@ fun Header(m: UiModel, title: String = "FIREFLY") {
         Txt(title, Fx.White, 20.sp, FontWeight.Medium)
         if (version != null) {
             Spacer(Modifier.width(8.dp))
-            Txt(version, Fx.Dim, 13.sp)
-        }
-        if (m.demo) {
-            Spacer(Modifier.width(8.dp))
-            Chip("DEMO", Fx.Pend, Fx.Ink)
+            Txt(version, Fx.Dim, 13.sp, oneLine = true)
         }
         Spacer(Modifier.weight(1f))
         val blinkOn = !a.blink || (m.now / 500) % 2 == 0L
-        Box(Modifier.size(10.dp).clip(CircleShape).background(if (blinkOn) a.color.takeIf { it != Fx.White } ?: Fx.Power else Fx.Bar))
+        val dot = if (a.level == CoachControl.Level.NORMAL) Fx.Power else color
+        Box(Modifier.size(10.dp).clip(CircleShape).background(if (blinkOn) dot else Fx.Bar))
         Spacer(Modifier.width(8.dp))
-        Txt(a.text, a.color, 16.sp, FontWeight.Medium)
+        Txt(a.text, color, 16.sp, FontWeight.Medium, oneLine = true)
     }
 }
+
+/** DEMO banner (owner's decision): the whole width, amber, with a way out. */
+@Composable
+fun DemoBanner(leave: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Fx.Pend).padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Txt("DEMO – not connected to your coach", Fx.Ink, 15.sp, FontWeight.Medium, Modifier.weight(1f))
+        Btn("LEAVE", Modifier.width(96.dp), bg = Fx.Ink, fg = Fx.Pend, onClick = leave)
+    }
+}
+
+/** One line under the header saying why there is no connection. */
+@Composable
+fun ReasonStrip(text: String) {
+    Txt(text, Fx.Warn, 14.sp, modifier = Modifier.fillMaxWidth().background(Fx.Card).padding(horizontal = 14.dp, vertical = 6.dp))
+}
+
+fun valveName(v: Int) = CoachControl.valveName(v)
 
 fun volts(v: Double) = v.orNa { "%.1f V".format(it) }
 fun amps(a: Double, signed: Boolean = false) = a.orNa { if (signed) "%+.0f A".format(it) else "%.0f A".format(it) }

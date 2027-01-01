@@ -3,6 +3,7 @@ package us.firefly.touch
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,7 +43,8 @@ import us.firefly.touch.ui.RootActions
 /**
  * One activity. The ViewModel keeps the coach model, the section on screen and the
  * Bluetooth link, so folding or unfolding (a configuration change) changes only the
- * layout. Extras for screenshots and testing: `--ez demo true`, `--es section CLIMATE`.
+ * layout. Extras for screenshots and testing: `--ez demo true`, `--es section CLIMATE`,
+ * `--es scenario valve|full|lost|connecting` (demo only).
  */
 class MainActivity : FragmentActivity() {
     private val vm: CoachViewModel by viewModels()
@@ -60,7 +62,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // Dark bars with light icons, whatever the phone's own theme.
         enableEdgeToEdge(SystemBarStyle.dark(0xFF111729.toInt()), SystemBarStyle.dark(0xFF111729.toInt()))
-        vm.ensureStarted(intent.getBooleanExtra("demo", false))   // no-op after a fold or rotation
+        vm.ensureStarted(intent.getBooleanExtra("demo", false), intent.getStringExtra("scenario"))   // no-op after a fold or rotation
         if (savedInstanceState == null) {
             intent.getStringExtra("section")?.let { s -> Section.entries.firstOrNull { it.name == s }?.let(vm::select) }
         }
@@ -94,6 +96,7 @@ class MainActivity : FragmentActivity() {
                             enableBluetooth = ::enableBluetooth,
                             setBiometric = ::setBiometric,
                             unlock = ::authenticate,
+                            openBluetoothSettings = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                         ),
                     )
                 }
@@ -103,13 +106,14 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!vm.ui.value.demo) vm.retry()
+        vm.foreground()
     }
 
     override fun onStop() {
         super.onStop()
-        // Folding is a configuration change: it must not lock the app.
-        if (!isChangingConfigurations) vm.lock()
+        // Folding is a configuration change: it must not lock the app or drop the link.
+        // Otherwise: STOP any ramp, lock, and let the link go after a 60 s grace.
+        if (!isChangingConfigurations) vm.background()
     }
 
     private fun enableBluetooth() {

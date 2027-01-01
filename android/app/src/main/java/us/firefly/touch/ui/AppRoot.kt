@@ -2,6 +2,8 @@ package us.firefly.touch.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,7 +40,7 @@ import us.firefly.touch.CoachViewModel
 import us.firefly.touch.Section
 import us.firefly.touch.UiModel
 import us.firefly.touch.ble.LinkState
-import us.firefly.touch.protocol.FireflyDgn
+import us.firefly.touch.logic.TankWarn
 
 /** How the window is arranged. Chosen by width (WindowSizeClass), not by device. */
 enum class Layout { COMPACT, TWO_PANE, TABLETOP }
@@ -47,6 +50,7 @@ class RootActions(
     val enableBluetooth: () -> Unit,
     val setBiometric: (Boolean) -> Unit,
     val unlock: () -> Unit,
+    val openBluetoothSettings: () -> Unit,
 )
 
 @Composable
@@ -64,7 +68,8 @@ fun AppRoot(m: UiModel, vm: CoachViewModel, layout: Layout, locked: Boolean, act
 /** States where the owner has to do something before there is anything to show. */
 private fun LinkState.needsSetup() = this is LinkState.NotPaired || this is LinkState.Scanning ||
     this is LinkState.Bonding || this is LinkState.PairAgain || this is LinkState.Failed ||
-    this is LinkState.NeedPermission || this is LinkState.BluetoothOff
+    this is LinkState.NeedPermission || this is LinkState.BluetoothOff || this is LinkState.Removing ||
+    this is LinkState.Removed || this is LinkState.StillBonded
 
 @Composable
 private fun Controls(m: UiModel, vm: CoachViewModel, layout: Layout, actions: RootActions) {
@@ -73,33 +78,38 @@ private fun Controls(m: UiModel, vm: CoachViewModel, layout: Layout, actions: Ro
         when (s) {
             Section.HOME -> HomeScreen(m, vm, mod)
             Section.LIGHTS -> LightsScreen(m, vm, mod)
-            Section.TANKS -> TanksScreen(m, vm, mod)
+            Section.TANKS -> TanksScreen(m, mod)
             Section.CLIMATE -> ClimateScreen(m, vm, mod)
             Section.POWER -> PowerScreen(m, mod)
             Section.SETTINGS -> SettingsScreen(m, vm, { confirmForget = true }, actions.setBiometric, mod)
         }
     }
+    val wideTabs = listOf(Section.LIGHTS, Section.TANKS, Section.CLIMATE, Section.POWER, Section.SETTINGS)
     Column(Modifier.fillMaxSize()) {
         Header(m)
+        if (m.demo) DemoBanner { vm.begin(false) }
+        m.reason?.let { ReasonStrip(it) }
         when (layout) {
             Layout.COMPACT -> {
                 section(m.section, Modifier.weight(1f))
-                TabBar(m, vm, listOf(Section.LIGHTS, Section.TANKS, Section.CLIMATE, Section.POWER, Section.SETTINGS))
+                TabBar(m, vm, listOf(Section.HOME) + wideTabs)
             }
             Layout.TWO_PANE -> {
                 // main_cabinet's idea: home on one side, the chosen section beside it.
                 // On the Fold the split lands on the hinge, which is at the centre.
+                val right = if (m.section == Section.HOME) Section.LIGHTS else m.section
                 Row(Modifier.weight(1f)) {
-                    HomeScreen(m, vm, Modifier.weight(1f))
-                    section(if (m.section == Section.HOME) Section.LIGHTS else m.section, Modifier.weight(1f))
+                    HomeScreen(m, vm, Modifier.weight(1f), hide = right)
+                    section(right, Modifier.weight(1f))
                 }
-                TabBar(m, vm, listOf(Section.LIGHTS, Section.TANKS, Section.CLIMATE, Section.POWER, Section.SETTINGS))
+                TabBar(m, vm, wideTabs)
             }
             Layout.TABLETOP -> {
                 // Half-folded flat: readings above the hinge, controls below it.
-                HomeScreen(m, vm, Modifier.weight(1f))
-                section(if (m.section == Section.HOME) Section.LIGHTS else m.section, Modifier.weight(1f))
-                TabBar(m, vm, listOf(Section.LIGHTS, Section.TANKS, Section.CLIMATE, Section.POWER, Section.SETTINGS))
+                val right = if (m.section == Section.HOME) Section.LIGHTS else m.section
+                HomeScreen(m, vm, Modifier.weight(1f), hide = right)
+                section(right, Modifier.weight(1f))
+                TabBar(m, vm, wideTabs)
             }
         }
     }
@@ -110,8 +120,8 @@ private fun Controls(m: UiModel, vm: CoachViewModel, layout: Layout, actions: Ro
             text = {
                 Text(
                     if (m.demo) "The app goes back to pairing." else
-                        "This phone's app secret and its Bluetooth pairing with firefly-hub are deleted. " +
-                        "To use the app again, pair again with ADD PHONE on main_cabinet.",
+                        "This phone's key for the coach and its Bluetooth pairing are deleted. " +
+                        "To use the app again, pair again with ADD on the MAIN CABINET screen.",
                 )
             },
             confirmButton = { TextButton({ confirmForget = false; if (m.demo) vm.begin(false) else vm.forget() }) { Text(if (m.demo) "LEAVE" else "FORGET") } },
@@ -135,34 +145,40 @@ private fun TabBar(m: UiModel, vm: CoachViewModel, tabs: List<Section>) {
                 Section.POWER -> Fx.Power
                 else -> Fx.Cap
             }
+            var valueColor = Fx.White
             val value = when (s) {
+                Section.HOME -> "⌂"
                 Section.LIGHTS -> m.coach.insideOn(now)?.let { "$it on" } ?: NA
-                Section.TANKS -> m.coach.tank(FireflyDgn.TANK_GREY, now)?.let { "Grey $it%" } ?: NA
+                Section.TANKS -> {
+                    val t = TankWarn.tab(m.coach, m.valves.getOrNull(0)?.notClosed == true, m.valves.getOrNull(1)?.notClosed == true, now)
+                    t?.let { valueColor = tankColor(it.second) }
+                    t?.first ?: NA
+                }
                 Section.CLIMATE -> m.zones.firstOrNull { it.valid }?.insideF?.let { "$it°" } ?: NA
                 Section.POWER -> m.coach.bankA(now)?.socPct.pct()
-                else -> "•••"
+                Section.SETTINGS -> if (m.demo) "Demo" else "•••"
             }
             val sel = m.section == s
+            val src = remember { MutableInteractionSource() }
+            val pressed by src.collectIsPressedAsState()
+            val bg = if (sel) Fx.Card2 else Fx.Card
             Column(
-                Modifier.weight(if (s == Section.SETTINGS) 0.7f else 1f)
+                Modifier.weight(if (s == Section.SETTINGS || s == Section.HOME) 0.8f else 1f)
                     .heightIn(min = 60.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (sel) Fx.Card2 else Fx.Card)
-                    .clickable { vm.select(s) }
-                    .padding(vertical = 6.dp),
+                    .background(if (pressed) bg.pressed() else bg)
+                    .clickable(interactionSource = src, indication = null, role = Role.Tab) { vm.select(s) }
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.width(40.dp).height(3.dp).background(if (sel) color else Color.Transparent))
-                TabTxt(value, Fx.White, 16.sp, maxOneLine = true)
-                TabTxt(if (s == Section.SETTINGS) "MORE" else s.title, color, 11.sp, FontWeight.Medium)
+                // Shrinks for long values ("Both OPEN"), then ellipsizes: never wraps.
+                val size = when { value.length <= 5 -> 16.sp; value.length <= 8 -> 14.sp; else -> 12.sp }
+                Txt(value, valueColor, size, oneLine = true)
+                Txt(s.title, color, 11.sp, FontWeight.Medium, oneLine = true)
             }
         }
     }
-}
-
-@Composable
-private fun TabTxt(text: String, color: Color, size: androidx.compose.ui.unit.TextUnit, weight: FontWeight = FontWeight.Normal, maxOneLine: Boolean = false) {
-    Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = if (maxOneLine) 1 else Int.MAX_VALUE)
 }
 
 @Composable
@@ -174,17 +190,26 @@ private fun PairingScreen(m: UiModel, vm: CoachViewModel, actions: RootActions) 
         Txt("FIREFLY", Fx.White, 28.sp, FontWeight.Medium)
         Txt("Pair this phone with your coach", Fx.Cap, 18.sp)
         Card(Modifier.fillMaxWidth()) {
-            Step("1", "On main_cabinet, hold the UPDATES chip, then tap ADD PHONE. A code appears there.")
-            Step("2", "Tap PAIR below. Android asks to pair with firefly-hub: type the 6-digit code main_cabinet shows.")
-            Step("3", "Wait here. The app sets itself up with the coach; this has to happen within 10 minutes of pairing.")
+            Step("1", "On the MAIN CABINET screen, hold UPDATES OFF (top middle) for 2 seconds. Tap ADD. A 6-digit code appears. You have 2 minutes.")
+            Step("2", "Tap PAIR below. When Android asks, type that code.")
+            Step("3", "Wait here until the app opens.")
         }
         val state = m.link
-        Txt(state.text, if (state is LinkState.Failed || state is LinkState.PairAgain) Fx.Warn else Fx.White, 16.sp)
+        val bad = state is LinkState.Failed || state is LinkState.PairAgain || state is LinkState.StillBonded
+        Txt(state.text, if (bad) Fx.Warn else Fx.White, 16.sp)
         when (state) {
             LinkState.NeedPermission -> Btn("ALLOW BLUETOOTH", Modifier.fillMaxWidth(), Fx.Tanks, Fx.Ink) { actions.askPermission() }
             LinkState.BluetoothOff -> Btn("TURN BLUETOOTH ON", Modifier.fillMaxWidth(), Fx.Tanks, Fx.Ink) { actions.enableBluetooth() }
-            is LinkState.PairAgain -> Btn("FORGET AND PAIR AGAIN", Modifier.fillMaxWidth(), Fx.Tanks, Fx.Ink) { vm.forget(); vm.pair() }
-            LinkState.Scanning, LinkState.Bonding -> Btn("WAITING...", Modifier.fillMaxWidth(), enabled = false) {}
+            is LinkState.PairAgain -> Btn("PAIR AGAIN", Modifier.fillMaxWidth(), Fx.Tanks, Fx.Ink) { vm.pairAgain() }
+            LinkState.Scanning, LinkState.Bonding -> {
+                Btn("WAITING...", Modifier.fillMaxWidth(), enabled = false) {}
+                Btn("CANCEL", Modifier.fillMaxWidth()) { vm.cancelPairing() }
+            }
+            LinkState.Removing -> Btn("WAITING...", Modifier.fillMaxWidth(), enabled = false) {}
+            LinkState.StillBonded -> {
+                Btn("OPEN BLUETOOTH SETTINGS", Modifier.fillMaxWidth(), Fx.Tanks, Fx.Ink) { actions.openBluetoothSettings() }
+                Btn("CHECK AGAIN", Modifier.fillMaxWidth()) { vm.retry() }
+            }
             else -> Btn("PAIR", Modifier.fillMaxWidth(), Fx.Tanks, Fx.Ink) { vm.pair() }
         }
         Btn("TRY THE DEMO (no coach)", Modifier.fillMaxWidth()) { vm.begin(true) }

@@ -32,17 +32,23 @@ class SecretStore(context: Context) {
         }
     }
 
-    fun save(secret: ByteArray) {
+    /**
+     * Encrypts and stores [secret]; false if the Keystore or the disk refused (the
+     * caller shows that, rather than sending the hub a secret this phone cannot keep).
+     */
+    fun save(secret: ByteArray): Boolean = try {
         val c = Cipher.getInstance(TRANSFORM)
         c.init(Cipher.ENCRYPT_MODE, key())
         prefs.edit()
             .putString(K_CT, Base64.encodeToString(c.doFinal(secret), Base64.NO_WRAP))
             .putString(K_IV, Base64.encodeToString(c.iv, Base64.NO_WRAP))
-            .apply()
+            .commit()   // on disk before the hub is told: apply() could lose it to a crash
+    } catch (e: Exception) {
+        false
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        runCatching { prefs.edit().clear().commit() }
         runCatching { keyStore().deleteEntry(ALIAS) }
     }
 

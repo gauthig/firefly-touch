@@ -2,11 +2,13 @@ package us.firefly.touch
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import us.firefly.touch.protocol.PhoneLink
 import us.firefly.touch.protocol.PhoneLink.Status
+import java.io.File
 
 private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 private fun bytes(vararg b: Int) = ByteArray(b.size) { b[it].toByte() }
@@ -110,5 +112,45 @@ class PhoneLinkTest {
         assertNull(PhoneLink.decodeCommand(bytes(0x24, 0, 0, 0, 0, 0x60, 0x03)))   // +864 min: past +14 h
         assertEquals(PhoneLink.Command.Sync, PhoneLink.decodeCommand(bytes(0x26)))
         assertNull(PhoneLink.decodeCommand(bytes(0x26, 0)))
+    }
+
+    /**
+     * The numbers this app speaks, read from the C header the hub is built from
+     * (components/phone_link/include/phone_link.h), so the two cannot drift apart.
+     * The C host test computes its answers rather than listing them, so the HMAC
+     * vectors above were produced from the C pl_answer() once and pinned.
+     */
+    @Test
+    fun constantsMatchTheCHeader() {
+        val f = listOf("../../components", "../components").map { File(it, "phone_link/include/phone_link.h") }
+            .firstOrNull { it.exists() }
+        assertNotNull("components/phone_link/include/phone_link.h not found from ${File(".").absolutePath}", f)
+        val text = f!!.readText()
+        val c = Regex("""(?m)^\s*(?:#define\s+)?(PL_[A-Z0-9_]+)\s*=?\s*(0x[0-9A-Fa-f]+|\d+)u?\b""")
+            .findAll(text).associate { m ->
+                val v = m.groupValues[2]
+                m.groupValues[1] to (if (v.startsWith("0x")) v.substring(2).toInt(16) else v.toInt())
+            }
+        val kotlin = mapOf(
+            "PL_PROTOCOL_VERSION" to PhoneLink.PROTOCOL_VERSION, "PL_SECRET_LEN" to PhoneLink.SECRET_LEN,
+            "PL_CHALLENGE_LEN" to PhoneLink.CHALLENGE_LEN, "PL_ANSWER_LEN" to PhoneLink.ANSWER_LEN,
+            "PL_NAME_MAX" to PhoneLink.NAME_MAX,
+            "PL_SES_HELLO" to PhoneLink.SES_HELLO, "PL_SES_SET_SECRET" to PhoneLink.SES_SET_SECRET,
+            "PL_SES_ANSWER" to PhoneLink.SES_ANSWER, "PL_SES_CHALLENGE" to PhoneLink.SES_CHALLENGE,
+            "PL_SES_RESULT" to PhoneLink.SES_RESULT, "PL_ROLE_PHONE" to PhoneLink.ROLE_PHONE,
+            "PL_RES_OK" to PhoneLink.Result.OK.code, "PL_RES_WRONG" to PhoneLink.Result.WRONG.code,
+            "PL_RES_NEED_SECRET" to PhoneLink.Result.NEED_SECRET.code, "PL_RES_PAIR_AGAIN" to PhoneLink.Result.PAIR_AGAIN.code,
+            "PL_RES_REFUSED" to PhoneLink.Result.REFUSED.code, "PL_RES_LAPTOP_OK" to PhoneLink.Result.LAPTOP_OK.code,
+            "PL_RES_OLD_PROTOCOL" to PhoneLink.Result.OLD_PROTOCOL.code,
+            "PL_MSG_CATALOG" to PhoneLink.MSG_CATALOG, "PL_MSG_LIGHT" to PhoneLink.MSG_LIGHT,
+            "PL_MSG_TANK" to PhoneLink.MSG_TANK, "PL_MSG_DGN" to PhoneLink.MSG_DGN, "PL_MSG_LINK" to PhoneLink.MSG_LINK,
+            "PL_LINK_G6" to PhoneLink.LINK_G6, "PL_LINK_GATEWAY" to PhoneLink.LINK_GATEWAY,
+            "PL_LINK_UPDATES" to PhoneLink.LINK_UPDATES,
+            "PL_CMD_DIMMER" to PhoneLink.CMD_DIMMER, "PL_CMD_SWEEP" to PhoneLink.CMD_SWEEP,
+            "PL_CMD_HVAC" to PhoneLink.CMD_HVAC, "PL_CMD_TIME" to PhoneLink.CMD_TIME, "PL_CMD_POWER" to PhoneLink.CMD_POWER,
+        ) + PhoneLink.DimAction.entries.associate { "PL_DIM_${it.name}" to it.code }
+        for ((name, v) in kotlin) assertEquals(name, c[name], v)
+        // SYNC arrived with hub v2.17; checked once the header on this branch has it.
+        c["PL_CMD_SYNC"]?.let { assertEquals("PL_CMD_SYNC", it, PhoneLink.CMD_SYNC) }
     }
 }
