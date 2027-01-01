@@ -14,6 +14,7 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.os.SystemClock
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -301,31 +302,29 @@ class BleHub(
             override fun onReceive(c: Context, i: Intent) {
                 val d = deviceExtra(i) ?: return
                 if (d.address != dev.address) return
-                when (i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
-                    BluetoothDevice.BOND_BONDED -> {
-                        endBonding()
-                        // A new bond: any secret from an older pairing is worthless.
-                        secrets.clear()
-                        prefs.edit().putString(K_ADDRESS, d.address).apply()
-                        connect(d)
-                    }
-                    BluetoothDevice.BOND_NONE -> {
-                        endBonding()
-                        _state.value = LinkState.Failed(
-                            "Pairing failed. Check the code, and that ADD is on, on the MAIN CABINET screen.",
-                        )
-                    }
-                }
+                bondResult(d, i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR))
             }
         }
         bondReceiver = receiver
-        // A system broadcast: delivered to a receiver that is not exported.
+        // ACTION_BOND_STATE_CHANGED comes from the Bluetooth process, not the system
+        // server: a NOT_EXPORTED receiver never hears it (Galaxy Z Fold, Android 17,
+        // 2027-01-01: the bond completed and the app waited on). Hence EXPORTED, and
+        // the poll below in case a vendor build drops the broadcast anyway.
         ContextCompat.registerReceiver(
             context, receiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED,
+            ContextCompat.RECEIVER_EXPORTED,
         )
         bondTimeout = scope.launch {
-            delay(BOND_MS)
+            val until = SystemClock.elapsedRealtime() + BOND_MS
+            var seenBonding = false
+            while (_state.value == LinkState.Bonding && SystemClock.elapsedRealtime() < until) {
+                delay(500)
+                when (dev.bondState) {
+                    BluetoothDevice.BOND_BONDING -> seenBonding = true
+                    BluetoothDevice.BOND_BONDED -> bondResult(dev, BluetoothDevice.BOND_BONDED)
+                    BluetoothDevice.BOND_NONE -> if (seenBonding) bondResult(dev, BluetoothDevice.BOND_NONE)
+                }
+            }
             if (_state.value == LinkState.Bonding) {
                 cancelPairing()
                 _state.value = LinkState.Failed("No code entered in time. Start again on MAIN CABINET.")
@@ -334,6 +333,26 @@ class BleHub(
         if (!dev.createBond()) {
             endBonding()
             _state.value = LinkState.Failed("Android refused to start pairing. Turn Bluetooth off and on, then try again.")
+        }
+    }
+
+    /** The broadcast and the poll both land here; whichever comes first wins. */
+    private fun bondResult(d: BluetoothDevice, state: Int) {
+        if (_state.value != LinkState.Bonding) return
+        when (state) {
+            BluetoothDevice.BOND_BONDED -> {
+                endBonding()
+                // A new bond: any secret from an older pairing is worthless.
+                secrets.clear()
+                prefs.edit().putString(K_ADDRESS, d.address).apply()
+                connect(d)
+            }
+            BluetoothDevice.BOND_NONE -> {
+                endBonding()
+                _state.value = LinkState.Failed(
+                    "Pairing failed. Check the code, and that ADD is on, on the MAIN CABINET screen.",
+                )
+            }
         }
     }
 
