@@ -5,6 +5,15 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+### Added (#151, #152: phone app stages 0 and 1)
+
+- **Services hub on the RV-C bus** at source address `0x86` (hub v2.12): it reads lights, tanks and
+  the gateway's DGNs, sends nothing until it has heard the G6, and counts any other node using its
+  address. Proven on the coach by turning the entry light on and off from the hub.
+- **Bluetooth LE on the hub** (NimBLE, hub v2.11): a range test showed -43 to -64 dBm across the
+  coach and outside at +20 dBm. It now runs at +9 dBm; the level can be changed while running
+  and is kept (hub v2.13; USB `ble power <dBm>` until the app exists).
+
 ### Changed (#148)
 
 - **One local secrets file for every project.** The network key, passwords and Bluetooth

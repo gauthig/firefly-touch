@@ -21,9 +21,11 @@ shore, solar and climate go blank everywhere, and the wireless panel loses its
 lights too.
 
 A fourth rule came with remote updates (#140): **firmware goes through its own box.** The
-*services hub* sits next to the gateway and does nothing else for now. A laptop joins the hub's
+*services hub* sits next to the gateway. A laptop joins the hub's
 own Wi-Fi network, uploads a signed image, and the hub passes it to the device over the same
 signed radio. The busy gateway is not involved, and no device joins the coach's Wi-Fi.
+For the coming phone app (#142) the hub is also on the RV-C bus at `0x86`, a panel without a
+screen (#152), and advertises Bluetooth LE (#151); the app itself is not built yet.
 
 ## Architecture
 
@@ -40,8 +42,9 @@ graph TB
     MAIN["<b>main_cabinet</b> · 0x83<br/>7-inch panel<br/><i>CAN; radio for updates only</i>"]
     BED["<b>bedroom_remote</b><br/>4.3-inch panel<br/><i>wireless, no CAN</i>"]
     VALVE["<b>valve node</b><br/>ESP32-S3 relay board, headless<br/><i>in the basement bay</i>"]
-    HUB["<b>services hub</b><br/>ESP32-S3 RS485-CAN, headless<br/><i>stool room; remote updates</i>"]
+    HUB["<b>services hub</b> · 0x86<br/>ESP32-S3 RS485-CAN, headless<br/><i>stool room; remote updates, phone link</i>"]
     LAP["Laptop<br/><i>tools/remote_flash.py</i>"]
+    PH["Phone<br/><i>app coming, #142</i>"]
 
     ET["Micro-Air EasyTouch 355<br/>3-zone thermostat"]
 
@@ -60,6 +63,7 @@ graph TB
     SEE === GW
     SEE === MID
     SEE === MAIN
+    G6A === HUB
 
     GW ==>|"custom DGNs 0FFC0 to 0FFCF<br/>battery, shore, solar, climate, valves"| MID
     GW ==>|"custom DGNs 0FFC0 to 0FFCF"| MAIN
@@ -73,6 +77,7 @@ graph TB
     GW -->|BLE| WD
     GW -->|BLE| SOL
     GW -->|"BLE, connect-poll-release"| ET
+    PH -->|"BLE, NimBLE"| HUB
 
     LAP -.->|"Wi-Fi fireflyupdate (WPA2)<br/>off by default; signed image"| HUB
     HUB <-.->|"ESP-NOW, signed<br/>update pieces, on/off request"| MAIN
@@ -88,11 +93,11 @@ graph TB
     classDef tool fill:#13202B,stroke:#38BDF8,color:#EDE4D3,stroke-dasharray: 4 3
     class GW,MID,BED,MAIN,VALVE,HUB panel
     class G6A,SEE,FSW,BAT,WD,SOL,VGY,VBK,ET coach
-    class LAP tool
+    class LAP,PH tool
 ```
 
 Double lines are the shared RV-C bus, dashed lines are radio (ESP-NOW, and the hub's Wi-Fi),
-and plain lines are Bluetooth or direct wiring. The hub's lines carry firmware only, and only
+and plain lines are Bluetooth or direct wiring. The hub's radio lines carry firmware only, and only
 while an update is running; the valve node will join them in #140 step 4.
 
 **Valves go through the gateway.** A wired panel puts a valve command on the bus, the
@@ -109,7 +114,7 @@ way. The factory switches work whatever happens to the gateway or the radio.
 | **`mid_coach`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, tanks with dump valves, power. | RV-C CAN; radio for remote updates only |
 | **`main_cabinet`** | Waveshare ESP32-S3-Touch-LCD-7B (1024×600) | Home dashboard, floor-plan lights, outside lights, climate, power, solar, tanks. The UPDATES chip turns the hub's update network on and off. | RV-C CAN; radio for remote updates only |
 | **`bedroom_remote`** | Waveshare ESP32-S3-Touch-LCD-4.3B | Lights, climate, power. No CAN wiring. | ESP-NOW (signed) |
-| **services hub** | Waveshare ESP32-S3-RS485-CAN | Headless, in the stool room beside the gateway. Remote firmware updates (#140): runs its own WPA2 Wi-Fi network `fireflyupdate`, **off by default**, takes a signed image from a laptop and passes it to the device piece by piece. Can also update itself. Turned on by power-up (30 min), its USB cable, or `main_cabinet`'s UPDATES chip. Own project: `hub/`. | Wi-Fi (its own network), ESP-NOW |
+| **services hub** | Waveshare ESP32-S3-RS485-CAN | Headless, in the stool room beside the gateway. Remote firmware updates (#140): runs its own WPA2 Wi-Fi network `fireflyupdate`, **off by default**, takes a signed image from a laptop and passes it to the device piece by piece. Can also update itself. Turned on by power-up (30 min), its USB cable, or `main_cabinet`'s UPDATES chip. On the RV-C bus as a panel without a screen (#152) and advertising Bluetooth LE at +9 dBm, changeable and kept (#151), for the coming phone app (#142). Own project: `hub/`. | RV-C CAN `0x86`, BLE (NimBLE), Wi-Fi (its own network), ESP-NOW |
 | **valve node** | Waveshare ESP32-S3-ETH-8DI-8RO | Headless, in the bay. Drives the two dump valves and reports their position from reed sensors, so a valve moved with the wall rocker shows too. Relay interlock and an independent 2 s cut-off. Own project: `valves/`. | ESP-NOW |
 
 **Retired:** `hvac_panel` (a 4.3B that held the thermostat link) and the basement Bluetooth
