@@ -128,6 +128,14 @@ static void window_toggle(const char *why)
 static void net_rx(uint8_t type, const uint8_t *payload, size_t len, void *ctx)
 {
     (void)ctx;
+    if (type == ESPNOW_FW_FRAME_PAIR_CMD) {
+        fw_pair_cmd_t pc;
+        if (fw_wire_read_pair_cmd(payload, (uint32_t)len, &pc)) {
+            ESP_LOGI(TAG, "pairing request %u from %s", pc.action, hub_role_name(pc.role));
+            hub_ble_pair_cmd(&pc);
+        }
+        return;
+    }
     fw_net_cmd_t c;
     if (type != ESPNOW_FW_FRAME_NET_CMD || !fw_wire_read_net_cmd(payload, (uint32_t)len, &c)) {
         return;
@@ -262,6 +270,10 @@ static void usb_command(const char *line)
         ESP_LOGW(TAG, "restarting (USB)");
         vTaskDelay(pdMS_TO_TICKS(200));
         esp_restart();
+    } else if (strcmp(line, "ble pair") == 0) {
+        hub_ble_pair_usb(false);
+    } else if (strcmp(line, "ble forget") == 0) {
+        hub_ble_pair_usb(true);
     } else if (strncmp(line, "ble power ", 10) == 0) {
         hub_ble_set_power(atoi(line + 10));
     } else if (strcmp(line, "can") == 0) {
@@ -282,7 +294,7 @@ static void usb_command(const char *line)
                      ok ? "sent" : "NOT sent (G6 not heard yet, or CAN down)");
         }
     } else if (line[0] != '\0') {
-        ESP_LOGW(TAG, "USB commands: net on | net off | reboot | can | light <n> on|off | ble power <dBm>");
+        ESP_LOGW(TAG, "USB commands: net on | net off | reboot | can | light <n> on|off | ble power <dBm> | ble pair | ble forget");
     }
 }
 

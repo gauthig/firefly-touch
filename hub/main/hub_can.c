@@ -45,6 +45,7 @@ typedef struct {
     bool     valid;
     bool     known;
     uint32_t ms;
+    uint8_t  raw[8];           /* the frame, for the phone */
 } tank_state_t;
 
 /* The gateway's block, 0FFC0-0FFCF: the last frame of each, and how many. */
@@ -67,6 +68,8 @@ static volatile uint32_t s_tx_ok;
 static volatile uint32_t s_tx_fail;
 static volatile uint32_t s_tx_refused;
 static volatile uint32_t s_clash;   /* frames from another node using our address */
+static hub_can_listener_t s_listener;
+#define GATEWAY_STALE_MS 15000u
 
 static uint32_t now_ms(void)
 {
@@ -82,9 +85,15 @@ static void on_dimmer_status(const twai_message_t *m)
         return;
     }
     dimmer_state_t *d = &s_dimmers[st.instance];
+    const bool changed = !d->known || d->level != st.operating_level || d->on != st.load_on;
     d->level = st.operating_level;
     d->on = st.load_on;
     d->known = true;
+    const hub_can_listener_t fn = s_listener;
+    if (changed && fn != NULL) {
+        const uint8_t v[8] = { st.operating_level, st.load_on ? 1u : 0u };
+        fn(HUB_CAN_LIGHT, st.instance, v);
+    }
 }
 
 static void on_tank_status(const twai_message_t *m)
@@ -93,10 +102,19 @@ static void on_tank_status(const twai_message_t *m)
     if (!rvc_decode_tank_status(m->data, m->data_length_code, &st) || st.instance >= TANK_SLOTS) {
         return;
     }
-    s_tanks[st.instance].percent = st.percent;
-    s_tanks[st.instance].valid = st.valid;
-    s_tanks[st.instance].ms = now_ms();
-    s_tanks[st.instance].known = true;
+    tank_state_t *tk = &s_tanks[st.instance];
+    const bool changed = !tk->known || m->data_length_code != 8 || memcmp(tk->raw, m->data, 8) != 0;
+    tk->percent = st.percent;
+    tk->valid = st.valid;
+    tk->ms = now_ms();
+    tk->known = true;
+    if (m->data_length_code == 8) {
+        memcpy(tk->raw, m->data, 8);
+    }
+    const hub_can_listener_t fn = s_listener;
+    if (changed && fn != NULL && m->data_length_code == 8) {
+        fn(HUB_CAN_TANK, st.instance, tk->raw);
+    }
 }
 
 static void can_rx_task(void *arg)
@@ -135,6 +153,10 @@ static void can_rx_task(void *arg)
             memcpy(g->data, m.data, 8);
             g->ms = now_ms();
             g->count++;
+            const hub_can_listener_t fn = s_listener;
+            if (fn != NULL) {
+                fn(HUB_CAN_DGN, (uint8_t)(id.dgn & 0xFFu), m.data);
+            }
         }
     }
 }
@@ -225,6 +247,57 @@ bool hub_can_send_dimmer(uint8_t instance, rvc_dimmer_cmd_t cmd, uint8_t level)
         return false;
     }
     return true;
+}
+
+bool hub_can_send_dgn(uint32_t dgn, const uint8_t data[8])
+{
+    if (!s_up || !s_g6_heard || !fdgn_is_ours(dgn)) {
+        s_tx_refused++;
+        return false;
+    }
+    tx_item_t it = { .id = rvc_id_pack(RVC_PRIORITY_DEFAULT, dgn, OUR_SA) };
+    memcpy(it.data, data, 8);
+    if (xQueueSend(s_tx_queue, &it, 0) != pdTRUE) {
+        s_tx_refused++;
+        return false;
+    }
+    return true;
+}
+
+bool hub_can_gateway_alive(void)
+{
+    const dgn_state_t *hb = &s_dgns[FDGN_GW_HEARTBEAT - FDGN_FIRST];
+    return hb->count > 0u && now_ms() - hb->ms < GATEWAY_STALE_MS;
+}
+
+void hub_can_set_listener(hub_can_listener_t fn)
+{
+    s_listener = fn;
+}
+
+void hub_can_snapshot(hub_can_listener_t fn)
+{
+    for (unsigned i = 1; i < 256u; i++) {
+        const dimmer_state_t d = s_dimmers[i];
+        if (d.known) {
+            const uint8_t v[8] = { d.level, d.on ? 1u : 0u };
+            fn(HUB_CAN_LIGHT, (uint8_t)i, v);
+        }
+    }
+    for (unsigned i = 0; i < TANK_SLOTS; i++) {
+        if (s_tanks[i].known) {
+            uint8_t raw[8];
+            memcpy(raw, s_tanks[i].raw, 8);
+            fn(HUB_CAN_TANK, (uint8_t)i, raw);
+        }
+    }
+    for (unsigned i = 0; i < 16u; i++) {
+        if (s_dgns[i].count > 0u) {
+            uint8_t raw[8];
+            memcpy(raw, s_dgns[i].data, 8);
+            fn(HUB_CAN_DGN, (uint8_t)((FDGN_FIRST + i) & 0xFFu), raw);
+        }
+    }
 }
 
 esp_err_t hub_can_start(void)
