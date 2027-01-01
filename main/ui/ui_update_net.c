@@ -331,10 +331,10 @@ static void paint_pairing(pp_view_t v)
         snprintf(buf, sizeof(buf), "PAIRING  -  %u:%02u LEFT", secs / 60u, secs % 60u);
         put(s_pr_lbl, buf);
         put(s_pr_val, v == PP_VIEW_WAITING
-                          ? "Pick firefly-hub in the phone's Bluetooth list\n(or in the Firefly app)"
-                          : "Pick firefly-hub in the phone's Bluetooth list");
+                          ? "Now pair firefly-hub on the phone or laptop\n(Firefly app: tap PAIR). The code appears here."
+                          : "Type this code on the phone or laptop");
         ink(s_pr_val, C_WHITE);
-        put(s_pr_lbl2, "WHEN ASKED, TYPE");
+        put(s_pr_lbl2, "CODE");
         snprintf(buf, sizeof(buf), "%03u %03u", (unsigned)(s_p.code / 1000u) % 1000u,
                  (unsigned)(s_p.code % 1000u));
         put(s_pr_code, buf);

@@ -220,6 +220,9 @@ static void test_commands(void)
     const uint8_t p10[] = { PL_CMD_POWER, 10 };
     const uint8_t pneg[] = { PL_CMD_POWER, (uint8_t)-3 };
     assert(!pl_decode_command(p10, 2, &c) && !pl_decode_command(pneg, 2, &c));
+    const uint8_t sync[] = { PL_CMD_SYNC, 0 };
+    assert(pl_decode_command(sync, 1, &c) && c.type == PL_CMD_SYNC);
+    assert(!pl_decode_command(sync, 2, &c));
     const uint8_t unk[] = { 0x7F };
     assert(!pl_decode_command(unk, 1, &c) && !pl_decode_command(NULL, 0, &c));
 }

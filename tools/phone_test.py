@@ -56,7 +56,7 @@ SES_HELLO, SES_SET_SECRET, SES_ANSWER, SES_CHALLENGE, SES_RESULT = 0x01, 0x02, 0
 RESULTS = {0: "OK", 1: "WRONG", 2: "NEED_SECRET", 3: "PAIR_AGAIN", 4: "REFUSED", 5: "LAPTOP_OK",
            6: "OLD_PROTOCOL"}
 MSG_CATALOG, MSG_LIGHT, MSG_TANK, MSG_DGN, MSG_LINK = 0x41, 0x42, 0x43, 0x44, 0x45
-CMD_DIMMER, CMD_SWEEP, CMD_HVAC, CMD_POWER = 0x21, 0x22, 0x23, 0x25
+CMD_DIMMER, CMD_SWEEP, CMD_HVAC, CMD_POWER, CMD_SYNC = 0x21, 0x22, 0x23, 0x25, 0x26
 # Climate (docs/RVC-CUSTOM-DGNS.md, 0FFC0 status / 0FFCA command), EasyTouch mode numbers.
 MODES = {"off": 0, "fan": 1, "cool": 2, "aqua": 4, "heat": 7}
 MODE_NAMES = {0: "off", 1: "fan", 2: "cool", 4: "aqua-hot", 7: "electric heat", 11: "auto"}
@@ -194,6 +194,7 @@ async def run(args, role: int) -> None:
             return
         names: dict = {}
         await subscribe(client, STATUS, lambda _c, d: show_status(bytes(d), names))
+        await client.write_gatt_char(COMMAND, bytes([CMD_SYNC]), response=True)   # listening: send it all
         await asyncio.sleep(3.0)   # the catalog and snapshot first
         if args.light:
             inst, what = int(args.light[0]), args.light[1].lower()

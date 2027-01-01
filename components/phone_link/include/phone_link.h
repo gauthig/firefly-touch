@@ -144,6 +144,10 @@ typedef enum {
     PL_CMD_HVAC   = 0x23,      /* the 0FFCA 8 bytes */
     PL_CMD_TIME   = 0x24,      /* unix time u32, UTC offset in minutes i16 */
     PL_CMD_POWER  = 0x25,      /* dBm: 3 6 9 12 15 18 20 */
+    PL_CMD_SYNC   = 0x26,      /* no argument: "subscribed and listening" -- the hub sends the
+                                * catalog and everything it holds, then changes. Sent after every
+                                * sign-in; the hub streams nothing before it (#154: an OS may keep
+                                * a subscription from an earlier app run and not write it again). */
 } pl_cmd_type_t;
 
 typedef enum {
