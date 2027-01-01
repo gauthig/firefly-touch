@@ -16,6 +16,7 @@
  * goes off by itself under the rules in components/fw_update (fw_window_*).
  */
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
@@ -38,6 +39,7 @@
 #include "espnow_link.h"
 #include "fw_update.h"
 #include "hub.h"
+#include "hub_can.h"
 
 static const char *TAG = "hub";
 
@@ -260,8 +262,27 @@ static void usb_command(const char *line)
         ESP_LOGW(TAG, "restarting (USB)");
         vTaskDelay(pdMS_TO_TICKS(200));
         esp_restart();
+    } else if (strncmp(line, "ble power ", 10) == 0) {
+        hub_ble_set_power(atoi(line + 10));
+    } else if (strcmp(line, "can") == 0) {
+        hub_can_report();
+    } else if (strncmp(line, "light ", 6) == 0) {
+        /* Test only (#152): "light <instance> on|off", the frame a panel sends. */
+        char *end = NULL;
+        const long inst = strtol(line + 6, &end, 10);
+        const bool on = end != NULL && strcmp(end, " on") == 0;
+        const bool off = end != NULL && strcmp(end, " off") == 0;
+        if (inst < 0 || inst > 250 || (!on && !off)) {
+            ESP_LOGW(TAG, "usage: light <instance> on|off");
+        } else {
+            const bool ok = hub_can_send_dimmer((uint8_t)inst,
+                                                on ? RVC_DIMMER_CMD_ON_DELAY : RVC_DIMMER_CMD_OFF,
+                                                RVC_LEVEL_MAX);
+            ESP_LOGW(TAG, "light %ld %s: %s", inst, on ? "ON" : "OFF",
+                     ok ? "sent" : "NOT sent (G6 not heard yet, or CAN down)");
+        }
     } else if (line[0] != '\0') {
-        ESP_LOGW(TAG, "USB commands: net on | net off | reboot");
+        ESP_LOGW(TAG, "USB commands: net on | net off | reboot | can | light <n> on|off | ble power <dBm>");
     }
 }
 
@@ -401,14 +422,14 @@ static void confirm_task(void *arg)
         espnow_link_get_auth_stats(&a);
         const bool ap = CONFIG_FIREFLY_HUB_BOOT_WINDOW_MIN == 0 || s_ap_on;
         const bool heard = a.rx_signed_ok > 0u;
-        if (s_parts_ok && ap && heard) {
+        if (s_parts_ok && ap && heard && hub_ble_up()) {
             esp_ota_mark_app_valid_cancel_rollback();
             ESP_LOGW(TAG, "new image confirmed (%s)", running->label);
             break;
         }
         if (now_ms() >= CONFIRM_LIMIT_MS) {
             ESP_LOGE(TAG, "new image not healthy after %u s (%s%s%s): rolling back",
-                     (unsigned)(CONFIRM_LIMIT_MS / 1000u), s_parts_ok ? "" : "radio/sender/web down ",
+                     (unsigned)(CONFIRM_LIMIT_MS / 1000u), s_parts_ok && hub_ble_up() ? "" : "radio/sender/web/Bluetooth down ",
                      ap ? "" : "update network down ", heard ? "" : "no signed frame heard");
             esp_ota_mark_app_invalid_rollback_and_reboot();   /* does not return */
         }
@@ -435,6 +456,12 @@ void app_main(void)
     }
 
     espnow_link_set_net_rx_cb(net_rx, NULL);
+    /* espnow_link turns radio power saving off; Wi-Fi and Bluetooth together
+     * need it on (coexistence), as on the gateway. */
+    esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    const bool ble = hub_ble_start() == ESP_OK;
+    /* The hub runs without CAN too (bench, cable not fitted): it just hears nothing. */
+    hub_can_start();
     ap_prepare();
     const bool sender = hub_send_start() == ESP_OK;
     const bool web = hub_web_start() == ESP_OK;
@@ -443,7 +470,7 @@ void app_main(void)
     }
     xTaskCreate(tick_task, "hub_tick", 3072, NULL, 5, NULL);
     xTaskCreate(usb_task, "hub_usb", 3072, NULL, 3, NULL);
-    s_parts_ok = link == ESP_OK && sender && web;
+    s_parts_ok = link == ESP_OK && sender && web && ble;
     xTaskCreate(confirm_task, "hub_confirm", 3072, NULL, 3, NULL);
 
     for (;;) {
@@ -456,5 +483,7 @@ void app_main(void)
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), s_ap_on ? "ON" : "off",
                  hub_window_minutes_left(), st.tx_signed, st.tx_failed, st.rx_signed_ok);
+        hub_ble_report();
+        hub_can_report();
     }
 }

@@ -105,6 +105,9 @@ One custom 128-bit service. Four characteristics, all needing an encrypted, bond
 | `update` | write without response, indicate | image upload: offer, pieces, result (§7) |
 
 MTU requested: 247. LE 2M PHY and data length extension on, when the phone supports them.
+Transmit power: **+9 dBm** to start, **changed at will from the app** (Settings: Normal +9 dBm / Strong
++20 dBm), stored on the hub and applied at once (`POWER` command, §5.3). Owner's choice 2027-01-01 after the range walk (#151): at +20 dBm the phone read -43 dBm in the bedroom, -55 in the cab and
+-64 outside, so +9 still leaves a solid link and carries about a third as far beyond the coach.
 
 ### 5.3 Messages
 
@@ -136,6 +139,7 @@ From the app (`command`):
 | `HVAC` | the `0FFCA` payload | forwards it to the bus |
 | `VALVE_OPEN_ARM` / `VALVE_OPEN_CONFIRM` / `VALVE_CLOSE` | valve, token | §5.4 |
 | `TIME` | Unix time, UTC offset | sets the hub's clock (for later timers) |
+| `POWER` | dBm (3, 6, 9, 12, 15, 18 or 20) | the hub's Bluetooth power, stored and applied at once; the app offers +9 and +20 |
 
 ### 5.4 Dump valves on the phone
 
@@ -214,7 +218,8 @@ stage and recorded in `docs/SYSTEM.md`. No figure is assumed here.
 - **Screens**, following the 4.3" panels' tabs and colours: Lights (inside / outside, tap and hold
   to dim, ALL LIGHTS), Tanks with the valve buttons, Climate (three zones, same tap rules as
   `climate_logic.c`, pending value in amber), Power (bank, packs, shore, solar), and a small
-  About page (hub and gateway versions, link state, forget this coach).
+  Settings page (hub and gateway versions, link state, Bluetooth power Normal +9 / Strong +20 dBm, forget this
+  coach).
 - **Missing data** reads "--", never a remembered value, and a lost link says NO CONNECTION, as
   on the panels (#133).
 - **Build:** Gradle, with a CI job for unit tests and a debug APK (new lane; the heavy lane
@@ -285,6 +290,8 @@ epic.**
   as above.
 - A light command switches the light; status arrives when a wall switch is used.
 - FORGET PHONES: the phone can no longer connect and must pair again.
+- Bluetooth power: switch Normal (+9) and Strong (+20) from the phone; the signal seen by nRF Connect
+  changes by about 11 dB at once, the level survives a hub restart, and a phone without the PIN cannot change it.
 - With the phone connected and streaming: an update relay to `mid_coach` runs at its normal
   speed, and the gateway's ESP-NOW counters show no new failures.
 - Hub RAM figures recorded.

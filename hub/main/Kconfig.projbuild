@@ -5,8 +5,47 @@ menu "Firefly services hub"
         default 0x86
         range 0x80 0x8E
         help
-            Index 6 in panels/REGISTRY.md (Headless CAN nodes). Reserved now;
-            the hub joins the bus in #140 step 5.
+            Index 6 in panels/REGISTRY.md (Headless CAN nodes). The hub joins
+            the bus for the phone app (#142 stage 1, #152).
+
+    choice FIREFLY_HUB_BLE_TX_POWER
+        prompt "Bluetooth transmit power at first start"
+        default FIREFLY_HUB_BLE_TX_9DBM
+        help
+            Only the starting value: the level is changed at will from the
+            phone app (or "ble power <dBm>" over USB) and kept in NVS.
+            How strongly the hub sends to the phone (#142). +9 dBm is the
+            owner's choice (2027-01-01): the range walk at +20 dBm read -43
+            (bedroom), -55 (cab) and -64 dBm (outside), so +9 leaves about
+            -54 / -66 / -75 dBm, still solid, and the hub carries about a
+            third as far beyond the coach. Raise it if a phone struggles
+            somewhere. The difference in supply current is about 1 mA.
+
+        config FIREFLY_HUB_BLE_TX_3DBM
+            bool "+3 dBm"
+        config FIREFLY_HUB_BLE_TX_6DBM
+            bool "+6 dBm"
+        config FIREFLY_HUB_BLE_TX_9DBM
+            bool "+9 dBm"
+        config FIREFLY_HUB_BLE_TX_12DBM
+            bool "+12 dBm"
+        config FIREFLY_HUB_BLE_TX_15DBM
+            bool "+15 dBm"
+        config FIREFLY_HUB_BLE_TX_18DBM
+            bool "+18 dBm"
+        config FIREFLY_HUB_BLE_TX_20DBM
+            bool "+20 dBm (the most the S3 can send)"
+    endchoice
+
+    config FIREFLY_HUB_CAN_TX_GPIO
+        int "CAN TX GPIO"
+        default 15
+        help
+            The ESP32-S3-RS485-CAN board's CAN transceiver, as on the gateway.
+
+    config FIREFLY_HUB_CAN_RX_GPIO
+        int "CAN RX GPIO"
+        default 16
 
     config FIREFLY_HUB_BUTTON_GPIO
         int "Update-network button GPIO (-1 = none)"
