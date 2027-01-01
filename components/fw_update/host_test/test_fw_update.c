@@ -550,9 +550,55 @@ static void test_wire(void)
     assert(FW_CHECK_WRONG_ROLE == 1 && FW_CHECK_REPLAY == 4 && FW_REPLY_BUSY == 5);
 }
 
+/* Pairing frames and the encrypted code (#154). */
+static void test_pair(void)
+{
+    uint8_t b[FW_PAIR_STATE_LEN];
+    const fw_pair_cmd_t c = { 0x83, FW_PAIR_FORGET, 0xBEEF };
+    assert(fw_wire_pair_cmd(&c, b) == FW_PAIR_CMD_LEN);
+    fw_pair_cmd_t c2;
+    assert(fw_wire_read_pair_cmd(b, FW_PAIR_CMD_LEN, &c2) && c2.role == 0x83 &&
+           c2.action == FW_PAIR_FORGET && c2.req == 0xBEEF);
+    assert(!fw_wire_read_pair_cmd(b, FW_PAIR_CMD_LEN + 1u, &c2));
+    b[1] = 0;
+    assert(!fw_wire_read_pair_cmd(b, FW_PAIR_CMD_LEN, &c2));
+    b[1] = 4;
+    assert(!fw_wire_read_pair_cmd(b, FW_PAIR_CMD_LEN, &c2));
+
+    uint8_t net[32], ckey[FW_CRYPT_KEY_LEN];
+    for (int i = 0; i < 32; i++) {
+        net[i] = (uint8_t)(i * 7 + 1);
+    }
+    fw_crypt_key(net, ckey);
+    const uint32_t enc = fw_pair_code_crypt(ckey, 12345u, 482915u);
+    assert(enc != 482915u);
+    assert(fw_pair_code_crypt(ckey, 12345u, enc) == 482915u);        /* same call decrypts */
+    assert(fw_pair_code_crypt(ckey, 12346u, 482915u) != enc);        /* nonce changes it */
+    uint8_t net2[32];
+    memcpy(net2, net, 32);
+    net2[0] ^= 1u;
+    uint8_t ckey2[FW_CRYPT_KEY_LEN];
+    fw_crypt_key(net2, ckey2);
+    assert(fw_pair_code_crypt(ckey2, 12345u, enc) != 482915u);      /* wrong key, wrong code */
+
+    const fw_pair_state_t s = { FW_PAIR_CODE, 107, 2, 6, 0xBEEF, 12345u, enc };
+    assert(fw_wire_pair_state(&s, b) == FW_PAIR_STATE_LEN);
+    fw_pair_state_t s2;
+    assert(fw_wire_read_pair_state(b, FW_PAIR_STATE_LEN, &s2) && s2.state == FW_PAIR_CODE &&
+           s2.secs_left == 107 && s2.count == 2 && s2.max == 6 && s2.req == 0xBEEF &&
+           s2.nonce == 12345u && s2.code_enc == enc);
+    assert(!fw_wire_read_pair_state(b, FW_PAIR_STATE_LEN - 1u, &s2));
+    b[0] = FW_PAIR_STATE_LAST + 1u;
+    assert(!fw_wire_read_pair_state(b, FW_PAIR_STATE_LEN, &s2));
+    b[0] = FW_PAIR_IDLE;
+    b[2] = 7;                                                         /* more bonds than slots */
+    assert(!fw_wire_read_pair_state(b, FW_PAIR_STATE_LEN, &s2));
+}
+
 int main(void)
 {
     test_wire();
+    test_pair();
     test_manifest();
     test_manifest_matches_laptop_tool();
     test_check();

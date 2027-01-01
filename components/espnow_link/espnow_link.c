@@ -179,12 +179,12 @@ static void *s_net_cb_ctx;
 
 static bool is_fw_type(uint8_t type)
 {
-    return type >= ESPNOW_FW_FRAME_OFFER && type <= ESPNOW_FW_FRAME_NET_STATE;
+    return type >= ESPNOW_FW_FRAME_OFFER && type <= ESPNOW_FW_FRAME_PAIR_STATE;
 }
 
 static bool is_net_type(uint8_t type)
 {
-    return type == ESPNOW_FW_FRAME_NET_CMD || type == ESPNOW_FW_FRAME_NET_STATE;
+    return type >= ESPNOW_FW_FRAME_NET_CMD && type <= ESPNOW_FW_FRAME_PAIR_STATE;
 }
 
 /* Payload size for a frame type, 0 if unknown. */
@@ -307,7 +307,7 @@ static bool is_actuating(uint8_t type)
     return type == ESPNOW_FRAME_CMD || type == ESPNOW_FRAME_HVAC_CMD ||
            type == ESPNOW_FRAME_VALVE_CMD || type == ESPNOW_FRAME_VALVE_RESTART ||
            type == ESPNOW_FW_FRAME_OFFER || type == ESPNOW_FW_FRAME_CHUNK ||
-           type == ESPNOW_FW_FRAME_NET_CMD;
+           type == ESPNOW_FW_FRAME_NET_CMD || type == ESPNOW_FW_FRAME_PAIR_CMD;
 }
 
 static void handle_signed(const rx_item_t *item, espnow_auth_replay_t *replay)

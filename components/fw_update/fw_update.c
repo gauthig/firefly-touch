@@ -266,6 +266,18 @@ void fw_chunk_crypt(const uint8_t ckey[FW_CRYPT_KEY_LEN], uint8_t role, uint32_t
     }
 }
 
+static const uint8_t k_pair_label[] = "firefly-pair-code";
+
+uint32_t fw_pair_code_crypt(const uint8_t ckey[FW_CRYPT_KEY_LEN], uint32_t nonce, uint32_t code)
+{
+    uint8_t msg[4];
+    put32(msg, nonce);
+    uint8_t ks[ESPNOW_SHA256_LEN];
+    espnow_hmac_sha256(ckey, FW_CRYPT_KEY_LEN, k_pair_label, sizeof(k_pair_label) - 1u, msg,
+                       sizeof(msg), ks);
+    return code ^ get32(ks);
+}
+
 /* ----------------------------------------------------------------- wire -- */
 
 uint32_t fw_wire_chunk(uint8_t role, uint32_t xfer, uint32_t offset, const uint8_t *data,
@@ -375,6 +387,54 @@ bool fw_wire_read_net_state(const uint8_t *p, uint32_t len, fw_net_state_t *s)
     if (!s->on && s->minutes_left != 0u) {
         return false;
     }
+    return true;
+}
+
+uint32_t fw_wire_pair_cmd(const fw_pair_cmd_t *c, uint8_t out[FW_PAIR_CMD_LEN])
+{
+    out[0] = c->role;
+    out[1] = c->action;
+    out[2] = (uint8_t)(c->req & 0xFFu);
+    out[3] = (uint8_t)(c->req >> 8);
+    return FW_PAIR_CMD_LEN;
+}
+
+uint32_t fw_wire_pair_state(const fw_pair_state_t *s, uint8_t out[FW_PAIR_STATE_LEN])
+{
+    out[0] = s->state;
+    out[1] = s->secs_left;
+    out[2] = s->count;
+    out[3] = s->max;
+    out[4] = (uint8_t)(s->req & 0xFFu);
+    out[5] = (uint8_t)(s->req >> 8);
+    put32(&out[6], s->nonce);
+    put32(&out[10], s->code_enc);
+    return FW_PAIR_STATE_LEN;
+}
+
+bool fw_wire_read_pair_cmd(const uint8_t *p, uint32_t len, fw_pair_cmd_t *c)
+{
+    if (p == NULL || len != FW_PAIR_CMD_LEN || p[1] < FW_PAIR_OPEN || p[1] > FW_PAIR_FORGET) {
+        return false;
+    }
+    c->role = p[0];
+    c->action = p[1];
+    c->req = (uint16_t)(p[2] | (p[3] << 8));
+    return true;
+}
+
+bool fw_wire_read_pair_state(const uint8_t *p, uint32_t len, fw_pair_state_t *s)
+{
+    if (p == NULL || len != FW_PAIR_STATE_LEN || p[0] > FW_PAIR_STATE_LAST || p[2] > p[3]) {
+        return false;
+    }
+    s->state = p[0];
+    s->secs_left = p[1];
+    s->count = p[2];
+    s->max = p[3];
+    s->req = (uint16_t)(p[4] | (p[5] << 8));
+    s->nonce = get32(&p[6]);
+    s->code_enc = get32(&p[10]);
     return true;
 }
 
