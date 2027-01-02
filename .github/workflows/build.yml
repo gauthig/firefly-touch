@@ -34,7 +34,7 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: filter
@@ -103,8 +103,8 @@ jobs:
     name: Lint
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       - name: Ruff (tools/*.py)
@@ -150,7 +150,7 @@ jobs:
     name: No credentials in tracked files
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: MAC addresses
         run: |
@@ -261,8 +261,8 @@ jobs:
     outputs:
       matrix: ${{ steps.list.outputs.panels }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.x'
       # Fails on duplicate PANEL_INDEX (= duplicate RV-C source address) or a
@@ -278,7 +278,7 @@ jobs:
     name: Host-testable component tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Compile and run rvc_protocol tests
         working-directory: components/rvc_protocol/host_test
         run: |
@@ -398,7 +398,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: idf.py build
         uses: espressif/esp-idf-ci-action@v1
         with:
@@ -416,7 +416,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: idf.py build
         uses: espressif/esp-idf-ci-action@v1
         with:
@@ -432,7 +432,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: idf.py build
         uses: espressif/esp-idf-ci-action@v1
         with:
@@ -450,7 +450,7 @@ jobs:
       matrix:
         panel: ${{ fromJson(needs.panels.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: idf.py build
         uses: espressif/esp-idf-ci-action@v1
         with:
@@ -485,7 +485,7 @@ jobs:
       contents: write
     steps:
       - name: Download all firmware artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: firmware-*
           path: artifacts
@@ -524,8 +524,8 @@ jobs:
       run:
         working-directory: android
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
