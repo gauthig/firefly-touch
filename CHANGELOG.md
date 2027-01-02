@@ -5,6 +5,8 @@ Notable changes to firefly-touch. Format follows
 
 ## [Unreleased]
 
+## [2.17] — 2027-01-02
+
 ### Added (#155: phone app stage 3)
 
 - **The Firefly app for Android** (`android/`, version 1.0). Pair once from `main_cabinet` (ADD, then

@@ -10,6 +10,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Runners are pinned to ubuntu-24.04, not ubuntu-latest: GitHub moves that label
 # to Ubuntu 26 from 2026-10-19 (actions/runner-images#14748), and an unannounced
 # OS change under the ESP-IDF v5.5.5 builds is not worth the risk. Move all of

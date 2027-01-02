@@ -1,6 +1,7 @@
 # firefly-touch
 
 [![build](https://github.com/gauthig/firefly-touch/actions/workflows/build.yml/badge.svg)](https://github.com/gauthig/firefly-touch/actions/workflows/build.yml)
+[![codeql](https://github.com/gauthig/firefly-touch/actions/workflows/codeql.yml/badge.svg)](https://github.com/gauthig/firefly-touch/actions/workflows/codeql.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Touchscreen wall panels for a 2019 Entegra Aspire 44W with a Firefly Integrations
